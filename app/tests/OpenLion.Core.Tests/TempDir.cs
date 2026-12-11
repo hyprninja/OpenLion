@@ -18,6 +18,6 @@ sealed class TempDir : IDisposable
 
     public void Dispose()
     {
-        try { Directory.Delete(Path, true); } catch (IOException) { }
+        try { Directory.Delete(Path, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }

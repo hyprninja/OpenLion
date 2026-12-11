@@ -18,7 +18,7 @@ public static class AppLog
                 var f = new FileInfo(FilePath);
                 if (f.Exists && f.Length > MaxBytes)
                     File.Move(FilePath, FilePath + ".old", overwrite: true);
-                File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {message}{Environment.NewLine}");
+                File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss ", System.Globalization.CultureInfo.InvariantCulture) + message + Environment.NewLine);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

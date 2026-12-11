@@ -131,6 +131,10 @@ public sealed class AppState
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
+            // starting over is right, but keep the old file: the next Save() would overwrite it
+            AppLog.Write($"state: couldn't read {AppPaths.StateFile}, starting with defaults: {e.Message}");
+            try { File.Copy(AppPaths.StateFile, AppPaths.StateFile + ".bad", overwrite: true); }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException) { }
             return new AppState();
         }
     }
