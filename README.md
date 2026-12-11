@@ -124,6 +124,8 @@ Thanks to **Laurie N**, who shared a copy of a MY15 card, so MY15 cars can use O
 
 Thanks to **cxvabc**, who sent in the report and a copy of a MY10 (CD_7172) card, so MY10 cars can use OpenLion too.
 
+Thanks to **agatty88-sys**, who shared a copy of a MY13 (CD_7924) card, so MY13 cars can use OpenLion too.
+
 ## Credits
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [ODbL](https://opendatacommons.org/licenses/odbl/). The Australia and New Zealand extracts are provided by [Geofabrik](https://download.geofabrik.de).
