@@ -34,7 +34,7 @@ OpenLion writes the same rows: one school zone POI per zone, one school point pe
 
 Level crossings use OSM first because an OSM crossing node is exactly where the road meets the rails, and the road it's on gives the headings directly. The government points are a few metres off and have to be snapped. Checked and left out: Queensland's level crossing dataset is a list of collisions, not crossings; Victoria's "school zones" dataset is school enrolment areas, not road zones.
 
-LINZ publishes on its Data Service (data.linz.govt.nz, needs a free account and key) and, with the same data and licence, as public ArcGIS Online feature services that answer plain queries. OpenLion uses the second: `gov_nz.fetch` pages through them by OBJECTID (10,000 rows per request, four at a time), and re-downloads a copy older than 30 days. The suburb polygons are simplified to about 10 m on the server.
+LINZ publishes on its Data Service (data.linz.govt.nz, needs a free account and key) and, with the same data and licence, as public ArcGIS Online feature services that answer plain queries. OpenLion uses the second: `gov_nz.fetch` pages through them by OBJECTID (10,000 rows per request, four at a time), and re-downloads a copy older than 30 days. Pages stream in order, at most eight queued behind the one being read, each turned into compact rows as it arrives, so the 1.8 million address features are never all in memory at once. A failed request is retried after 2, 4 and 8 seconds. The suburb polygons are simplified to about 10 m on the server.
 
 ## Placing school zones
 

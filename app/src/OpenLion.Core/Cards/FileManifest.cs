@@ -25,16 +25,21 @@ public static class FileManifest
 
     public static List<ManifestEntry> Read(string tsvPath) => Parse(File.ReadAllLines(tsvPath, Encoding.UTF8));
 
+    /// <exception cref="InvalidDataException">A file row whose size or time can't be read.</exception>
     public static List<ManifestEntry> Parse(IEnumerable<string> lines)
     {
         var list = new List<ManifestEntry>();
+        int n = 1;
         foreach (var line in lines.Skip(1))
         {
+            n++;
             var f = line.Split('\t');
             if (f.Length < 4 || f[3].Length != 64)
                 continue; // directory rows or blank lines
-            list.Add(new ManifestEntry(f[0], long.Parse(f[1], CultureInfo.InvariantCulture),
-                DateTime.ParseExact(f[2], TimeFormat, CultureInfo.InvariantCulture), f[3].ToLowerInvariant()));
+            if (!long.TryParse(f[1], NumberStyles.None, CultureInfo.InvariantCulture, out var size) ||
+                !DateTime.TryParseExact(f[2], TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+                throw new InvalidDataException($"File list line {n} is damaged: size '{f[1]}', time '{f[2]}'.");
+            list.Add(new ManifestEntry(f[0], size, time, f[3].ToLowerInvariant()));
         }
         return list;
     }

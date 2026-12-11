@@ -57,7 +57,7 @@ u32: seg:12 | direction:1 | count:3 | arm_no_0..arm_no_4 (3 bits each, bits 16..
 2. Take `arm_no_q` at each successive junction, `count` steps.
 3. The resulting path is prohibited.
 
-Distribution: 1 step 15,706; 2 steps 347; 3 steps 96; 4–5 steps 8. **Open:** what `direction` means. It splits exactly 50/50 and doesn't choose the node. Candidates: prohibited vs mandatory ("only") manoeuvre, or a travel-direction flag for time-dependent rules.
+Distribution: 1 step 15,706; 2 steps 347; 3 steps 96; 4–5 steps 8. `count` has 3 bits but there are only five arm slots, so `mapwrite.encode_turn_res` refuses 6 or 7 steps, or an arm number above 7, instead of letting the bits spill into `hand` or past bit 31. OSM builds write one step. **Open:** what `direction` means. It splits exactly 50/50 and doesn't choose the node. Candidates: prohibited vs mandatory ("only") manoeuvre, or a travel-direction flag for time-dependent rules.
 
 ## Cross-parcel joins
 
