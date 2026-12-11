@@ -82,6 +82,7 @@ public class NavigationCardTests
     [Theory]
     [InlineData("CD_7172", "MY10 (CD_7172)")]
     [InlineData("CD_7597 (= CD_7606 + CD_7335)", "MY12 (CD_7597)")]
+    [InlineData("CD_7924 (= CD_7922 + CD_7335)", "MY13 (CD_7924)")]
     [InlineData("CD_8217", "MY15 (CD_8217)")]
     [InlineData("CD_8418", "MY17 (CD_8418)")]
     [InlineData("CD_9999", "CD_9999")]
@@ -89,6 +90,42 @@ public class NavigationCardTests
     [InlineData(null, null)]
     public void DisplayNamesUseModelYears(string? volume, string? expected) =>
         Assert.Equal(expected, CardNames.Display(volume));
+
+    [Fact]
+    public void BareDbLineNamesItsFolder()
+    {
+        // MY13's cdrom.txt names db_aunz on a bare "db:" line; db_ag keeps its "db_ag:" line
+        const string my13 = """
+            Volume:            CD_7924 (= CD_7922 + CD_7335)
+            Customer Version:  GMH 2012
+            Extras:            voices included
+
+            Sub Volume 1:      CD_7922
+            Date:              14.8.2012
+            db:                AUNZ(2012Q1)
+            Area:              Australia + New Zealand
+            Subarea:           ALL
+            Version:           505.99.21g.84
+
+            Sub Volume 2:      CD_7335
+            db_ag:             AG(2009Q4)
+            Area:              Arabian Gulf
+            Version:           505.80.942.3.84
+            """;
+        var c = NavigationCard.Parse(my13.Replace("\n", "\r\n"), Path.GetTempPath());
+        Assert.Equal("MY13 (CD_7924)", c.DisplayName);
+        Assert.Equal("GMH 2012", c.CustomerVersion);
+        Assert.Equal(["db_aunz", "db_ag"], c.Databases.Select(d => d.Folder));
+        Assert.Equal(new MapDatabase("db_aunz", "AUNZ(2012Q1)", "Australia + New Zealand", "505.99.21g.84", false), c.Databases[0]);
+        Assert.Equal("Arabian Gulf", c.Databases[1].Area);
+    }
+
+    [Theory]
+    [InlineData("db:  (2012Q1)")]
+    [InlineData("db:  ../x(1)")]
+    [InlineData("db:")]
+    public void BareDbLineWithoutAreaIsIgnored(string line) =>
+        Assert.Empty(NavigationCard.Parse("Volume: CD_1\n" + line + "\nArea: X\n", Path.GetTempPath()).Databases);
 
     [Fact]
     public void ReadsCdromTocWhenThereIsNoCdromTxt()

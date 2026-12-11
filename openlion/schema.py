@@ -26,6 +26,13 @@ The MY10 card (CD_7172, AUNZ 2009Q4) names the same datamodel as MY12 in au.mod
               counts (and shape_size, as MY12 would store it) are still filled in.
 use_card() spots this from auz.mp0's first parcel, like the MY15 case.
 
+The MY13 card (CD_7924, AUNZ 2012Q1) is 5.2.1 too, with one change in the map parcels
+(V521_TRUCK, report 29): pcl_offs is 165 u16, MY12's 159 plus 5.3's truck_list/_cnt,
+truck_speed_list/_cnt and truck_oot_list/_cnt after adas_oot_cnt. Unlike 5.3 it keeps
+tmcp_list/tmcp_size and the mapHeader's tmcp fields. The truck and tmcp lists are empty,
+but adas records already use 5.3's directional speeds (content bits 6-7, about 123,000 each
+way). use_card() spots this from auz.mp0's first parcel as well.
+
 The active schema is a process-wide setting: pick it from the card with use_card()
 before reading or writing tables. Parcels carry their own marker (pos_list, the
 first list, starts right after pcl_offs), so parcel decoding detects it per parcel.
@@ -114,8 +121,12 @@ V521_MAPS53 = Schema("5.2.1+5.3maps", "Arriba 5.2.1", "u16pair",
 V521_COMPACT = Schema("5.2.1-compact", "Arriba 5.2.1", "u16pair",
                       _fields(truck=False, tmcp=True, addr2=False), False,
                       stats_ids=STATS_IDS_COMPACT, compact=True)
+# MY13 card (CD_7924, AUNZ 2012Q1): au.mod and auz.rd are 5.2.1 and the mapHeader keeps
+# the tmcp fields, but pcl_offs already has 5.3's truck lists (165 u16, report 29).
+V521_TRUCK = Schema("5.2.1+truck", "Arriba 5.2.1", "u16pair",
+                    _fields(truck=True, tmcp=True), False)
 # Parcel layouts, told apart by the size of pcl_offs
-PARCEL_LAYOUTS = (V521, V53, V521_COMPACT)
+PARCEL_LAYOUTS = (V521, V53, V521_COMPACT, V521_TRUCK)
 
 _active = V521
 
@@ -165,8 +176,8 @@ def use_card(path) -> Schema:
         layout = map_parcel_layout(mp0)
         if layout is V53:
             s = V521_MAPS53
-        elif layout is V521_COMPACT:
-            s = V521_COMPACT
+        elif layout in (V521_COMPACT, V521_TRUCK):
+            s = layout
     return use(s)
 
 
