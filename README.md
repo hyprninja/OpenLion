@@ -55,6 +55,7 @@ OpenLion is for the **Holden iQ navigation in the VE Commodore Series II (MY11â€
 |---|---|
 | MY10 | CD_7172 |
 | MY12 | CD_7597 |
+| MY13 | CD_7924 |
 | MY15 | CD_8217 |
 | MY17 | CD_8418 |
 
@@ -169,12 +170,13 @@ The iQ reads its maps from a full-size FAT32 SD card. The map data is an unencry
 - `voices/`: voice prompts as WAV clips, joined using a phrase table in each language's grammar file (`.bgl`)
 - the unit's software, libraries, version and configuration files, which OpenLion never changes
 
-The four supported cards differ in their datamodel:
+The five supported cards differ in their datamodel:
 
 | Card | Map data | Datamodel | Notes |
 |---|---|---|---|
 | MY10 (CD_7172) | AUNZ 2009Q4 | Arriba 5.2.1, compact | varint positions, nodes and lengths; shapes and road links inside `mp0` segments |
 | MY12 (CD_7597) | 2011 | Arriba 5.2.1 | the card the format was first worked out on |
+| MY13 (CD_7924) | AUNZ 2012Q1 | Arriba 5.2.1, truck lists | 330-byte parcel headers: 5.3's truck lists, 5.2.1's tmcp fields |
 | MY15 (CD_8217) | AUNZ 2014Q1 | 5.2.1 road records, 5.3 map-file layout | |
 | MY17 (CD_8418) | 2016 | Arriba 5.3 | 26-byte road records, 326-byte parcel headers, u16 feature name lengths |
 
@@ -215,7 +217,7 @@ The reports in [`docs/`](docs) describe the format and each part of the build in
 | Card assembly and the in-car test | [16](docs/16_test_card.md) |
 | Points of interest | [17](docs/17_poi_canberra.md) |
 | Australia, New Zealand or both | [18](docs/18_countries.md) |
-| MY17 and MY10 cards (MY15: see [`schema.py`](openlion/schema.py)) | [19](docs/19_my17_card.md), [21](docs/21_my10_card.md) |
+| MY17, MY10 and MY13 cards (MY15: see [`schema.py`](openlion/schema.py)) | [19](docs/19_my17_card.md), [21](docs/21_my10_card.md), [29](docs/29_my13_card.md) |
 | Memory and parallel builds | [20](docs/20_memory.md) |
 | Government speed limits | [22](docs/22_gov_speed_zones.md) |
 | Speed cameras | [23](docs/23_speed_cameras.md) |
@@ -302,7 +304,7 @@ Settings for development:
 |---|---|
 | `flat.py` | Unpack and re-pack `zip\x01` FLAT tables |
 | `common.py` | Shared 0x5E table header |
-| `schema.py` | Datamodel versions (MY10 compact, 5.2.1, MY15, 5.3), detected from `au.mod` and `auz.mp0` |
+| `schema.py` | Datamodel versions (MY10 compact, 5.2.1, MY13, MY15, 5.3), detected from `au.mod` and `auz.mp0` |
 | `roads.py` | Road records (`.rd`) and street names (`.str`): read and write |
 | `mapfile.py` | Map tiles (`mp0`, `mg1`â€“`mg4`) reader: nodes, segments, shapes, attributes, names, speeds, turn bans, signposts, lanes |
 | `mapwrite.py` | Map tile writer: parcel container, list codecs, file assembly |

@@ -26,7 +26,7 @@ class ParcelContainer:
     Lists are contiguous in field order starting right after pcl_offs. A list field
     whose value is out of order (mg layers: junction_view_* = 0) is kept as a fixed
     value. The field set depends on the datamodel (schema.py): 83 fields + 76-u16
-    trailer in 5.2.1, 87 + 76 in 5.3, 77 + 37 in the MY10 compact layout."""
+    trailer in 5.2.1, 87 + 76 in 5.3, 77 + 37 in the MY10 compact layout, 89 + 76 on MY13."""
 
     def __init__(self, fields, trailer, blobs, fixed, sch=None):
         self.schema = sch or schema.active()
@@ -470,7 +470,7 @@ def decode_range(kind, rng):
 def decode_adas(blob: bytes, cnt: int):
     """u16 seg, u8 content, then optional bytes:
     content bit1 speed_restricted -> u8 speed (km/h), bits2-3 no_of_lanes_present -> u8 lanes,
-    always u8 no_of_speed_limits, then (datamodel 5.3 only; 0 in 5.2.1)
+    always u8 no_of_speed_limits, then (datamodel 5.3 and the MY13 card; 0 in other 5.2.1)
     bit6 speed_restricted_rl -> u8 speed against digitising direction,
     bit7 speed_restricted_lr -> u8 speed along digitising direction."""
     out, off = [], 0
