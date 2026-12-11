@@ -224,10 +224,16 @@ public sealed class GnafDownloader(HttpClient http, string folder)
         if (have > 0)
             req.Headers.Range = new RangeHeaderValue(have, null);
         using var r = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (r.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && have > 0)
-            return;     // already complete
         if (r.RequestMessage?.RequestUri is { } final && !GnafSource.Allowed(final))
             throw new GnafException($"The download was redirected to {final.Host}; OpenLion only downloads G-NAF from data.gov.au.");
+        if (r.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && have > 0)
+        {
+            // complete only if the server says the file is exactly what we have; otherwise it changed: start over
+            if (r.Content.Headers.ContentRange?.Length == have)
+                return;
+            File.Delete(part);
+            throw new GnafException("The G-NAF release changed on data.gov.au during the download. Press Download to start again.");
+        }
         r.EnsureSuccessStatusCode();
         bool resume = have > 0 && r.StatusCode == HttpStatusCode.PartialContent;
         if (!resume)

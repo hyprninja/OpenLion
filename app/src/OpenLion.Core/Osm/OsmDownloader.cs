@@ -91,6 +91,7 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         using var r = await http.SendAsync(head, ct);
         r.EnsureSuccessStatusCode();
         var url = r.RequestMessage?.RequestUri ?? latest; // after redirects
+        CheckHost(url, latest);
         var name = Path.GetFileName(url.LocalPath);
         var md5Text = await http.GetStringAsync(new Uri(url + ".md5"), ct);
         var md5 = md5Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
@@ -112,6 +113,13 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         cached is not null && (string.Equals(cached.Md5, remote.Md5, StringComparison.OrdinalIgnoreCase) ||
                                string.Equals(cached.FileName, remote.FileName, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>The extract and its .md5 come from wherever a redirect lands, so it must be Geofabrik itself.</summary>
+    static void CheckHost(Uri landed, Uri asked)
+    {
+        if (landed.Scheme != Uri.UriSchemeHttps || !landed.Host.Equals(asked.Host, StringComparison.OrdinalIgnoreCase))
+            throw new OsmDownloadException($"The download was redirected to {landed.Host}; OpenLion only downloads maps from {asked.Host}.");
+    }
+
     /// <summary>Downloads (or resumes) the remote extract, checks its MD5 and makes it the cached one.</summary>
     public async Task<OsmExtract> DownloadAsync(OsmRemote remote, IProgress<DownloadProgress>? progress = null,
         CancellationToken ct = default)
@@ -119,8 +127,11 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         Directory.CreateDirectory(folder);
         var final = Path.Combine(folder, remote.FileName);
         var part = final + ".part";
-        foreach (var stale in Directory.EnumerateFiles(folder, "*.part").Where(p => !p.Equals(part, StringComparison.OrdinalIgnoreCase)))
-            File.Delete(stale); // a half-finished older extract
+        foreach (var stale in Directory.GetFiles(folder, "*.part").Where(p => !p.Equals(part, StringComparison.OrdinalIgnoreCase)))
+        {
+            try { File.Delete(stale); } // a half-finished older download
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Write($"couldn't delete {stale}: {e.Message}"); }
+        }
 
         long have = File.Exists(part) ? new FileInfo(part).Length : 0;
         if (remote.Bytes is { } total)
@@ -131,6 +142,7 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
             if (have > 0)
                 req.Headers.Range = new RangeHeaderValue(have, null);
             using var r = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            CheckHost(r.RequestMessage?.RequestUri ?? remote.Url, remote.Url);
             if (r.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && have > 0 && have == remote.Bytes)
             {
                 // already complete
@@ -172,7 +184,8 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         var final = Path.Combine(folder, name);
         var len = new FileInfo(path).Length;
         string? md5 = null;
-        if (!Path.GetFullPath(path).Equals(Path.GetFullPath(final), StringComparison.OrdinalIgnoreCase))
+        bool copied = !Path.GetFullPath(path).Equals(Path.GetFullPath(final), StringComparison.OrdinalIgnoreCase);
+        if (copied)
         {
             EnsureSpace(len + SpaceMargin);
             var part = final + ".part";
@@ -189,7 +202,8 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
             md5 = await Md5Async(final, progress, ct);
             if (!md5.Equals(expected, StringComparison.OrdinalIgnoreCase))
             {
-                File.Delete(final);
+                if (copied)
+                    File.Delete(final); // our copy only, never the user's file
                 throw new OsmDownloadException("The file doesn't match the checksum in its .md5 file; it may be damaged.");
             }
         }

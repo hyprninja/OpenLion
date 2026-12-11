@@ -99,8 +99,17 @@ public sealed record NavigationCard
         };
     }
 
+    /// <summary>Folder of a database named on a bare "db:" line: "AUNZ(2012Q1)" is db_aunz.
+    /// Null unless the part before "(" is letters and digits only.</summary>
+    static string? FolderFor(string dbName)
+    {
+        var area = dbName.Split('(')[0].Trim();
+        return area.Length > 0 && area.All(char.IsAsciiLetterOrDigit) ? "db_" + area.ToLowerInvariant() : null;
+    }
+
     /// <summary>Parses cdrom.txt: "Key:   value" lines; each "db_xxx:" line starts a database block
-    /// whose following Area/Version lines belong to it.</summary>
+    /// whose following Area/Version lines belong to it. The MY13 card names one database on a
+    /// bare "db: AUNZ(2012Q1)" line instead; its folder comes from the name (db_aunz).</summary>
     public static NavigationCard Parse(string text, string navigationPath)
     {
         string? volume = null, customerVersion = null;
@@ -129,6 +138,12 @@ public sealed record NavigationCard
             {
                 Flush();
                 dbFolder = key;
+                dbName = val;
+            }
+            else if (key.Equals("db", StringComparison.OrdinalIgnoreCase) && FolderFor(val) is { } folder)
+            {
+                Flush();
+                dbFolder = folder;
                 dbName = val;
             }
             else if (dbFolder is not null && key.Equals("Area", StringComparison.OrdinalIgnoreCase)) area = val;

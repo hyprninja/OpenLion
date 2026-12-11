@@ -54,6 +54,15 @@ TYPES = {"ROAD": "RD", "STREET": "ST", "DRIVE": "DR", "AVENUE": "AVE", "AV": "AV
 CSV_FIELDS = ("LONGITUDE", "LATITUDE", "SPEED", "DIRECTION", "ST_NAME", "ST_TYPE")
 
 
+def _decode(raw):
+    """The CSV as text: UTF-8 (a BOM is dropped, so it can't stick to the first column's
+    name), or Windows-1252 if it isn't valid UTF-8."""
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
+
+
 def norm_name(name):
     """'Stuart Drive' and 'STUART DR' -> 'STUART DR'; None for no name."""
     t = re.sub(r"[^A-Z0-9 ]", " ", (name or "").upper()).split()
@@ -312,7 +321,7 @@ def fetch_qld(folder, progress=None):
                 try:
                     req = urllib.request.Request(u, headers={"User-Agent": "OpenLion"})
                     with urllib.request.urlopen(req, timeout=120) as r:
-                        text = r.read().decode("latin-1")
+                        text = _decode(r.read())
                     break
                 except OSError:
                     if attempt == 2:

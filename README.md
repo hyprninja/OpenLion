@@ -55,6 +55,7 @@ OpenLion is for the **Holden iQ navigation in the VE Commodore Series II (MY11â€
 |---|---|
 | MY10 | CD_7172 |
 | MY12 | CD_7597 |
+| MY13 | CD_7924 |
 | MY15 | CD_8217 |
 | MY17 | CD_8418 |
 
@@ -169,12 +170,13 @@ The iQ reads its maps from a full-size FAT32 SD card. The map data is an unencry
 - `voices/`: voice prompts as WAV clips, joined using a phrase table in each language's grammar file (`.bgl`)
 - the unit's software, libraries, version and configuration files, which OpenLion never changes
 
-The four supported cards differ in their datamodel:
+The five supported cards differ in their datamodel:
 
 | Card | Map data | Datamodel | Notes |
 |---|---|---|---|
 | MY10 (CD_7172) | AUNZ 2009Q4 | Arriba 5.2.1, compact | varint positions, nodes and lengths; shapes and road links inside `mp0` segments |
 | MY12 (CD_7597) | 2011 | Arriba 5.2.1 | the card the format was first worked out on |
+| MY13 (CD_7924) | AUNZ 2012Q1 | Arriba 5.2.1, truck lists | 330-byte parcel headers: 5.3's truck lists, 5.2.1's tmcp fields |
 | MY15 (CD_8217) | AUNZ 2014Q1 | 5.2.1 road records, 5.3 map-file layout | |
 | MY17 (CD_8418) | 2016 | Arriba 5.3 | 26-byte road records, 326-byte parcel headers, u16 feature name lengths |
 
@@ -215,7 +217,7 @@ The reports in [`docs/`](docs) describe the format and each part of the build in
 | Card assembly and the in-car test | [16](docs/16_test_card.md) |
 | Points of interest | [17](docs/17_poi_canberra.md) |
 | Australia, New Zealand or both | [18](docs/18_countries.md) |
-| MY17 and MY10 cards (MY15: see [`schema.py`](openlion/schema.py)) | [19](docs/19_my17_card.md), [21](docs/21_my10_card.md) |
+| MY17, MY10 and MY13 cards (MY15: see [`schema.py`](openlion/schema.py)) | [19](docs/19_my17_card.md), [21](docs/21_my10_card.md), [29](docs/29_my13_card.md) |
 | Memory and parallel builds | [20](docs/20_memory.md) |
 | Government speed limits | [22](docs/22_gov_speed_zones.md) |
 | Speed cameras | [23](docs/23_speed_cameras.md) |
@@ -243,10 +245,11 @@ tools/voice/  making voice packs with ElevenLabs (see tools/voice/README.md)
 
 The app (`app/src/OpenLion`, with the logic in `app/src/OpenLion.Core`) is a wizard: welcome and warning, factory card, copy, map data, speed data, house numbers, voice, build, write.
 
-- **Drives and safety.** `DriveService` watches for cards. `CardGuard` runs the factory-card checks above, again on a fresh drive list right before writing. `CardWriter` writes to `navigation.partial`, reads every file back and hash-checks it, then renames the folder and gives the card the factory card's volume label.
-- **Card copy.** `CardCopier` copies and hash-verifies the factory card, including its other folders (such as `config/`). `KnownCards` compares it with known file lists, and the engine's compatibility check (`CompatCheck`) decides whether it can be built. If not, `ErrorReport` saves a zip with no map data and the user's paths hidden, and points to the [card report form](.github/ISSUE_TEMPLATE/card_report.yml).
-- **Downloads.** `OsmDownloader` (Geofabrik, resumable, MD5-checked), `SpeedZones`, `Gnaf` and `VoicePacks` each only follow redirects to their own allowed hosts, cap the download size and treat a short or cut-off download as incomplete. Speed cameras, school zones, level crossings and LINZ data are downloaded by the engine during the build, keeping the last good copy if a download fails.
+- **Drives and safety.** `DriveService` watches for cards. `CardGuard` runs the factory-card checks above, again on a fresh drive list right before writing. `CardWriter` writes to `navigation.partial`, reads every file back to its full length and hash-checks it (a file the card returns short is an error), then renames the folder and gives the card the factory card's volume label.
+- **Card copy.** `CardCopier` copies and hash-verifies the factory card, including its other folders (such as `config/`), and refuses a copy folder that contains the card or sits inside it. `KnownCards` compares it with known file lists, and the engine's compatibility check (`CompatCheck`) decides whether it can be built. If not, `ErrorReport` saves a zip with no map data and the user's paths hidden, and points to the [card report form](.github/ISSUE_TEMPLATE/card_report.yml).
+- **Downloads.** `OsmDownloader` (Geofabrik, resumable, MD5-checked), `SpeedZones`, `Gnaf` and `VoicePacks` each only follow redirects to their own allowed hosts (Geofabrik's must stay on `download.geofabrik.de` over HTTPS), cap the download size and treat a short or cut-off download as incomplete. A resumed G-NAF download counts as complete only if the server reports exactly the size already on disk; otherwise the partial file is deleted and the user is asked to download again. A leftover `.part` file that can't be deleted is logged, not fatal, and importing a file whose `.md5` doesn't match never deletes the user's own file. Speed cameras, school zones, level crossings and LINZ data are downloaded by the engine during the build, keeping the last good copy if a download fails.
 - **Build.** `EngineRunner` / `MapBuild` run `openlion.make_card --json` on the bundled Python and show progress per stage. `KeepAwake` stops the PC sleeping.
+- **Settings.** The wizard's choices and progress are kept in `state.json`. If it can't be read, the app starts with defaults, logs why in `app.log` and keeps the old file as `state.json.bad`.
 
 The installed app is self-contained: the .NET runtime, an embedded Python 3.12 with `osmium` (wheels pinned by SHA-256), and the engine (`openlion/`, the `tests/` checks and the reference manifest) all sit in its folder. Nothing else needs to be installed.
 
@@ -302,7 +305,7 @@ Settings for development:
 |---|---|
 | `flat.py` | Unpack and re-pack `zip\x01` FLAT tables |
 | `common.py` | Shared 0x5E table header |
-| `schema.py` | Datamodel versions (MY10 compact, 5.2.1, MY15, 5.3), detected from `au.mod` and `auz.mp0` |
+| `schema.py` | Datamodel versions (MY10 compact, 5.2.1, MY13, MY15, 5.3), detected from `au.mod` and `auz.mp0` |
 | `roads.py` | Road records (`.rd`) and street names (`.str`): read and write |
 | `mapfile.py` | Map tiles (`mp0`, `mg1`â€“`mg4`) reader: nodes, segments, shapes, attributes, names, speeds, turn bans, signposts, lanes |
 | `mapwrite.py` | Map tile writer: parcel container, list codecs, file assembly |

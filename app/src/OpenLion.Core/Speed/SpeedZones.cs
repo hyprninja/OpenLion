@@ -313,8 +313,11 @@ public sealed class SpeedZoneDownloader(HttpClient http, string folder, SpeedZon
         {
             geo = Path.Combine(folder, remote.FileName);
             var part = geo + ".part";
-            foreach (var stale in Directory.EnumerateFiles(folder, "*.part").Where(p => !p.Equals(part, StringComparison.OrdinalIgnoreCase)))
-                File.Delete(stale);
+            foreach (var stale in Directory.GetFiles(folder, "*.part").Where(p => !p.Equals(part, StringComparison.OrdinalIgnoreCase)))
+            {
+                try { File.Delete(stale); } // a half-finished older download
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Write($"couldn't delete {stale}: {e.Message}"); }
+            }
             if (!File.Exists(geo))
             {
                 try
