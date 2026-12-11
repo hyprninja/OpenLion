@@ -21,8 +21,10 @@ import collections
 import concurrent.futures
 import datetime
 import gzip
+import itertools
 import json
 import os
+import time
 import urllib.parse
 import urllib.request
 
@@ -43,7 +45,11 @@ TOWN_TYPES = {"City", "Town"}   # LINZ major_name_type a suburb is listed under
 SIMPLIFY = 0.0001            # degrees (~10 m): plenty for which-suburb-is-this-street
 
 
+RETRY_WAIT = 2              # seconds before the first retry, doubled after each failure
+
+
 def _get(url, params, tries=4):
+    """One query, retried with backoff (2, 4, 8 s) so a busy server gets a breather."""
     q = url + "/query?" + urllib.parse.urlencode({**params, "f": "json"})
     for k in range(tries):
         try:
@@ -56,6 +62,7 @@ def _get(url, params, tries=4):
         except Exception:
             if k == tries - 1:
                 raise
+            time.sleep(RETRY_WAIT * 2 ** k)
 
 
 def _id_range(url):
@@ -67,7 +74,9 @@ def _id_range(url):
 
 
 def _all(url, fields, geometry=True, extra=None, where="1=1"):
-    """Every feature of a layer, in OBJECTID chunks of PAGE fetched WORKERS at a time."""
+    """Every feature of a layer, yielded in OBJECTID order. Chunks of PAGE are fetched WORKERS at
+    a time with at most 2 x WORKERS pages queued, so a layer (about 1.8 million addresses) is never in
+    memory all at once: the caller keeps only what it needs of each feature."""
     lo, hi = _id_range(url)
     chunks = [(a, min(a + PAGE, hi + 1)) for a in range(lo, hi + 1, PAGE)]
 
@@ -77,13 +86,21 @@ def _all(url, fields, geometry=True, extra=None, where="1=1"):
                           "outSR": "4326", "geometryPrecision": "5", "resultRecordCount": str(PAGE),
                           "maxRecordCountFactor": "5", **(extra or {})})
 
-    out = []
+    todo = iter(chunks)
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as ex:
-        for d in ex.map(one, chunks):
-            if d.get("exceededTransferLimit"):
-                raise RuntimeError("a page came back cut short")
-            out += d["features"]
-    return out
+        pending = collections.deque(ex.submit(one, ch) for ch in itertools.islice(todo, 2 * WORKERS))
+        try:
+            while pending:
+                d = pending.popleft().result()
+                nxt = next(todo, None)
+                if nxt is not None:
+                    pending.append(ex.submit(one, nxt))
+                if d.get("exceededTransferLimit"):
+                    raise RuntimeError("a page came back cut short")
+                yield from d["features"]
+        finally:
+            for f in pending:       # stopped early (error, or the caller gave up): fetch no more
+                f.cancel()
 
 
 def folder_of(gov_dir):
