@@ -339,11 +339,44 @@ def fit_budget(feats, stats, level):
     detailed bays), bays may go too, smallest first; sea and land always stay."""
     first = collections.Counter()
     kept = _fit(feats, first, level, ESSENTIAL)
-    if feats and _too_big(kept):
-        stats[f"L{level} parcels over budget with bays"] += 1
-        return _fit(feats, stats, level, ESSENTIAL - {(2, 80)})
-    stats.update(first)
+    if not (feats and _too_big(kept)):
+        stats.update(first)
+        return kept
+    stats[f"L{level} parcels over budget with bays"] += 1
+    kept = _fit(feats, stats, level, ESSENTIAL - {(2, 80)})
+    if _too_big(kept):
+        # Sea and land alone are still too big: an archipelago's coast on an overview
+        # level (Kimberley, Hauraki Gulf: 25,000 points in 180-520 islands).
+        stats[f"L{level} coast coarsened"] += 1
+        kept = _coarsen(kept)
     return kept
+
+
+def _coarsen(feats):
+    """Simplify every feature but the sea square, doubling the tolerance (parcel units)
+    until the parcel fits both limits. Small islands collapse below three points and go
+    first. Terminates: at a large enough tolerance only the sea square is left."""
+    tol = 1
+    while True:
+        out = []
+        for f in feats:
+            if (f["category"], f["type"]) == (2, 125):
+                out.append(f)
+                continue
+            polygon = f["category"] == 2
+            parts = []
+            for part in f["parts"]:
+                q = simplify(part + [part[0]], tol)[:-1] if polygon else simplify(part, tol)
+                q = [p for i, p in enumerate(q) if i == 0 or p != q[i - 1]]
+                if polygon and len(q) > 1 and q[0] == q[-1]:
+                    q.pop()
+                if len(q) >= (3 if polygon else 2):
+                    parts.append(q)
+            if parts:
+                out.append(dict(f, parts=parts))
+        if not _too_big(out):
+            return out
+        tol *= 2
 
 
 def _too_big(feats):

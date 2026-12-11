@@ -12,7 +12,7 @@ Level-0 content for the test box: 5,002 parks, 652 lakes, 89 river areas, 527 sp
 
 The 8-byte "Zip_Statistic" in the feature-file header is **(largest stored parcel, largest raw parcel)** over the whole file. Factory: (57,420, 116,000), exactly the file's maxima. The unit presumably sizes its buffers from these, so:
 - `feawrite.encode_fea()` now **computes** it from the data written. The factory round trip is still byte-identical.
-- `osm_fea` keeps every parcel **≤ 110,000 bytes raw and ≤ 57,000 stored**, below the factory maxima. OSM is much denser than the 2010 data (unbudgeted CBD parcels reached 208 KB), so the smallest non-essential features are dropped until a parcel fits: 2,357 of them in the test box, nearly all tiny pocket parks. Ocean, land and bays are never dropped.
+- `osm_fea` keeps every parcel **≤ 110,000 bytes raw and ≤ 57,000 stored**, below the factory maxima. OSM is much denser than the 2010 data (unbudgeted CBD parcels reached 208 KB), so the smallest non-essential features are dropped until a parcel fits: 2,357 of them in the test box, nearly all tiny pocket parks. Ocean, land and bays are never dropped; if they alone are too big, bays go and then the coast is simplified until the parcel fits (report 18).
 
 ## OSM → feature types
 
