@@ -54,10 +54,9 @@ TYPES = {"ROAD": "RD", "STREET": "ST", "DRIVE": "DR", "AVENUE": "AVE", "AV": "AV
 CSV_FIELDS = ("LONGITUDE", "LATITUDE", "SPEED", "DIRECTION", "ST_NAME", "ST_TYPE")
 
 
-
 def _decode(raw):
-    """The CSV as text: UTF-8 (with or without a BOM), or Windows-1252 if it isn't valid UTF-8,
-    so street names with accents reach the card intact either way."""
+    """The CSV as text: UTF-8 (a BOM is dropped, so it can't stick to the first column's
+    name), or Windows-1252 if it isn't valid UTF-8."""
     try:
         return raw.decode("utf-8-sig")
     except UnicodeDecodeError:
