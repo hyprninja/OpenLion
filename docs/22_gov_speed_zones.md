@@ -310,7 +310,8 @@ have no speed layer either.
 
 Each record is a point: latitude, longitude, `SPEED`, `SIGN_NUM` (the sign's standard
 number), `SIGN_TXT`, street name and type, and the `DIRECTION` the survey car was
-driving (8 compass points).
+driving (8 compass points). The files are read as UTF-8, dropping a byte-order mark so it
+can't stick to the first column's name, or as Windows-1252 if they aren't valid UTF-8.
 
 | Records | count | used |
 |---|---:|---|

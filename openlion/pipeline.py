@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import pickle
+import queue
 import struct
 import sys
 import time
@@ -596,14 +597,20 @@ def _run(pbf, db, out, bbox, lookups, stage, region, plan, speed_zones=(), gov_c
     def wait(labels):
         """Handle queue messages until every stage in labels is done."""
         pending = set(labels)
+        silent = collections.Counter()  # empty polls since a stage exited cleanly without "done"
         while pending:
             try:
                 msg = q.get(timeout=5)
-            except Exception:       # queue.Empty: check for a stage that died without a word
+            except queue.Empty:     # check for a stage that died without a word
                 for lb in list(pending):
-                    if not procs[lb].is_alive() and procs[lb].exitcode not in (0, None):
-                        raise RuntimeError(f"stage {lb} ended with exit code {procs[lb].exitcode} "
-                                           "(out of memory?)")
+                    code = procs[lb].exitcode
+                    if code not in (0, None):
+                        raise RuntimeError(f"stage {lb} ended with exit code {code} (out of memory?)")
+                    if code == 0:
+                        # its "done" may still be in flight on the first empty poll; not on the second
+                        silent[lb] += 1
+                        if silent[lb] >= 2:
+                            raise RuntimeError(f"stage {lb} exited without reporting that it finished")
                 continue
             kind = msg[0]
             if kind == "stage":

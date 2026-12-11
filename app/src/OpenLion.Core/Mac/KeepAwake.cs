@@ -33,7 +33,7 @@ public sealed class KeepAwake : IDisposable
             if (!_caffeinate.HasExited)
                 _caffeinate.Kill();
         }
-        catch (InvalidOperationException) { }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         _caffeinate.Dispose();
     }
 }
