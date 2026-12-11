@@ -25,7 +25,17 @@ public static class KnownCards
         KnownCardMatch? best = null;
         foreach (var tsv in Directory.EnumerateFiles(folder, "*.tsv"))
         {
-            var known = FileManifest.Read(tsv);
+            List<ManifestEntry> known;
+            try
+            {
+                known = FileManifest.Read(tsv);
+            }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                // identifying the card is informational: one unreadable list mustn't stop the copy
+                AppLog.Write($"known cards: skipped {Path.GetFileName(tsv)}: {e.Message}");
+                continue;
+            }
             var paths = new HashSet<string>(known.Select(k => k.Path), StringComparer.OrdinalIgnoreCase);
             int diff = known.Count(k => !mine.TryGetValue(k.Path, out var m) || m.Size != k.Size || m.Sha256 != k.Sha256)
                        + mine.Keys.Count(p => !paths.Contains(p)) + dupes;

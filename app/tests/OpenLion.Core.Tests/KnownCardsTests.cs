@@ -25,6 +25,29 @@ public class KnownCardsTests
         Assert.Equal(2, other.Differences);
     }
 
+    [Theory]
+    [InlineData("x1", "2011-01-01 00:00:00")]
+    [InlineData("-1", "2011-01-01 00:00:00")]
+    [InlineData("1", "1 Jan 2011")]
+    public void DamagedRowNamesItsLine(string size, string time)
+    {
+        var lines = new[] { "path\tsize\tmtime\tsha256", $"navigation/a\t1\t2011-01-01 00:00:00\t{H1}",
+                            $"navigation/b\t{size}\t{time}\t{H2}" };
+        var e = Assert.Throws<InvalidDataException>(() => FileManifest.Parse(lines));
+        Assert.Contains("line 3", e.Message);
+    }
+
+    [Fact]
+    public void UnreadableKnownCardIsSkipped()
+    {
+        using var t = new TempDir();
+        var folder = t.Sub("known");
+        Directory.CreateDirectory(folder);
+        FileManifest.Write(Path.Combine(folder, "CD_GOOD.tsv"), [new("navigation/a", 1, T, H1)]);
+        File.WriteAllText(Path.Combine(folder, "CD_BAD.tsv"), $"path\tsize\tmtime\tsha256\nnavigation/a\tx\ty\t{H1}\n");
+        Assert.Equal(new KnownCardMatch("CD_GOOD", true, 0), KnownCards.Identify([new("navigation/a", 1, T, H1)], folder));
+    }
+
     [Fact]
     public void NoKnownCardsFolderMeansNoMatch() =>
         Assert.Null(KnownCards.Identify([], Path.Combine(Path.GetTempPath(), "no-such-openlion-folder")));

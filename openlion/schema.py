@@ -40,6 +40,8 @@ first list, starts right after pcl_offs), so parcel decoding detects it per parc
 import os
 import struct
 
+from .common import DamagedTable
+
 
 def _fields(truck: bool, tmcp: bool, addr2: bool = True):
     s = (
@@ -165,15 +167,17 @@ def find_au_mod(path):
 
 
 def use_card(path) -> Schema:
-    """Activate the schema of the card/db folder at path (5.2.1 if au.mod is absent)."""
+    """Activate the schema of the card/db folder at path (5.2.1 if au.mod is absent).
+    A ValueError raised here carries `table`, the file it is about (au.mod or auz.mp0)."""
     p = find_au_mod(path)
     if p is None:
         return use(V521)
     with open(p, "rb") as f:
-        s = detect(f.read())
-    mp0 = os.path.join(os.path.dirname(p), "auz.mp0")
-    if s is V521 and os.path.isfile(mp0):
-        layout = map_parcel_layout(mp0)
+        s = _about(p, detect, f.read())
+    db = os.path.dirname(p)
+    mp0 = next((os.path.join(db, n) for n in sorted(os.listdir(db)) if n.lower() == "auz.mp0"), None)
+    if s is V521 and mp0 and os.path.isfile(mp0):
+        layout = _about(mp0, map_parcel_layout, mp0)
         if layout is V53:
             s = V521_MAPS53
         elif layout in (V521_COMPACT, V521_TRUCK):
@@ -181,18 +185,39 @@ def use_card(path) -> Schema:
     return use(s)
 
 
+def _about(path, fn, *args):
+    """fn(*args), tagging a ValueError with the file it is about (compat reports that file)."""
+    try:
+        return fn(*args)
+    except ValueError as e:
+        e.table = os.path.basename(path)
+        raise
+
+
 def map_parcel_layout(path) -> Schema:
-    """Parcel layout of a map file, from its first parcel (reads only that parcel)."""
+    """Parcel layout of a map file, from its first parcel (reads only that parcel).
+    A damaged file raises DamagedTable, never struct.error or zlib.error."""
     import zlib
+    size = os.path.getsize(path)
     with open(path, "rb") as f:
         head = f.read(0x5E + 0x20)
+        if len(head) < 0x5E + 0x20:
+            raise DamagedTable(f"map file is only {size} bytes")
         pcl_cnt, kd_cnt = struct.unpack_from("<Ii", head, 0x5E + 18)
         if pcl_cnt == 0:
             return None
-        f.seek(0x5E + 0x20 + 13 * kd_cnt)
+        hndl = 0x5E + 0x20 + 13 * kd_cnt
+        if kd_cnt < 0 or hndl + 8 > size:
+            raise DamagedTable(f"map file's kd-tree ({kd_cnt} nodes) runs past its end ({size} bytes)")
+        f.seek(hndl)
         off, _raw_n, zip_n = struct.unpack("<iHH", f.read(8))
+        if off < hndl or off + zip_n > size:
+            raise DamagedTable(f"first parcel ({zip_n} bytes at {off}) lies outside the {size}-byte map file")
         f.seek(off)
-        raw = zlib.decompress(f.read(zip_n))
+        try:
+            raw = zlib.decompress(f.read(zip_n))
+        except zlib.error as e:
+            raise DamagedTable(f"first parcel doesn't decompress: {e}") from None
     return for_parcel(raw)
 
 
