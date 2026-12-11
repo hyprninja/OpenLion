@@ -32,6 +32,8 @@ import shutil
 import sqlite3
 import unicodedata
 
+_MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+
 COUNTRY_TAG = "openlion:country"     # same private tag as osm_import.COUNTRY_TAG
 
 KEYS = ("amenity", "shop", "tourism", "leisure", "place", "aeroway", "historic", "office",
@@ -322,7 +324,8 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
             tags = {"addr:street": al.get("road"), "_alert": al,
                     COUNTRY_TAG: countries.NZ.catalog if al.get("state") == "NZ" else countries.AU.catalog}
             rows.append((morton(x, y), ALERT_CAT[al["cat"]], x, y, _alerts.POI_NAME[al["cat"]], tags))
-    stamp = (today or datetime.date.today()).strftime("%d-%b-%y").upper()
+    day = today or datetime.date.today()
+    stamp = f"{day.day:02d}-{_MONTHS[day.month - 1]}-{day.year % 100:02d}"  # 11-DEC-26, whatever the locale
     rows.sort(key=lambda r: r[:5])
 
     tmp = out_path + ".tmp"

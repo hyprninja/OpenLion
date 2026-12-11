@@ -17,14 +17,18 @@ public static class KnownCards
         folder ??= DefaultFolder;
         if (!Directory.Exists(folder))
             return null;
-        var mine = copy.ToDictionary(e => e.Path, e => (e.Size, e.Sha256), StringComparer.OrdinalIgnoreCase);
+        var mine = new Dictionary<string, (long Size, string Sha256)>(StringComparer.OrdinalIgnoreCase);
+        int dupes = 0;
+        foreach (var e in copy)
+            if (!mine.TryAdd(e.Path, (e.Size, e.Sha256)))
+                dupes++; // two paths differing only in case: can't be a known card file twice
         KnownCardMatch? best = null;
         foreach (var tsv in Directory.EnumerateFiles(folder, "*.tsv"))
         {
             var known = FileManifest.Read(tsv);
             var paths = new HashSet<string>(known.Select(k => k.Path), StringComparer.OrdinalIgnoreCase);
             int diff = known.Count(k => !mine.TryGetValue(k.Path, out var m) || m.Size != k.Size || m.Sha256 != k.Sha256)
-                       + mine.Keys.Count(p => !paths.Contains(p));
+                       + mine.Keys.Count(p => !paths.Contains(p)) + dupes;
             var match = new KnownCardMatch(Path.GetFileNameWithoutExtension(tsv), diff == 0, diff);
             if (best is null || match.Differences < best.Differences)
                 best = match;

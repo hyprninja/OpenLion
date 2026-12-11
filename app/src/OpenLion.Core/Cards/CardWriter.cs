@@ -325,16 +325,17 @@ public static partial class CardWriter
             using (h)
             {
                 var span = new Span<byte>(mem, Block);
-                long off = 0;
-                int r;
-                while ((r = RandomAccess.Read(h, span, off)) > 0)
+                long length = RandomAccess.GetLength(h), off = 0;
+                while (off < length)
                 {
                     ct.ThrowIfCancellationRequested();
+                    // unbuffered reads must start on a sector boundary, so only the last read may be short
+                    int r = RandomAccess.Read(h, span, off);
+                    if (r <= 0 || (r < Block && off + r < length))
+                        throw new IOException($"The card returned {off + Math.Max(r, 0):N0} of {length:N0} bytes of {Path.GetFileName(path)}.");
                     sha.AppendData(span[..r]);
                     off += r;
                     onBytes(off);
-                    if (r < Block)
-                        break;
                 }
             }
         }
