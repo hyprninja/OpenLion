@@ -1,7 +1,7 @@
 name: Release build
 
 # Builds the Windows installer (OpenLion-<version>.msi) with packaging/build-release.ps1 when a version tag
-# is pushed (v1.6.0 builds 1.6.0), or by hand from the Actions tab. WiX needs Windows, so the MSI is built
+# is pushed (v1.7.0 builds 1.7.0), or by hand from the Actions tab. WiX needs Windows, so the MSI is built
 # here; the macOS .dmg is built on a Mac with packaging/build-mac.sh. The installer is kept as this run's
 # artifact; attaching it to the GitHub release stays a separate, deliberate step.
 
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build, e.g. 1.6.0"
+        description: "Version to build, e.g. 1.7.0"
         required: true
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      # From the tag (v1.6.0 -> 1.6.0) or the form; passed as data, never pasted into the script.
+      # From the tag (v1.7.0 -> 1.7.0) or the form; passed as data, never pasted into the script.
       TAG: ${{ github.ref_name }}
       INPUT_VERSION: ${{ inputs.version }}
     steps:
