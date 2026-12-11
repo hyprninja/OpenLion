@@ -2,7 +2,7 @@
 
 Date: 2026-12-11. Modules: `openlion/schema.py`; tests `tests/test_my13.py`. App: card name and `cdrom.txt` parsing (`CardNames.cs`, `NavigationCard.cs`).
 
-A copy of a MY13 card arrived. The app's compatibility check stopped before reading any table: "unknown parcel layout (pcl_offs size 330)". The cause is a fifth parcel layout, which sits between MY12's 5.2.1 and MY17's 5.3.
+A copy of a MY13 card arrived. The app's compatibility check stopped before reading any table: "unknown parcel layout (pcl_offs size 330)". It blamed `au.mod`; such errors now name the map file they come from (`auz.mp0`). The cause is a fifth parcel layout, which sits between MY12's 5.2.1 and MY17's 5.3.
 
 ## The card
 

@@ -235,8 +235,8 @@ def run(nav, db_name="db_aunz", as_json=False):
         return False
     try:
         sch = schema.use_card(db)
-    except ValueError as e:  # a datamodel OpenLion has never seen
-        out.emit("result", ok=False, db=db_name, failed=["au.mod"], missing=[], error=str(e))
+    except ValueError as e:  # a datamodel or parcel layout OpenLion has never seen, or a damaged file
+        out.emit("result", ok=False, db=db_name, failed=[getattr(e, "table", "au.mod")], missing=[], error=str(e))
         return False
     found, missing, ambiguous = find_tables(db)
     out.emit("start", db=db_name, datamodel=sch.name, tables=[found[k] for k in KINDS if k in found],

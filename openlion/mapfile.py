@@ -293,9 +293,6 @@ def parcel_lists(raw):
     return dict(zip(sch.pcl_fields, u))
 
 
-PCL_OFFS_FIELDS = schema.V521.pcl_fields   # 5.2.1 names; see schema.py for 5.3
-
-
 def signposts(raw):
     """attr_list: rec_len u16, seg u16, attrID u16 (1 = sign), then for signs:
     u8 signInfo (signLevel:2, signType:3; type 1 = route/road, 4 = destination),

@@ -42,7 +42,10 @@ public static class Platform
     }
 
     /// <summary>Shows the file in Finder.</summary>
-    public static void RevealFile(string path) => Process.Start("/usr/bin/open", ["-R", path]);
+    public static void RevealFile(string path)
+    {
+        using var open = Process.Start("/usr/bin/open", ["-R", path]);  // runs on; we only drop the handle
+    }
 
     /// <param name="filter">"OpenStreetMap extract (*.osm.pbf)|*.osm.pbf|All files|*.*", as on Windows.</param>
     /// <returns>The chosen file, or null.</returns>
@@ -82,7 +85,8 @@ public static class Platform
     public static void PlaySound(Stream wav)
     {
         StopSound();
-        var file = Path.Combine(Path.GetTempPath(), "openlion-sample.wav");
+        // one file per app instance, so two OpenLion windows never overwrite each other's sample
+        var file = Path.Combine(Path.GetTempPath(), $"openlion-sample-{Environment.ProcessId}.wav");
         try
         {
             using (var f = File.Create(file))
@@ -106,7 +110,7 @@ public static class Platform
             if (_player is { HasExited: false })
                 _player.Kill();
         }
-        catch (InvalidOperationException) { }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // it had just ended
         _player?.Dispose();
         _player = null;
     }
