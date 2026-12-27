@@ -11,7 +11,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import flat, roads, mapfile, mapwrite, features, feawrite, schema  # noqa: E402
+from openlion import flat, roads, mapfile, mapwrite, feawrite, schema  # noqa: E402
 from openlion.common import build_header  # noqa: E402
 
 LIST_CODECS = {lname: (cname, dec, enc) for lname, cname, dec, enc in mapwrite.LIST_CODECS}

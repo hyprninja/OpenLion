@@ -19,7 +19,7 @@ public enum EjectPhase { None, Ready, Ejecting, Ejected, Failed }
 public sealed class WriteCardStep : StepViewModel
 {
     readonly Session _session;
-    readonly DrivePoller _poller = new();
+    readonly DrivePoller _poller;
     CancellationTokenSource? _cts;
     TargetCandidate? _selected;
     readonly StateMachine<WriteStepPhase> _flow = new(Flows.Write);
@@ -30,6 +30,7 @@ public sealed class WriteCardStep : StepViewModel
     public WriteCardStep(Session session) : base("Write new card")
     {
         _session = session;
+        _poller = new DrivePoller(session.ReadDrives);
         _poller.Updated += Refresh;
         WriteCommand = new RelayCommand(() => _ = WriteAsync(), () => CanWrite);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => IsBusy);
@@ -175,6 +176,21 @@ public sealed class WriteCardStep : StepViewModel
         }
     }
 
+    /// <summary>Not being able to save this only matters if OpenLion is closed before a failed write is
+    /// repeated, so it never stops a write.</summary>
+    void Remember(DriveSnapshot card)
+    {
+        _session.State.RememberWritten(card.VolumeSerial);
+        try
+        {
+            _session.State.Save();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AppLog.Write("write: couldn't save which card is being written: " + e.Message);
+        }
+    }
+
     async Task WriteAsync()
     {
         if (!CanWrite || _session.Build is not { } build || Selected is not { } choice || CardRoot is not { } cardRoot)
@@ -210,11 +226,13 @@ public sealed class WriteCardStep : StepViewModel
         // The last check before writing uses a fresh drive list, not the one on screen.
         GuardResult Gate()
         {
-            var drives = DriveService.GetDrives();
+            var drives = _session.ReadDrives();
             var now = drives.FirstOrDefault(d => string.Equals(d.Root, target.Root, StringComparison.OrdinalIgnoreCase))
                       ?? throw new WriteException($"The card at {choice.Where} has been removed.");
             var r = CardGuard.CheckTarget(now, drives, _session.FactoryRecord, build.Bytes, _session.GuardOptions);
             AppLog.Write($"write: final check of {now}: {(r.Allowed ? "allowed" : string.Join("; ", r.Findings.Select(f => f.Problem)))}");
+            if (r.Allowed)
+                Remember(now);
             return r;
         }
         var label = _session.FactoryRecord?.Label;
@@ -222,13 +240,16 @@ public sealed class WriteCardStep : StepViewModel
         try
         {
             var result = await Task.Run(() => CardWriter.Write(build.NavigationPath, target, Gate, label, progress, _cts.Token, cardRoot));
-            if (!_session.State.WrittenVolumeSerials.Contains(result.VolumeSerial))
-                _session.State.WrittenVolumeSerials.Add(result.VolumeSerial);
-            _session.State.Save();
-            AppLog.Write($"write: done, {result.Files} files, {result.Bytes} bytes verified; {result.LabelWarning}");
+            AppLog.Write($"write: done, {result.Files} files, {result.Bytes} bytes verified, " +
+                         $"read from the card: {result.ReadFromCard}; {result.LabelWarning}");
             Percent = 100;
-            Status = $"Done. The new card ({choice.Where}) is written and every file was read back and checked.";
+            Status = result.ReadFromCard
+                ? $"Done. The new card ({choice.Where}) is written and every file was read back and checked."
+                : $"The new card ({choice.Where}) is written, but it couldn't be fully checked.";
             Detail = $"{result.Files:N0} files, {result.Bytes / 1e6:N0} MB." +
+                     (result.ReadFromCard ? "" : $" {Os.Name} kept the card in use, so some files may have been checked from " +
+                         "memory instead of the card. To be sure, close any window showing the card, take it out, put it back " +
+                         "in and write it again.") +
                      (result.LabelWarning is null ? "" : " " + result.LabelWarning) +
                      (build.Partial ? " Remember: this is a TEST build of a small area only." : "");
             _written = target;
@@ -243,7 +264,7 @@ public sealed class WriteCardStep : StepViewModel
             Error = "Stopped. The card is incomplete and won't work in the car until it's written again.";
             Phase = WriteStepPhase.Failed;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e)
         {
             AppLog.Write("write: failed: " + e);
             Error = e is WriteException ? e.Message : "Writing the card failed: " + e.Message;

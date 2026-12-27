@@ -241,6 +241,7 @@ docs/         format reports; docs/reference/manifest_sha256.tsv is the file lis
 packaging/    release builds: embedded Python + engine + app → MSI (WiX 6) and macOS .app/.dmg; pinned engine wheels
 tools/voice/  making voice packs with ElevenLabs (see tools/voice/README.md)
 .github/      CI and the card report issue form
+.githooks/    checks that keep personal names and email addresses out of commits and tags
 ```
 
 ## The Windows app
@@ -248,8 +249,8 @@ tools/voice/  making voice packs with ElevenLabs (see tools/voice/README.md)
 The app (`app/src/OpenLion`, with the logic in `app/src/OpenLion.Core`) is a wizard: welcome and warning, factory card, copy, map data, speed data, house numbers, voice, build, write.
 
 - **Drives and safety.** `DriveService` watches for cards. `CardGuard` runs the factory-card checks above, again on a fresh drive list right before writing. `CardWriter` writes to `navigation.partial`, reads every file back to its full length and hash-checks it (a file the card returns short is an error), then renames the folder and gives the card the factory card's volume label.
-- **Card copy.** `CardCopier` copies and hash-verifies the factory card, including its other folders (such as `config/`), and refuses a copy folder that contains the card or sits inside it. `KnownCards` compares it with known file lists (one it can't read is logged and skipped), and the engine's compatibility check (`CompatCheck`) decides whether it can be built. If not, `ErrorReport` saves a zip with no map data and the user's paths hidden, and points to the [card report form](.github/ISSUE_TEMPLATE/card_report.yml).
-- **Downloads.** `OsmDownloader` (Geofabrik, resumable, MD5-checked), `SpeedZones`, `Gnaf` and `VoicePacks` each only follow redirects to their own allowed hosts (Geofabrik's must stay on `download.geofabrik.de` over HTTPS), cap the download size and treat a short or cut-off download as incomplete. A resumed G-NAF download counts as complete only if the server reports exactly the size already on disk; otherwise the partial file is deleted and the user is asked to download again. A leftover `.part` file that can't be deleted is logged, not fatal, and importing a file whose `.md5` doesn't match never deletes the user's own file. Speed cameras, school zones, level crossings and LINZ data are downloaded by the engine during the build, keeping the last good copy if a download fails.
+- **Card copy.** `CardCopier` copies and hash-verifies the factory card, including its other folders (such as `config/`), and refuses a copy folder that contains the card or sits inside it. `KnownCards` compares it with known file lists (one it can't read is logged and skipped), and the engine's compatibility check (`CompatCheck`) decides whether it can be built. If not, `ErrorReport` saves a zip with no map data, the user's paths and any name they gave the card left out, and points to the [card report form](.github/ISSUE_TEMPLATE/card_report.yml).
+- **Downloads.** `OsmDownloader` (Geofabrik, MD5-checked), `SpeedZones`, `Gnaf` (every address table compared with its checksum in the zip) and `VoicePacks` (SHA-256-checked) all fetch through `Downloads/FileDownload.cs`. It only takes a file over HTTPS from the source's own hosts, redirects included, stops at a size cap, gives up when nothing arrives for a minute, and carries on from the `.part` file next time. A leftover `.part` file that can't be deleted is logged, not fatal, and importing a file whose `.md5` doesn't match never deletes the user's own file. Speed cameras, school zones, level crossings, LINZ data and most states' speed limits are downloaded by the engine through `openlion/download.py`, which has the same rules; the lists fetched during a build keep the last good copy if a download fails.
 - **Build.** `EngineRunner` / `MapBuild` run `openlion.make_card --json` on the bundled Python and show progress per stage. `KeepAwake` stops the PC sleeping (logging it if Windows refuses).
 - **Settings.** The wizard's choices and progress are kept in `state.json`. If it can't be read, the app starts with defaults, logs why in `app.log` and keeps the old file as `state.json.bad`.
 
@@ -265,6 +266,14 @@ The Mac app (`app/src/OpenLion.Mac`, solution `app/OpenLion.Mac.slnx`) is an [Av
 
 ### Building and testing
 
+After cloning, turn on the commit checks, once:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+They stop a commit, tag or push that carries a real email address, the computer's name, the account's full name or the home folder's path. The names are looked up when a check runs, so none are stored in the repo. CI checks the email addresses again.
+
 To build the MSI (needs the .NET 10 SDK, WiX 6 and any Python with pip):
 
 ```powershell
@@ -273,7 +282,7 @@ wix extension add -g WixToolset.UI.wixext/6.0.2
 pwsh packaging/build-release.ps1 -Version 1.7.0     # → dist/OpenLion-1.7.0.msi (+ .sha256)
 ```
 
-Pushing a version tag (`v1.7.0`) also builds the MSI on GitHub Actions (`.github/workflows/release.yml`) and keeps it as the run's artifact.
+Pushing a version tag (`v1.7.0`) also builds the MSI on GitHub Actions (`.github/workflows/release.yml`), once every CI check has passed on Windows and macOS, and keeps it as the run's artifact.
 
 To build the Mac app (on an Apple silicon Mac with the .NET 10 SDK and the Xcode command line tools):
 
@@ -290,7 +299,10 @@ dotnet build app/OpenLion.slnx -c Release -warnaserror
 dotnet test app/tests/OpenLion.Core.Tests -c Release --no-build
 python -m pip install --only-binary=:all: --require-hashes -r packaging/engine-requirements.txt
 python -m unittest discover -s tests -p "test_*.py"
+dotnet format whitespace app --folder --verify-no-changes     # without the last option, it fixes the files
 ```
+
+NuGet packages are locked in each project's `packages.lock.json` and the .NET SDK in `global.json`. After changing a package version, run `dotnet restore` and commit the new lock file: CI refuses a restore that doesn't match. The tests have one lock file per platform; `dotnet restore app/tests/OpenLion.Core.Tests -p:OS=Windows_NT -p:EnableWindowsTargeting=true` writes the Windows one from a Mac.
 
 Settings for development:
 
@@ -305,6 +317,8 @@ Settings for development:
 
 | Module | Purpose |
 |---|---|
+| `download.py` | The one way the engine fetches anything: allowed hosts, size limit, timeout, certificates |
+| `card_rules.py` | The final card check's rules on files and block sizes |
 | `flat.py` | Unpack and re-pack `zip\x01` FLAT tables |
 | `common.py` | Shared 0x5E table header |
 | `schema.py` | Datamodel versions (MY10 compact, 5.2.1, MY13, MY15, 5.3), detected from `au.mod` and `auz.mp0` |

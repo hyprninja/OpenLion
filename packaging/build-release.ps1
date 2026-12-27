@@ -13,7 +13,7 @@
   pwsh packaging\build-release.ps1 -Version 1.0.0
 #>
 param(
-    [string]$Version = "1.0.0",
+    [Parameter(Mandatory)] [string]$Version,
     [string]$BuildPython = "python",
     [string]$Out = (Join-Path $PSScriptRoot "..\dist")
 )

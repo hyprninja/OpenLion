@@ -8,6 +8,7 @@ using OpenLion.ViewModels;
 namespace OpenLion.Core.Tests;
 
 /// <summary>The wizard's state machines (ViewModels/Flows.cs), their doc, and the view models run headless.</summary>
+[Collection("state.json")]       // one saved-settings file: classes that use it take turns
 public partial class AppFlowTests
 {
     static string RepoRoot()

@@ -20,18 +20,29 @@ public class CardGuardTests
 
     static DriveSnapshot SystemC() => new()
     {
-        Root = @"C:\", VolumeGuidPath = @"\\?\Volume{c}\", Label = "OS", VolumeSerial = 0xC0C0,
-        PhysicalDiskNumber = 0, TotalBytes = 500_000_000_000, IsSystemDisk = true, RootEntryCount = 20,
+        Root = @"C:\",
+        VolumeGuidPath = @"\\?\Volume{c}\",
+        Label = "OS",
+        VolumeSerial = 0xC0C0,
+        PhysicalDiskNumber = 0,
+        TotalBytes = 500_000_000_000,
+        IsSystemDisk = true,
+        RootEntryCount = 20,
     };
 
     static readonly FactoryCardRecord Factory = new()
     {
-        Label = "CD_7606", VolumeSerial = 0xFAC7_0001, TotalBytes = 4_000_000_000, CopyVerified = true,
+        Label = "CD_7606",
+        VolumeSerial = 0xFAC7_0001,
+        TotalBytes = 4_000_000_000,
+        CopyVerified = true,
     };
 
     static DriveSnapshot FactoryDrive(string root = @"E:\", int disk = 2) => Blank(root, Factory.VolumeSerial, disk) with
     {
-        Label = "CD_7606", HasNavigationFolder = true, RootEntryCount = 1,
+        Label = "CD_7606",
+        HasNavigationFolder = true,
+        RootEntryCount = 1,
     };
 
     static GuardResult Check(DriveSnapshot target, IEnumerable<DriveSnapshot>? others = null,
@@ -63,10 +74,10 @@ public class CardGuardTests
     }
 
     [Fact]
-    public void FactoryCardRefusedEvenWhenUserAllowsNonEmptyAndItIsMarkedWrittenByUs()
+    public void FactoryCardRefusedEvenWhenItIsMarkedWrittenByUs()
     {
-        // The volume serial match wins over every user option.
-        var opt = new GuardOptions { AllowNonEmpty = true, WrittenByOpenLion = new HashSet<uint> { Factory.VolumeSerial } };
+        // The volume serial match wins over every option.
+        var opt = new GuardOptions { WrittenByOpenLion = new HashSet<uint> { Factory.VolumeSerial } };
         Assert.Contains(GuardProblem.IsTheFactoryCard, Problems(Check(FactoryDrive(), opt: opt)));
     }
 
@@ -82,7 +93,7 @@ public class CardGuardTests
     {
         // e.g. a second factory card, or a card from another car
         var other = Blank() with { HasNavigationFolder = true, RootEntryCount = 1 };
-        var r = Check(other, opt: new GuardOptions { AllowNonEmpty = true });
+        var r = Check(other);
         Assert.Contains(GuardProblem.LooksLikeFactoryCard, Problems(r));
     }
 
@@ -177,10 +188,28 @@ public class CardGuardTests
         Assert.Equal(allowed, Check(Blank() with { TotalBytes = size }).Allowed);
 
     [Fact]
-    public void NonEmptyCardNeedsConfirmation()
+    public void CardWithFilesIsRefusedAndSaysHowToEmptyIt()
     {
-        var used = Blank() with { RootEntryCount = 5 };
-        Assert.Contains(GuardProblem.NotEmpty, Problems(Check(used)));
-        Assert.True(Check(used, opt: new GuardOptions { AllowNonEmpty = true }).Allowed);
+        var finding = Assert.Single(Check(Blank() with { RootEntryCount = 5 }).Findings);
+        Assert.Equal(GuardProblem.NotEmpty, finding.Problem);
+        Assert.Contains("FAT32", finding.Message);
+        Assert.DoesNotContain("confirm", finding.Message); // the app has nowhere to confirm it
+    }
+
+    [Fact]
+    public void CardLeftIncompleteByOpenLionCanBeWrittenAgain()
+    {
+        var half = Blank() with { RootEntryCount = 2 };
+        Assert.True(Check(half, opt: new GuardOptions { WrittenByOpenLion = new HashSet<uint> { half.VolumeSerial } }).Allowed);
+    }
+
+    [Fact]
+    public void CardTheSystemWontLetUsReadIsRefused()
+    {
+        var hidden = Blank() with { AccessDenied = true };      // looks empty, but nobody knows
+        Assert.Equal([GuardProblem.NoAccess], Problems(Check(hidden)));
+        Assert.Contains(GuardProblem.OtherCardsInserted, Problems(Check(Blank(), [SystemC(), hidden with { Root = @"G:", VolumeGuidPath = "g", PhysicalDiskNumber = 5 }])));
+        Assert.Contains("Removable Volumes", FactoryCards.NoAccessNote([SystemC(), hidden]));
+        Assert.Equal("", FactoryCards.NoAccessNote([SystemC(), Blank()]));
     }
 }

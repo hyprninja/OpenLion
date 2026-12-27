@@ -182,7 +182,7 @@
                         </DockPanel>
                     </Border>
                     <TextBlock Classes="body muted" Text="Waiting for a factory card…" IsVisible="{Binding NoneFound}"/>
-                    <TextBlock Classes="body muted" Text="{Binding OpenLionCardsNote}" IsVisible="{Binding HasOpenLionCards}"/>
+                    <TextBlock Classes="body muted" Text="{Binding LeftOutNote}" IsVisible="{Binding HasLeftOut}"/>
                 </StackPanel>
                 <ListBox Classes="cards" ItemsSource="{Binding Candidates}" SelectedItem="{Binding Selected, Mode=TwoWay}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -353,7 +353,7 @@
                                 <DataTemplate DataType="vm:SpeedZoneRow">
                                     <Border Classes="card" Padding="12,5" Margin="0,0,0,4">
                                         <StackPanel>
-                                            <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding IsAvailable}"
+                                            <CheckBox IsChecked="{Binding IsChecked}"
                                                       VerticalContentAlignment="Center">
                                                 <TextBlock Classes="wrap">
                                                     <Run Text="{Binding Title}" FontWeight="SemiBold"/>
@@ -372,20 +372,6 @@
                         </ItemsControl>
                         <Border Classes="card" Padding="12,8" IsVisible="{Binding ShowOtherStates}">
                             <StackPanel>
-                                <WrapPanel Margin="0,0,0,4" IsVisible="{Binding ShowLater}">
-                                    <TextBlock Classes="muted" Margin="0,2,12,2" VerticalAlignment="Center"
-                                               Text="Coming in a future version:"/>
-                                    <ItemsControl ItemsSource="{Binding LaterRows}" Focusable="False">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="vm:SpeedZoneRow">
-                                                <CheckBox IsEnabled="False" Margin="0,2,12,2" Content="{Binding Title}"/>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </WrapPanel>
                                 <TextBlock Classes="wrap muted" Text="{Binding NotOpenNote}"/>
                             </StackPanel>
                         </Border>

@@ -35,14 +35,23 @@ public static class SpeedCameras
     /// <summary>How a state reads in a sentence.</summary>
     public static string Place(string code) => code switch
     {
-        "NSW" => "New South Wales", "VIC" => "Victoria", "QLD" => "Queensland", "SA" => "South Australia",
-        "WA" => "Western Australia", "TAS" => "Tasmania", "NT" => "the Northern Territory", "ACT" => "the ACT",
-        "NZ" => "New Zealand", _ => code,
+        "NSW" => "New South Wales",
+        "VIC" => "Victoria",
+        "QLD" => "Queensland",
+        "SA" => "South Australia",
+        "WA" => "Western Australia",
+        "TAS" => "Tasmania",
+        "NT" => "the Northern Territory",
+        "ACT" => "the ACT",
+        "NZ" => "New Zealand",
+        _ => code,
     };
 
     static string Possessive(string code) => code switch
     {
-        "NT" => "The Northern Territory's", "ACT" => "The ACT's", _ => Place(code) + "'s",
+        "NT" => "The Northern Territory's",
+        "ACT" => "The ACT's",
+        _ => Place(code) + "'s",
     };
 
     /// <summary>"a, b and c".</summary>

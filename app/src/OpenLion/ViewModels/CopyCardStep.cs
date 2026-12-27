@@ -174,9 +174,14 @@ public sealed class CopyCardStep : StepViewModel
         {
             ReportPath = ErrorReport.Write(new ReportInput
             {
-                Step = step, Message = message, Drive = drive, Card = card,
-                NavigationPath = copy?.NavigationPath, ManifestPath = copy?.ManifestPath,
-                Compat = compat, Exception = e,
+                Step = step,
+                Message = message,
+                Drive = drive,
+                Card = card,
+                NavigationPath = copy?.NavigationPath,
+                ManifestPath = copy?.ManifestPath,
+                Compat = compat,
+                Exception = e,
             });
             Detail = $"A report was saved to {ReportPath}";
         }
@@ -184,9 +189,9 @@ public sealed class CopyCardStep : StepViewModel
         {
             Detail = "The error report couldn't be saved: " + re.Message;
         }
-        _summary = $"OpenLion {ErrorReport.AppVersion}: {step} failed.\n{message}\n" +
-                   $"Card: {card?.DisplayName ?? drive.Label}" +
-                   (compat is { Failed.Count: > 0 } ? $"\nTables: {string.Join(", ", compat.Failed)}" : "");
+        _summary = ErrorReport.Sanitize($"OpenLion {ErrorReport.AppVersion}: {step} failed.\n{message}\n" +
+                   $"Card: {card?.DisplayName ?? ErrorReport.FactoryLabel(drive) ?? "unknown"}" +
+                   (compat is { Failed.Count: > 0 } ? $"\nTables: {string.Join(", ", compat.Failed)}" : ""), drive);
     }
 
     static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

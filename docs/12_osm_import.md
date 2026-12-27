@@ -11,7 +11,7 @@ Date: 2026-11-04. Code: `openlion/osm_import.py`. Test: `tests/osm_region.py`. N
          --tiler.tile()--> auz.mp0, auz.mg1..mg4
 ```
 
-1. **Read:** routable `highway=*` ways (excluding parking aisles, driveways, drive-throughs, areas, and private/no access unless motor vehicles are allowed), with node locations. Locations are cached in C++, and osmium filters stop untagged nodes reaching Python. A bounding box keeps ways with any node inside. Reading all of Australia takes about 3.5 minutes.
+1. **Read:** routable `highway=*` ways (excluding parking aisles, driveways, drive-throughs, areas, and roads closed or private to cars: the most specific of `motorcar`, `motor_vehicle`, `vehicle` and `access` decides), with node locations. Locations are cached in C++, and osmium filters stop untagged nodes reaching Python. A bounding box keeps ways with any node inside. Reading all of Australia takes about 3.5 minutes.
 2. **Split at junctions:** a node shared by two ways, or a way end, becomes a graph node. Points in between become shape points. Pieces are also cut every 500 shape points, and closed pieces are split in the middle (the format has no self-loops).
 3. **Orient:** each segment runs from its smaller-(lon, lat) end. The one-way direction (`oneway`, `-1`, implied by motorway and roundabouts) is converted to `drivable_lower`/`drivable_upper` relative to that orientation.
 4. **Attributes:** `seginfo` records are built from tags and de-duplicated into a fresh `.si` table (73 records for inner Melbourne):

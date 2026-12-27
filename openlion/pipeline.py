@@ -27,7 +27,7 @@ if not __package__:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from openlion import (alerts, cameras, countries, flat, gov_addr, gov_nz, gov_signs, gov_speed, graph, layers, mapfile, memory, osm_addr,  # noqa: E402
                       osm_fea, osm_import,
-                      osm_names, osm_poi, resources, roads, schema, search, tiler)
+                      osm_names, osm_poi, resources, schema, search, tiler)
 from openlion.common import DamagedTable, build_header  # noqa: E402
 
 AU_BBOX = (9000000, -4810918, 17998594, -726427)   # factory map extent (deg * 1e5)

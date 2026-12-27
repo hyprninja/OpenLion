@@ -52,6 +52,8 @@ import os
 import re
 import struct
 
+from . import download
+
 MAGIC = b"OLGSPD1\0"
 MAGIC_AREAS = b"OLGSPA1\0"
 SOURCES = {"VIC": "Victoria Department of Transport and Planning, Speed Zones (CC BY 4.0)",
@@ -701,10 +703,7 @@ VIC_PACKAGE = "https://discover.data.vic.gov.au/api/3/action/package_show?id=spe
 
 def latest_vic():
     """(name, url) of the newest monthly GeoJSON in the Victorian Speed Zones dataset."""
-    import urllib.request
-    req = urllib.request.Request(VIC_PACKAGE, headers={"User-Agent": "OpenLion"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        res = json.load(r)["result"]["resources"]
+    res = download.fetch_json(VIC_PACKAGE)["result"]["resources"]
     geo = [x for x in res if (x.get("format") or "").lower() == "geojson" and x.get("url")]
     if not geo:
         raise RuntimeError("no GeoJSON resource in the Victorian Speed Zones dataset")
@@ -726,21 +725,11 @@ def _vic_allowed(url):
 
 def fetch_vic(folder):
     """Download the newest Victorian file into folder (skipped if already there)."""
-    import urllib.request
     name, url = latest_vic()
     dest = os.path.join(folder, os.path.basename(url.split("?")[0]))
     if not os.path.exists(dest):
         os.makedirs(folder, exist_ok=True)
-        req = urllib.request.Request(url, headers={"User-Agent": "OpenLion"})
-        with urllib.request.urlopen(req, timeout=120) as r, open(dest + ".part", "wb") as fh:
-            if not _vic_allowed(r.geturl()):
-                raise RuntimeError(f"the Victorian download was redirected to {r.geturl()}")
-            while True:
-                b = r.read(1 << 20)
-                if not b:
-                    break
-                fh.write(b)
-        os.replace(dest + ".part", dest)
+        download.save(url, dest, hosts=VIC_HOSTS)
     return name, dest
 
 
@@ -750,18 +739,11 @@ WA_LAYER = ("https://gisservices.mainroads.wa.gov.au/arcgis/rest/services/OpenDa
 WA_PAGE = 2000      # the server's maxRecordCount
 
 
-def _get_json(url, timeout=120):
-    import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "OpenLion"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)
-
-
 def latest_wa():
     """(name, file name) of the current WA data. The catalogue's last-updated date names
     it, since the map server itself gives no date."""
     import datetime
-    meta = _get_json(WA_PACKAGE, 60)["result"]
+    meta = download.fetch_json(WA_PACKAGE)["result"]
     day = (meta.get("metadata_modified") or "")[:10]
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
         raise RuntimeError("the WA data catalogue gave no date for Legal Speed Limits")
@@ -784,7 +766,7 @@ def fetch_wa(folder, progress=None):
             "where": "SPEED_LIMIT NOT LIKE '%built up%'", "outFields": "SPEED_LIMIT,CWY,ROAD_NAME",
             "outSR": "4326", "orderByFields": "OBJECTID", "resultOffset": offset,
             "resultRecordCount": WA_PAGE, "f": "geojson"})
-        page = _get_json(WA_LAYER + "?" + q)
+        page = download.fetch_json(WA_LAYER + "?" + q)
         if "error" in page:
             raise RuntimeError(f"WA map server: {page['error'].get('message', page['error'])}")
         got = page.get("features") or []
@@ -815,7 +797,7 @@ NZ_WHERE = ("speedCategoryName = 'Permanent' AND (whenIneffective IS NULL OR whe
 def latest_nz():
     """(name, file name) of the register as it is now, named by its last edit date."""
     import datetime
-    info = _get_json(NZ_LAYER + "?f=json", 60)
+    info = download.fetch_json(NZ_LAYER + "?f=json")
     ms = ((info.get("editingInfo") or {}).get("dataLastEditDate")
           or (info.get("editingInfo") or {}).get("lastEditDate"))
     if not ms:
@@ -832,7 +814,7 @@ def _fetch_pages(url, where, fields, dest, progress=None, page_size=2000):
         q = urllib.parse.urlencode({
             "where": where, "outFields": fields, "outSR": "4326", "orderByFields": "OBJECTID",
             "resultOffset": offset, "resultRecordCount": page_size, "f": "geojson"})
-        page = _get_json(url + "?" + q)
+        page = download.fetch_json(url + "?" + q)
         if "error" in page:
             raise RuntimeError(f"map server: {page['error'].get('message', page['error'])}")
         got = page.get("features") or []
@@ -861,7 +843,7 @@ def latest_tas():
     import urllib.parse
     q = urllib.parse.urlencode({"where": "1=1", "f": "json", "outStatistics": json.dumps(
         [{"statisticType": "max", "onStatisticField": "LAST_UPDATED", "outStatisticFieldName": "newest"}])})
-    reply = _get_json(TAS_LAYER + "/query?" + q, 60)
+    reply = download.fetch_json(TAS_LAYER + "/query?" + q)
     ms = None
     for f in reply.get("features") or []:
         ms = next((v for v in (f.get("attributes") or {}).values() if isinstance(v, (int, float))), None)
@@ -903,7 +885,7 @@ def latest_act():
     import time
     years = []
     for attempt in range(3):    # the service list now and then comes back empty for a moment
-        services = _get_json(ACT_SERVICES + "?f=json", 60).get("services") or []
+        services = download.fetch_json(ACT_SERVICES + "?f=json").get("services") or []
         years = sorted(int(m.group(1)) for s in services if (m := ACT_SERVICE.match(s.get("name") or "")))
         if years:
             break

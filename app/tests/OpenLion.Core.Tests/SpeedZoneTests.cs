@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using OpenLion.Core.Downloads;
 using OpenLion.Core.Engine;
 using OpenLion.Core.Osm;
 using OpenLion.Core.Speed;
@@ -14,7 +15,10 @@ public class SpeedZoneTests
     {
         var items = res.Select(r => new Dictionary<string, object?>
         {
-            ["format"] = r.format, ["url"] = r.url, ["name"] = r.name, ["last_modified"] = r.modified,
+            ["format"] = r.format,
+            ["url"] = r.url,
+            ["name"] = r.name,
+            ["last_modified"] = r.modified,
         });
         return JsonDocument.Parse(JsonSerializer.Serialize(new { result = new { resources = items } })).RootElement;
     }
@@ -73,10 +77,9 @@ public class SpeedZoneTests
         Assert.Null(SpeedZoneSource.ByCode("SA"));
         Assert.Null(SpeedZoneSource.ByCode("NT"));
         Assert.Equal(["South Australia", "the Northern Territory"], SpeedZoneSource.NotOpen);
-        Assert.Equal(["VIC", "WA", "NSW", "QLD", "TAS", "ACT", "NZ"], SpeedZoneSource.All.Where(s => s.Available).Select(s => s.Code));
         Assert.Same(SpeedZoneSource.Tasmania, SpeedZoneSource.ByCode("tas"));
         Assert.Equal("fetch-tas", SpeedZoneSource.Tasmania.EngineFetch);
-        Assert.Contains("LAST_UPDATED", Uri.UnescapeDataString(SpeedZoneSource.Tasmania.PackageApi!.Query));
+        Assert.Contains("LAST_UPDATED", Uri.UnescapeDataString(SpeedZoneSource.Tasmania.PackageApi.Query));
         Assert.Same(SpeedZoneSource.Queensland, SpeedZoneSource.ByCode("qld"));
         Assert.Equal("fetch-qld", SpeedZoneSource.Queensland.EngineFetch);
         Assert.Equal("signs", SpeedZoneSource.Queensland.ProgressUnit);
@@ -85,7 +88,7 @@ public class SpeedZoneTests
         Assert.All(SpeedZoneSource.All.Where(s => s.Code != "NZ"), s => Assert.Equal(MapCountry.Australia, s.Country));
         Assert.Equal(MapCountry.NewZealand, SpeedZoneSource.NewZealand.Country);
         Assert.Equal("fetch-nz", SpeedZoneSource.NewZealand.EngineFetch);
-        Assert.All(SpeedZoneSource.All.Where(s => s.Available), s => Assert.Contains("CC BY", s.Credit));
+        Assert.All(SpeedZoneSource.All, s => Assert.Contains("CC BY", s.Credit));
         Assert.Same(SpeedZoneSource.Victoria, SpeedZoneSource.ByCode("vic"));
         Assert.Same(SpeedZoneSource.WesternAustralia, SpeedZoneSource.ByCode("WA"));
         Assert.Null(SpeedZoneSource.Victoria.EngineFetch);
@@ -216,7 +219,7 @@ public class SpeedZoneTests
             Content = new ByteArrayContent("{}"u8.ToArray()),
             RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://evil.example.com/zones.geojson"),
         });
-        var e = await Assert.ThrowsAsync<SpeedZoneException>(() => Download(t, s));
+        var e = await Assert.ThrowsAsync<DownloadException>(() => Download(t, s));
         Assert.Contains("evil.example.com", e.Message);
         Assert.Empty(Directory.EnumerateFiles(t.Path));
     }
@@ -231,7 +234,8 @@ public class SpeedZoneTests
             c.Headers.ContentLength = 10L << 30;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = c };
         });
-        await Assert.ThrowsAsync<TooBigException>(() => Download(t, s));
+        var e = await Assert.ThrowsAsync<DownloadException>(() => Download(t, s));
+        Assert.Equal(DownloadFault.TooBig, e.Fault);
         Assert.Empty(Directory.EnumerateFiles(t.Path));
     }
 
@@ -245,7 +249,7 @@ public class SpeedZoneTests
             c.Headers.ContentLength = 100;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = c };
         });
-        var e = await Assert.ThrowsAsync<SpeedZoneException>(() => Download(t, s));
+        var e = await Assert.ThrowsAsync<DownloadException>(() => Download(t, s));
         Assert.Contains("stopped early", e.Message);
         Assert.False(File.Exists(t.Sub("zones.geojson")));
         Assert.True(File.Exists(t.Sub("zones.geojson.part")));    // kept to resume
@@ -268,7 +272,7 @@ public class SpeedZoneTests
             full.Headers.ContentLength = 1000;      // stop before the engine runs
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = full };
         });
-        await Assert.ThrowsAsync<SpeedZoneException>(() => Download(t, s));
+        await Assert.ThrowsAsync<DownloadException>(() => Download(t, s));
         Assert.Equal(2, s.Requests.Count);
         Assert.Null(s.Requests[1].Headers.Range);
     }

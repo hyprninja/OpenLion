@@ -1,3 +1,4 @@
+using OpenLion.Core;
 using OpenLion.Core.Drives;
 
 namespace OpenLion.ViewModels;
@@ -7,11 +8,16 @@ namespace OpenLion.ViewModels;
 public sealed class DrivePoller
 {
     readonly IUiTimer _timer;
+    readonly Func<List<DriveSnapshot>> _readDrives;
     bool _busy;
 
     public event Action<IReadOnlyList<DriveSnapshot>>? Updated;
 
-    public DrivePoller() => _timer = Platform.CreateTimer(TimeSpan.FromSeconds(2), async () => await PollAsync());
+    public DrivePoller(Func<List<DriveSnapshot>> readDrives)
+    {
+        _readDrives = readDrives;
+        _timer = Platform.CreateTimer(TimeSpan.FromSeconds(2), async () => await PollAsync());
+    }
 
     public void Start()
     {
@@ -28,8 +34,12 @@ public sealed class DrivePoller
         _busy = true;
         try
         {
-            var drives = await Task.Run(DriveService.GetDrives);
+            var drives = await Task.Run(_readDrives);
             Updated?.Invoke(drives);
+        }
+        catch (Exception e)
+        {
+            AppLog.Write("drives: couldn't read the list, trying again in 2 s: " + e); // nobody awaits a timer tick
         }
         finally
         {

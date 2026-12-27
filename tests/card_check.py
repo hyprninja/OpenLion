@@ -6,9 +6,10 @@
 1. Every file is compared against docs/reference/manifest_sha256.tsv (the MY12
    CD_7606 card), or the manifest given with --manifest (the app passes the one it
    wrote when copying the user's card): untouched files must match, only
-   replaceable tables may differ.
+   replaceable tables may differ, and no file may be missing or new.
 2. The new tables are read back through the decoders: every map layer's parcels
-   frame cleanly and the kd-tree reaches each parcel once, every name link lands on
+   frame cleanly, are no bigger than the factory cards' and the kd-tree reaches each
+   parcel once, every name link lands on
    a road record, every .fea parcel parses, and CBD street lookups resolve
    (--skip-lookups for builds of a small area without the capitals).
 3. A replaced POI database passes SQLite's integrity check, every row points at a
@@ -19,10 +20,10 @@
    the factory folder (or, without it, a pack clip), and the grammar's phrase table
    must read back with a valid WAV for every clip it names.
 """
-import argparse, csv, os, sqlite3, struct, sys, time
+import argparse, csv, os, sqlite3, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE)); sys.path.insert(0, HERE)
-from openlion import flat, mapfile, mapwrite, features, osm_poi, roads, schema, search, voice_grammar, voicepack
+from openlion import card_rules, flat, mapfile, mapwrite, features, osm_poi, roads, schema, search, voice_grammar, voicepack
 from openlion.build import POI_DB, REPLACEABLE, sha256
 from osm_names_region import lookup
 
@@ -54,6 +55,17 @@ size = sum(os.path.getsize(os.path.join(CARD, p)) for p in files)
 print(f"files: {len(files)} ({size / 1e6:.0f} MB), missing {len(set(man) - files)}, extra {len(files - set(man))}")
 print(f"untouched and identical to factory: {len(files & set(man)) - len(changed)}; replaced map tables: {len(changed)}")
 print(f"protected files changed: {protected or 'none'}")
+wrong_files = card_rules.file_problems(files, man, ["voices/en_gb/"] if ARGS.voice_pack else [])
+
+
+def show(found):
+    """Prints the first few problems and returns how many there are."""
+    for line in found[:10]:
+        print("  - " + line)
+    return len(found)
+
+
+show(wrong_files)
 
 
 def check_voice():
@@ -89,16 +101,14 @@ def check_voice():
             out.append(str(e))
     print(f"voice pack {pack.name}: {len(voice_changed)} factory voice files replaced, {len(added)} added, "
           f"{len(table)} phrases, problems {len(out)}")
-    for line in out[:10]:
-        print("  - " + line)
-    return len(out)
+    return show(out)
 
 
 def raw(fn):
     d = open(os.path.join(DB, fn), "rb").read()
     return flat.unpack(d) if d[:4] == bytes([0x7A, 0x69, 0x70, 0x01]) else d
 
-problems = len(protected) + (check_voice() if ARGS.voice_pack else 0)
+problems = len(protected) + len(wrong_files) + (check_voice() if ARGS.voice_pack else 0)
 rd = raw("auz.rd"); road_by_off = {r["offset"]: r for r in roads.iter_roads(rd)}; starts = set(road_by_off)
 numbered = badnum = oddcode = outside = 0
 print(f"road records: {len(starts):,}")
@@ -131,25 +141,30 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
                     oddcode += code not in mapwrite.HN_SIDE
                     outside += not inside
     kd_ok = sorted(leaves) == list(range(m.pcl_cnt))
+    blocks = [(raw_bytes, stored) for _, raw_bytes, stored in m.handles]
     problems += (not kd_ok) + bad + badname + badnum
     extra = (f", {names:,} name links ({badname} not at a road record), {numbered:,} with house numbers "
              f"({badnum} negative; info: {oddcode} other side codes, {outside} past the street's numbers)"
              ) if layer == "mp0" else ""
-    print(f"{layer}: {m.pcl_cnt:,} parcels, kd tree reaches each once: {kd_ok}, framing bad: {bad}, segments {segs:,}{extra}")
+    print(f"{layer}: {m.pcl_cnt:,} parcels, kd tree reaches each once: {kd_ok}, framing bad: {bad}, segments {segs:,}{extra}, "
+          f"largest parcel {max(b[0] for b in blocks):,} B")
+    problems += show(card_rules.size_problems(layer, blocks, card_rules.FACTORY_ROAD_BLOCK))
 
 ff = features.FeatureFile(open(os.path.join(DB, "auz.fea"), "rb").read())
-nf = errs = 0; mx_raw = 0
+nf = errs = 0
 for k, lv in enumerate(ff.levels):
     for iy in range(lv["cnt_y"]):
         for ix in range(lv["cnt_x"]):
             try:
-                r = ff.parcel_raw(k, ix, iy)
-                mx_raw = max(mx_raw, len(r) if r else 0)
                 nf += len(ff.features(k, ix, iy))
             except Exception:
                 errs += 1
 problems += errs
-print(f"fea: {len(ff.levels)} levels, {nf:,} features, parse errors {errs}, largest raw parcel {mx_raw:,} B (factory limit 116,000)")
+print(f"fea: {len(ff.levels)} levels, {nf:,} features, parse errors {errs}, "
+      f"largest parcel {max(raw_bytes for lv in ff.levels for _, raw_bytes, _ in lv['parcels']):,} B")
+for k, lv in enumerate(ff.levels):
+    problems += show(card_rules.size_problems(f"fea level {k}", [p[1:] for p in lv["parcels"]],
+                                              card_rules.FACTORY_FEATURE_BLOCK))
 
 tables = {fn: raw(fn) for fn in ("auz.str", "auz.cty", "auz.cl", "auz.ct", "auz.rl", "auz.rt", "auz.rd")}
 # CBD streets of each country that has cities on the card (an empty catalog's tree is root-only)

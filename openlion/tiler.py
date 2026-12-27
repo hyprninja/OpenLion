@@ -12,8 +12,6 @@ Factory rules this follows (report 11):
 - Segment ends that are not nodes of this layer (mg stubs) are always border points.
 - A turn restriction is stored in every parcel holding a copy of its start segment.
 """
-import struct
-
 from . import mapwrite, schema
 
 # Factory id order of the stats table in the mp0 parcel trailer: schema.STATS_IDS

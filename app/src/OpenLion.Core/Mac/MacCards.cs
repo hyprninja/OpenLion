@@ -6,14 +6,24 @@ namespace OpenLion.Core.Drives;
 public static class MacCards
 {
     /// <summary>Unmounts the card and mounts it again, and returns where it is now mounted. Everything
-    /// cached in memory for the card is dropped, so the next reads come from the card itself.</summary>
+    /// cached in memory for the card is dropped, so the next reads come from the card itself. A card an
+    /// earlier try left unmounted is only mounted.</summary>
     public static DriveSnapshot Remount(DriveSnapshot card, bool readOnly = false)
     {
         var device = card.DeviceNode ?? throw new DiskUtilException($"macOS didn't report which device {card.DisplayRoot} is.");
-        DiskUtil.Unmount(device);
-        if (readOnly)
-            DiskUtil.MountReadOnly(device);
-        else
+        if (DiskUtil.IsMounted(device))
+            DiskUtil.Unmount(device);
+        try
+        {
+            if (readOnly)
+                DiskUtil.MountReadOnly(device);
+        }
+        catch (DiskUtilException)
+        {
+            DiskUtil.Mount(device); // don't leave the user's card unmounted
+            throw;
+        }
+        if (!readOnly)
             DiskUtil.Mount(device);
         return Find(device, card.VolumeSerial)
                ?? throw new DiskUtilException($"{card.DisplayRoot} didn't come back after it was mounted again.");

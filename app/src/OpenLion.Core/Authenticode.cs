@@ -48,8 +48,12 @@ public static partial class Authenticode
             var file = new FileInfo { cbStruct = (uint)sizeof(FileInfo), pcwszFilePath = namePtr };
             var data = new TrustData
             {
-                cbStruct = (uint)sizeof(TrustData), dwUIChoice = WTD_UI_NONE, fdwRevocationChecks = WTD_REVOKE_NONE,
-                dwUnionChoice = WTD_CHOICE_FILE, pFile = (nint)(&file), dwStateAction = WTD_STATEACTION_VERIFY,
+                cbStruct = (uint)sizeof(TrustData),
+                dwUIChoice = WTD_UI_NONE,
+                fdwRevocationChecks = WTD_REVOKE_NONE,
+                dwUnionChoice = WTD_CHOICE_FILE,
+                pFile = (nint)(&file),
+                dwStateAction = WTD_STATEACTION_VERIFY,
                 dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL,
             };
             var action = GenericVerifyV2;

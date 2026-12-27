@@ -4,6 +4,8 @@
     <!-- Tests run against the Core build for the machine they run on: Windows' on Windows, macOS's elsewhere. -->
     <TargetFramework Condition="'$(OS)' == 'Windows_NT'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(OS)' != 'Windows_NT'">net10.0</TargetFramework>
+    <!-- each framework above has its own package list -->
+    <NuGetLockFilePath>packages.$(TargetFramework).lock.json</NuGetLockFilePath>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>

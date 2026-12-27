@@ -14,7 +14,7 @@ import struct
 import sys
 
 from . import feawrite
-from .features import FeatureFile, wrap16
+from .features import FeatureFile
 from .graph import Shape
 from .osm_import import WayPoints
 from .osm_names import normalise

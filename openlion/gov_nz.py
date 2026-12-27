@@ -25,11 +25,9 @@ import itertools
 import json
 import os
 import time
-import urllib.parse
-import urllib.request
 
-UA = "OpenLion (https://github.com/hyprninja/OpenLion)"
-TIMEOUT = 120
+from . import download
+
 BASE = "https://services.arcgis.com/xdsHIIxuCWByZiCB/ArcGIS/rest/services"
 ADDRESSES = BASE + "/LINZ_NZ_Addresses/FeatureServer/0"
 ROADS = BASE + "/LINZ_NZ_Addresses_Roads/FeatureServer/0"
@@ -50,12 +48,9 @@ RETRY_WAIT = 2              # seconds before the first retry, doubled after each
 
 def _get(url, params, tries=4):
     """One query, retried with backoff (2, 4, 8 s) so a busy server gets a breather."""
-    q = url + "/query?" + urllib.parse.urlencode({**params, "f": "json"})
     for k in range(tries):
         try:
-            req = urllib.request.Request(q, headers={"User-Agent": UA, "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-                d = json.loads(r.read().decode("utf-8"))
+            d = download.fetch_json(url + "/query", {**params, "f": "json"})
             if "error" in d:
                 raise RuntimeError(d["error"].get("message") or str(d["error"]))
             return d

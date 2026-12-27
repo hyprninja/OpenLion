@@ -88,7 +88,10 @@ public static class CompatCheck
                         .Select(l => l[EngineRunner.StderrPrefix.Length..]);
                     return new CompatResult
                     {
-                        Database = database, Tables = [.. _tables], ExitCode = exitCode, Log = [.. _log],
+                        Database = database,
+                        Tables = [.. _tables],
+                        ExitCode = exitCode,
+                        Log = [.. _log],
                         EngineError = $"The map engine stopped without a result (exit code {exitCode}). " + string.Join(" ", tail),
                     };
                 }

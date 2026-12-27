@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Windows.Input;
 using OpenLion.Core;
@@ -144,7 +144,6 @@ public sealed class BuildMapsStep : StepViewModel
 
     string Places => MapCountry.Describe(_session.Countries);
 
-    /// <summary>", with speed limits from Victorian speed zones (...)" or "".</summary>
     /// <summary>", with extra speed limits from ... and house numbers from G-NAF August 2026", or "".</summary>
     string Extras
     {
@@ -366,7 +365,7 @@ public sealed class BuildMapsStep : StepViewModel
         {
             Detail = "The error report couldn't be saved: " + re.Message;
         }
-        _summary = $"OpenLion {ErrorReport.AppVersion}: map build failed{(stage is null ? "" : " during " + stage)}.\n{message}\n" +
-                   $"OSM data: {_session.BuildKey() ?? "none"}\nMemory: {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (double)(1L << 30):N0} GB";
+        _summary = ErrorReport.Sanitize($"OpenLion {ErrorReport.AppVersion}: map build failed{(stage is null ? "" : " during " + stage)}.\n{message}\n" +
+                   $"OSM data: {_session.BuildKey() ?? "none"}\nMemory: {GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (double)(1L << 30):N0} GB", _session.FactoryDrive);
     }
 }

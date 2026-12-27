@@ -213,11 +213,11 @@ public sealed class GetOsmStep : ActivityStep
         {
             var mb = $"{p.Done / 1e6:N0}{(p.Total is { } t ? $" of {t / 1e6:N0}" : "")} MB";
             Activity.Report(p.Fraction * 100, p.Phase switch
-                {
-                    DownloadPhase.Verifying => $"Checking the file: {mb}",
-                    DownloadPhase.Copying => mb,
-                    _ => mb + (p.BytesPerSecond > 0 ? $"  ({p.BytesPerSecond / 1e6:N1} MB/s{Eta(p)})" : ""),
-                },
+            {
+                DownloadPhase.Verifying => $"Checking the file: {mb}",
+                DownloadPhase.Copying => mb,
+                _ => mb + (p.BytesPerSecond > 0 ? $"  ({p.BytesPerSecond / 1e6:N1} MB/s{Eta(p)})" : ""),
+            },
                 p.Phase == DownloadPhase.Verifying ? $"Checking the {row.Title} download…" : null);
         });
         try

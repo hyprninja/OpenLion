@@ -38,6 +38,7 @@ LINK_RANK = {"motorway_link": 3, "trunk_link": 2, "primary_link": 1, "secondary_
 UNSEALED = {"unpaved", "gravel", "dirt", "ground", "earth", "sand", "compacted", "fine_gravel",
             "grass", "mud", "pebblestone"}
 NO_ACCESS = {"no", "private"}
+CAR_ACCESS_TAGS = ("motorcar", "motor_vehicle", "vehicle")     # most specific first; each overrules access=*
 
 
 def way_ok(tags):
@@ -46,7 +47,8 @@ def way_ok(tags):
         return False
     if hw == "service" and tags.get("service") in ("parking_aisle", "drive-through", "driveway"):
         return False
-    if tags.get("access") in NO_ACCESS and tags.get("motor_vehicle", tags.get("motorcar")) not in ("yes", "designated"):
+    car = next((tags[k] for k in CAR_ACCESS_TAGS if k in tags), None)
+    if car in NO_ACCESS or (tags.get("access") in NO_ACCESS and car not in ("yes", "designated")):
         return False
     if tags.get("area") == "yes":
         return False
@@ -407,8 +409,10 @@ def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fi
 
     # The format allows at most 8 arms per node. Split bigger junctions: move arms
     # beyond 7 to a twin node at the same spot, joined by a 1 ft two-way connector.
-    for n in range(g.n_nodes):
-        while len(g.node_arms[n]) > 8:
+    # The twins are appended to the graph, so a twin that is itself too big gets its turn too.
+    n = 0
+    while n < g.n_nodes:
+        if len(g.node_arms[n]) > 8:
             arms = g.node_arms[n]
             keep, move = arms[:7], arms[7:]
             twin = g.add_node(g.node_xy[n])
@@ -431,6 +435,7 @@ def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fi
             for m in (n, twin):
                 g.node_arms[m].sort(key=lambda s, m=m: (first_step(m, s) if g.seg_a[s] != g.seg_b[s] else 0, s))
             stats["junctions split (>8 arms)"] += 1
+        n += 1
 
     # U-turn and wrong-way exit masks at each end
     def can_leave(n, s):

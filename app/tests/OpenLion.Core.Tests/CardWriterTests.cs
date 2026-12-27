@@ -19,8 +19,11 @@ public class CardWriterTests
         Directory.CreateDirectory(t.Sub("card"));
         var card = new DriveSnapshot
         {
-            Root = t.Sub("card") + Path.DirectorySeparatorChar, VolumeSerial = 0xB1A40001, FileSystem = "FAT32",
-            IsRemovable = true, TotalBytes = 4_000_000_000,
+            Root = t.Sub("card") + Path.DirectorySeparatorChar,
+            VolumeSerial = 0xB1A40001,
+            FileSystem = "FAT32",
+            IsRemovable = true,
+            TotalBytes = 4_000_000_000,
         };
         return (t, t.Sub("build", "navigation"), card);
     }

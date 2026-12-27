@@ -20,8 +20,9 @@ x = (lon + 180) * 2^32 / 360 and y = (lat + 180) * 2^32 / 360.
 Speed cameras (cameras.py, report 23) go in the "camera" category, found by name since
 its ID differs per card: one POI per enforced direction, with Poi_AlertAttributes
 SpeedLimit, Direction (travel heading), TimeStamp ('06-NOV-26'), CameraType and
-FixtureStatus 1, as on the factory cards. The other road-sense categories (school zone,
-blackspot, railway crossing, check speed, school point) are left empty. The factory
+FixtureStatus 1, as on the factory cards. School zones, school points and railway
+crossings (alerts.py, report 27) go in theirs. "blackspot" and "check speed" are left
+empty. The factory
 link/entry points (categories 82, 83) and POI relations aren't rebuilt.
 """
 import collections
@@ -168,8 +169,8 @@ def text(s, maxlen=MAXLEN):
     """Uppercase ASCII like the factory data."""
     if not s:
         return None
-    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii").upper()
-    s = re.sub(r"\s+", " ", s.replace("’", "'")).strip()
+    s = unicodedata.normalize("NFKD", s.replace("’", "'")).encode("ascii", "ignore").decode("ascii").upper()
+    s = re.sub(r"\s+", " ", s).strip()
     return s[:maxlen] or None
 
 

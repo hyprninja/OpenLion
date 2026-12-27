@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using OpenLion.Core.Speed;
@@ -200,7 +200,9 @@ public static class MapBuild
                         : "";
                     return new BuildResult
                     {
-                        ExitCode = exitCode, Log = [.. _log], FailedStage = Label(_current),
+                        ExitCode = exitCode,
+                        Log = [.. _log],
+                        FailedStage = Label(_current),
                         Error = $"The map engine stopped without finishing (exit code {exitCode}).{hint} " + string.Join(" ", tail),
                     };
                 }

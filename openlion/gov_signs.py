@@ -31,6 +31,8 @@ import os
 import re
 import zlib
 
+from . import download
+
 MAGIC_SIGNS = b"OLGSPS1\0"
 M_PER_UNIT = 1.11195        # metres per 1e-5 degree of latitude
 SNAP_M = 20.0
@@ -285,8 +287,7 @@ class SignSet:
 def latest_qld():
     """(name, file name) of the Queensland survey, dated by its catalogue entry."""
     import datetime
-    from openlion.gov_speed import _get_json
-    meta = _get_json(QLD_PACKAGE, 60)["result"]
+    meta = download.fetch_json(QLD_PACKAGE, hosts=QLD_HOSTS)["result"]
     day = (meta.get("metadata_modified") or "")[:10]
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
         raise RuntimeError("the Queensland data catalogue gave no date for its speed limits")
@@ -298,7 +299,6 @@ def fetch_qld(folder, progress=None):
     """Download the survey (one CSV per council) into one CSV of the usable signs in folder.
     progress(n) gets the number of signs kept so far. Returns (name, path)."""
     import urllib.parse
-    import urllib.request
     name, fname, meta = latest_qld()
     dest = os.path.join(folder, fname)
     if os.path.exists(dest):
@@ -319,9 +319,7 @@ def fetch_qld(folder, progress=None):
         for u in urls:
             for attempt in range(3):
                 try:
-                    req = urllib.request.Request(u, headers={"User-Agent": "OpenLion"})
-                    with urllib.request.urlopen(req, timeout=120) as r:
-                        text = _decode(r.read())
+                    text = _decode(download.fetch(u, hosts=QLD_HOSTS))
                     break
                 except OSError:
                     if attempt == 2:

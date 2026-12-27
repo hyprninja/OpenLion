@@ -7,6 +7,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
+    <!-- what build-mac.sh publishes for: listed here so the lock file covers it -->
+    <RuntimeIdentifiers>osx-arm64</RuntimeIdentifiers>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>OpenLion</AssemblyName>

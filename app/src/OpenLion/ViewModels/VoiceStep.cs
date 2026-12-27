@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Net.Http;
 using System.Windows.Input;
 using OpenLion.Core;
@@ -167,7 +167,7 @@ public sealed class VoiceStep : ActivityStep
         }
         catch (OperationCanceledException)
         {
-            Activity.Stop("Stopped. Press Download to start again.");
+            Activity.Stop("Stopped. A download picks up where it left off next time.");
         }
         catch (Exception e) when (e is HttpRequestException or IOException or VoicePackException or UnauthorizedAccessException)
         {

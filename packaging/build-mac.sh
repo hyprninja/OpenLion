@@ -11,7 +11,7 @@
 #   packaging/build-mac.sh 1.7.0
 set -euo pipefail
 
-VERSION="${1:-1.7.0}"
+VERSION="${1:?Give the version to build, e.g. packaging/build-mac.sh 1.7.0}"
 PY_VERSION="3.12.16"
 PY_BUILD="20261110"
 PY_FILE="cpython-${PY_VERSION}+${PY_BUILD}-aarch64-apple-darwin-install_only.tar.gz"

@@ -1,0 +1,10 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- packages.lock.json pins every package, the indirect ones too. CI refuses a restore that would
+         change it; after changing a version, run dotnet restore and commit the new lock file. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+
+</Project>

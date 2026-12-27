@@ -44,8 +44,8 @@ def normalise(name):
     """Uppercase Latin, characters limited to the au.abc set, max 35 chars."""
     if not name:
         return ""
-    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").upper()
-    s = s.replace("’", "'").replace('"', "'")
+    s = unicodedata.normalize("NFKD", name.replace("’", "'")).encode("ascii", "ignore").decode("ascii").upper()
+    s = s.replace('"', "'")
     s = "".join(c if c in ALLOWED else " " for c in s)
     return " ".join(s.split())[:MAXLEN]
 

@@ -293,8 +293,7 @@ come from the ACT, against 37.8 % from OSM alone. `card_check`: 0 problems.
 The Australian Capital Territory is a checkbox on the Speed data step. The engine
 downloads it (`fetch-act`). The app reads its version from the service list
 (`SpeedZoneSource.YearlyService`: the newest year, "Road Network Speed Zones 2025"),
-retrying an empty list twice. Only Queensland and Tasmania are still in the
-coming-soon box. With all five sources on an Australia + New Zealand card, the page
+retrying an empty list twice. With all five sources on an Australia + New Zealand card, the page
 still fits without scrolling.
 
 ## Queensland
@@ -305,7 +304,9 @@ Transport and Main Roads' **Speed Limits for state and local roads**
 licence **CC BY 4.0**. It's labelled "Point in time – Not updated": a survey of speed
 signs, driven in 2019 and 2020, published in 2022 as 64 CSV files, one per council or
 group of councils (22 MB). The catalogue says: "Speed zones or links not available. No
-further updates planned." TMR's map services (traffic counts, crashes, state roads)
+further updates planned." On 2026-12-27 the catalogue answered every request for the
+dataset with "403 Access denied: User not authorised to read package", so new downloads
+fail; a copy already prepared on the computer still works. TMR's map services (traffic counts, crashes, state roads)
 have no speed layer either.
 
 Each record is a point: latitude, longitude, `SPEED`, `SIGN_NUM` (the sign's standard

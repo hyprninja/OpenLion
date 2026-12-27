@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using OpenLion.Core;
 using OpenLion.Core.Cards;
@@ -69,7 +69,14 @@ public sealed class Session
     /// <summary>The finished map build to write (set by the Build maps step).</summary>
     public BuildRecord? Build { get; set; }
 
-    public Session() => FactoryRecord = State.UsableFactoryCopy();
+    /// <summary>Reads the drives connected right now.</summary>
+    public Func<List<DriveSnapshot>> ReadDrives { get; }
+
+    public Session(Func<List<DriveSnapshot>>? readDrives = null)
+    {
+        ReadDrives = readDrives ?? DriveService.GetDrives;
+        FactoryRecord = State.UsableFactoryCopy();
+    }
 
     /// <summary>Back to the factory card copied in an earlier run (null if there's no usable copy):
     /// for "Use this copy", and after a copy that was stopped or failed.</summary>
@@ -79,7 +86,7 @@ public sealed class Session
         FactoryCopy = null;
     }
 
-    public GuardOptions GuardOptions => new() { WrittenByOpenLion = State.WrittenVolumeSerials.ToHashSet() };
+    public GuardOptions GuardOptions => new() { WrittenByOpenLion = State.WrittenByOpenLion };
 
     /// <summary>Space the finished navigation/ folder needs; refined once the build has run.</summary>
     public long RequiredBytes { get; set; } = 1_000_000_000;
@@ -122,7 +129,7 @@ public sealed record FactoryCandidate(DriveSnapshot Drive, NavigationCard? Card)
 public sealed class FactoryCardStep : StepViewModel
 {
     readonly Session _session;
-    readonly DrivePoller _poller = new();
+    readonly DrivePoller _poller;
     FactoryCandidate? _selected;
 
     public ObservableCollection<FactoryCandidate> Candidates { get; } = [];
@@ -134,14 +141,16 @@ public sealed class FactoryCardStep : StepViewModel
     public bool NoneFound => Candidates.Count == 0;
     public override bool CanGoNext => Selected is not null;
 
-    /// <summary>Cards OpenLion wrote are left out of the list; this says so ("" when there are none).</summary>
-    public string OpenLionCardsNote { get => _openLionNote; private set { if (Set(ref _openLionNote, value)) Raise(nameof(HasOpenLionCards)); } }
-    public bool HasOpenLionCards => OpenLionCardsNote.Length > 0;
-    string _openLionNote = "";
+    /// <summary>Why an inserted card isn't in the list: OpenLion wrote it, or macOS won't let OpenLion
+    /// read it ("" when there are none).</summary>
+    public string LeftOutNote { get => _leftOutNote; private set { if (Set(ref _leftOutNote, value)) Raise(nameof(HasLeftOut)); } }
+    public bool HasLeftOut => LeftOutNote.Length > 0;
+    string _leftOutNote = "";
 
     public FactoryCardStep(Session session) : base("Factory card")
     {
         _session = session;
+        _poller = new DrivePoller(session.ReadDrives);
         _poller.Updated += Refresh;
         UseSavedCopyCommand = new RelayCommand(() =>
         {
@@ -163,9 +172,10 @@ public sealed class FactoryCardStep : StepViewModel
 
     void Refresh(IReadOnlyList<DriveSnapshot> drives)
     {
-        var (factory, openLion) = FactoryCards.Split(drives, _session.State.WrittenVolumeSerials.ToHashSet());
+        var (factory, openLion) = FactoryCards.Split(drives, _session.State.WrittenByOpenLion);
         var found = factory.Select(d => new FactoryCandidate(d, SafeRead(d.Root))).ToList();
-        OpenLionCardsNote = FactoryCards.OpenLionNote(openLion);
+        LeftOutNote = string.Join(" ", new[] { FactoryCards.OpenLionNote(openLion), FactoryCards.NoAccessNote(drives) }
+            .Where(n => n.Length > 0));
         var keep = Selected?.Drive.VolumeGuidPath;
         Candidates.Clear();
         foreach (var c in found)

@@ -23,21 +23,20 @@ public sealed class SpeedZoneRow : ObservableObject
     {
         _step = step;
         Source = source;
-        _checked = isChecked && source.Available;
-        Downloader = source.Available ? new SpeedZoneDownloader(http, AppPaths.SpeedZonesFolderFor(source), source) : null;
+        _checked = isChecked;
+        Downloader = new SpeedZoneDownloader(http, AppPaths.SpeedZonesFolderFor(source), source);
     }
 
     public SpeedZoneSource Source { get; }
-    public SpeedZoneDownloader? Downloader { get; }
+    public SpeedZoneDownloader Downloader { get; }
     public string Title => Source.Title;
-    public bool IsAvailable => Source.Available;
 
     public bool IsChecked
     {
         get => _checked;
         set
         {
-            if (!IsAvailable || _step.IsBusy || !Set(ref _checked, value)) return;
+            if (_step.IsBusy || !Set(ref _checked, value)) return;
             Raise(nameof(ShowDetails));
             _step.OnRowToggled(this);
         }
@@ -69,8 +68,7 @@ public sealed class SpeedZoneRow : ObservableObject
 
     public string RemoteText { get => _remoteText; set => Set(ref _remoteText, value); }
 
-    /// <summary>The note beside a state that can't be chosen yet.</summary>
-    public string Note => IsAvailable ? Source.Blurb : "Coming in a future version.";
+    public string Note => Source.Blurb;
 }
 
 /// <summary>Step 5: optional government speed limit data, per Australian state and for New Zealand,
@@ -96,12 +94,9 @@ public sealed class SpeedDataStep : ActivityStep
     /// <summary>The rows for the countries on the card (a row stays ticked while hidden, but isn't used).</summary>
     IEnumerable<SpeedZoneRow> Shown => Rows.Where(r => _session.Countries.Contains(r.Source.Country));
     /// <summary>The sources that can be ticked, each in its own box.</summary>
-    public IEnumerable<SpeedZoneRow> AvailableRows => Shown.Where(r => r.IsAvailable).ToList();
-    /// <summary>The states still to come, listed together in one compact box.</summary>
-    public IEnumerable<SpeedZoneRow> LaterRows => Shown.Where(r => !r.IsAvailable).ToList();
-    public bool ShowLater => AustraliaOnCard && LaterRows.Any();
-    /// <summary>The box under the list: what's coming, and why South Australia and the NT aren't there.</summary>
-    public bool ShowOtherStates => ShowLater || (AustraliaOnCard && SpeedZoneSource.NotOpen.Count > 0);
+    public IEnumerable<SpeedZoneRow> AvailableRows => Shown.ToList();
+    /// <summary>The box under the list: why South Australia and the NT aren't there.</summary>
+    public bool ShowOtherStates => AustraliaOnCard && SpeedZoneSource.NotOpen.Count > 0;
     public ICommand DownloadCommand { get; }
     public ICommand CheckCommand { get; }
 
@@ -125,8 +120,7 @@ public sealed class SpeedDataStep : ActivityStep
             if (t.Count == 0)
                 return "";
             var names = t.Count <= 1 ? string.Concat(t) : t.Count == 2 ? $"{t[0]} and {t[1]}" : "These";
-            return $"{names} {(t.Count == 1 ? "is" : "are")} available now." +
-                   (ShowLater ? " The others listed are coming soon, in future versions of OpenLion." : "");
+            return $"{names} {(t.Count == 1 ? "is" : "are")} available now.";
         }
     }
 
@@ -163,11 +157,11 @@ public sealed class SpeedDataStep : ActivityStep
     {
         // the countries may have changed on the Get OSM data step
         foreach (var name in new[] { nameof(AustraliaOnCard), nameof(HasChoices), nameof(NoChoices), nameof(ChoiceHeading),
-                                     nameof(AvailableRows), nameof(LaterRows), nameof(ShowLater), nameof(ShowOtherStates), nameof(AvailableNote),
+                                     nameof(AvailableRows), nameof(ShowOtherStates), nameof(AvailableNote),
                                      nameof(NotOpenNote), nameof(Credits) })
             Raise(name);
         foreach (var r in Rows)
-            r.Cached = r.Downloader?.Cached();
+            r.Cached = r.Downloader.Cached();
         Publish();
         if (Shown.Any(r => r.IsChecked && r.Remote is null))
             _ = CheckAsync();
@@ -183,14 +177,14 @@ public sealed class SpeedDataStep : ActivityStep
         try
         {
             // a state ticked while another is being checked joins this pass (CheckAsync was a no-op for it)
-            while (Shown.FirstOrDefault(r => r.IsChecked && r.Downloader is not null && !done.Contains(r)) is { } row)
+            while (Shown.FirstOrDefault(r => r.IsChecked && !done.Contains(r)) is { } row)
             {
                 done.Add(row);
                 row.RemoteText = $"Checking the {row.Title} government data catalogue for the latest data…";
                 try
                 {
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-                    row.Remote = await row.Downloader!.CheckLatestAsync(cts.Token);
+                    row.Remote = await row.Downloader.CheckLatestAsync(cts.Token);
                     AppLog.Write($"speed: {row.Source.Code} latest is {row.Remote.FileName} ({row.Remote.Name})");
                     row.RemoteText = row.IsLatest
                         ? "This is the latest data."
@@ -242,7 +236,7 @@ public sealed class SpeedDataStep : ActivityStep
                             : $"{p.Done / 1e6:N0}{(p.Total is { } t ? $" of {t / 1e6:N0}" : "")} MB" +
                               (p.BytesPerSecond > 0 ? $"  ({p.BytesPerSecond / 1e6:N1} MB/s)" : ""));
                 });
-                row.Cached = await row.Downloader!.DownloadAsync(remote, engine, progress, ct);
+                row.Cached = await row.Downloader.DownloadAsync(remote, engine, progress, ct);
                 row.RemoteText = "This is the latest data.";
                 AppLog.Write($"speed: {row.Source.Code} ready {row.Cached.Path} ({row.Cached.Bytes} bytes) from {remote.FileName}");
             }

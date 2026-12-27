@@ -1,0 +1,172 @@
+"""Which OpenStreetMap roads go on the map, and the graph built from them: closed roads,
+one-way streets, speed limits, turn bans and junctions with more arms than the format allows."""
+import array
+import math
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from openlion import osm_import as osm  # noqa: E402
+
+CENTRE = (14496000, -3781000)       # Melbourne, degrees * 1e5
+BLOCK = 200                         # about 200 m
+NORTH, EAST, SOUTH, WEST = range(4)     # arm order at a four-way junction: clockwise from north
+
+
+def around(k, arms=4):
+    """The k-th of `arms` points on a circle around the centre, clockwise from north."""
+    a = 2 * math.pi * k / arms
+    return round(CENTRE[0] + BLOCK * math.sin(a)), round(CENTRE[1] + BLOCK * math.cos(a))
+
+
+def way(way_id, points, **tags):
+    """points: [(node id, (x, y))]. Tags as read() leaves them (KEEP_TAGS only)."""
+    ids, xy = array.array("q"), array.array("i")
+    for nid, (x, y) in points:
+        ids.append(nid)
+        xy.extend((x, y))
+    return way_id, osm.compact_tags({"highway": "residential", **tags}), osm.WayPoints(ids, xy)
+
+
+def junction(arms=4, restrictions=(), **tags_by_way):
+    """Way 100+k runs from node 1 (the centre) to node 10+k, one per arm."""
+    c = osm._Collector(None)
+    c.ways = [way(100 + k, [(1, CENTRE), (10 + k, around(k, arms))], **tags_by_way.get(f"w{100 + k}", {}))
+              for k in range(arms)]
+    c.restrictions = list(restrictions)
+    return osm.build_graph(c)
+
+
+def node_at(g, xy):
+    return g.node_xy.index(xy)
+
+
+def drivable(g, records, seg):
+    """(left -> right, right -> left)"""
+    v = records[g.seg_info[seg]]
+    return bool(v >> 8 & 1), bool(v >> 9 & 1)
+
+
+class ClosedRoads(unittest.TestCase):
+    def test_roads_closed_to_cars_are_left_out(self):
+        for key in ("access", "vehicle", "motor_vehicle", "motorcar"):
+            for value in ("no", "private"):
+                self.assertFalse(osm.way_ok({"highway": "residential", key: value}), (key, value))
+
+    def test_open_roads_are_kept(self):
+        for tags in ({}, {"access": "yes"}, {"motor_vehicle": "yes"}, {"motor_vehicle": "designated"},
+                     {"motor_vehicle": "destination"}, {"access": "customers"}, {"vehicle": "permissive"}):
+            self.assertTrue(osm.way_ok({"highway": "residential", **tags}), tags)
+
+    def test_the_most_specific_tag_decides(self):
+        cases = (
+            ({"access": "no", "motor_vehicle": "yes"}, True),
+            ({"access": "private", "motorcar": "designated"}, True),
+            ({"access": "yes", "motor_vehicle": "no"}, False),
+            ({"vehicle": "no", "motor_vehicle": "yes"}, True),
+            ({"motor_vehicle": "yes", "motorcar": "no"}, False),
+            ({"motor_vehicle": "no", "motorcar": "yes"}, True),
+            ({"motor_vehicle": "no", "bus": "designated"}, False),      # a bus-only street
+            ({"access": "no", "motor_vehicle": "destination"}, False),  # as before: only a plain yes reopens it
+        )
+        for tags, kept in cases:
+            self.assertEqual(osm.way_ok({"highway": "unclassified", **tags}), kept, tags)
+
+    def test_things_that_are_not_roads(self):
+        for tags in ({}, {"highway": "footway"}, {"highway": "construction"}, {"highway": "service", "service": "driveway"},
+                     {"highway": "residential", "area": "yes"}):
+            self.assertFalse(osm.way_ok(tags), tags)
+
+
+class Speeds(unittest.TestCase):
+    def test_parse_speed(self):
+        for text, want in (("50", 50), ("50 km/h", 50), ("100;80", 100), ("30 mph", 48), ("5", 5), ("130", 130),
+                           (None, None), ("", None), ("walk", None), ("none", None), ("4", None), ("131", None)):
+            self.assertEqual(osm.parse_speed(text), want, text)
+
+
+class OneWay(unittest.TestCase):
+    def test_direction_follows_the_way_not_the_storage_order(self):
+        """Segments are stored west to east, so an eastward and a westward one-way street differ."""
+        for tags, east, west in (({}, (True, True), (True, True)),
+                                 ({"oneway": "yes"}, (True, False), (False, True)),
+                                 ({"oneway": "-1"}, (False, True), (True, False))):
+            g, records, _ = junction(w101=tags, w103=tags)
+            by_far_end = {g.node_xy[g.seg_a[s] if g.node_xy[g.seg_b[s]] == CENTRE else g.seg_b[s]]: s
+                          for s in range(g.n_segs)}
+            self.assertEqual(drivable(g, records, by_far_end[around(EAST)]), east, tags)
+            self.assertEqual(drivable(g, records, by_far_end[around(WEST)]), west, tags)
+
+    def test_no_exit_into_a_one_way_street_the_wrong_way(self):
+        g, _, _ = junction(w101={"oneway": "-1"})       # east arm: towards the centre only
+        centre = node_at(g, CENTRE)
+        south = g.node_arms[centre][SOUTH]
+        left, right = g.seg_restr[south]
+        mask = left if g.seg_a[south] == centre else right
+        self.assertTrue(mask >> EAST & 1)
+        self.assertTrue(mask >> SOUTH & 1)              # no U-turn
+        self.assertFalse(mask >> NORTH & 1)
+
+
+class TurnBans(unittest.TestCase):
+    def banned(self, *restrictions):
+        g, _, _ = junction(restrictions=restrictions)
+        centre = node_at(g, CENTRE)
+        return sorted((g.node_arms[centre].index(t["seg"]), t["arms"][0]) for t in g.turns if t["via"] == centre)
+
+    def test_no_turn_bans_that_turn_only(self):
+        self.assertEqual(self.banned(("no_right_turn", 102, 1, 101)), [(SOUTH, EAST)])
+
+    def test_only_turn_bans_the_other_turns(self):
+        self.assertEqual(self.banned(("only_straight_on", 102, 1, 100)), [(SOUTH, EAST), (SOUTH, WEST)])
+
+    def test_the_same_ban_twice_is_stored_once(self):
+        self.assertEqual(self.banned(("no_right_turn", 102, 1, 101), ("no_entry", 102, 1, 101)), [(SOUTH, EAST)])
+
+    def test_bans_on_roads_that_are_not_on_the_map_are_ignored(self):
+        self.assertEqual(self.banned(("no_left_turn", 102, 1, 999), ("no_left_turn", 102, 77, 103)), [])
+
+
+class BigJunctions(unittest.TestCase):
+    def test_eight_arms_stay_one_junction(self):
+        g, _, stats = junction(arms=8)
+        self.assertEqual((g.n_nodes, g.n_segs), (9, 8))
+        self.assertEqual(stats["junctions split (>8 arms)"], 0)
+
+    def test_more_than_eight_arms_are_split_and_stay_joined(self):
+        for arms in (9, 15, 20):
+            g, records, stats = junction(arms=arms)
+            self.assertGreater(stats["junctions split (>8 arms)"], 0)
+            self.assertLessEqual(max(map(len, g.node_arms)), 8)
+            reached, todo = {0}, [0]
+            while todo:
+                n = todo.pop()
+                for s in g.node_arms[n]:
+                    for m in (g.seg_a[s], g.seg_b[s]):
+                        if m not in reached:
+                            reached.add(m)
+                            todo.append(m)
+            self.assertEqual(len(reached), g.n_nodes, f"{arms} arms")
+
+
+class Shapes(unittest.TestCase):
+    def test_a_closed_loop_is_cut_in_two(self):
+        c = osm._Collector(None)
+        c.ways = [way(100, [(1, CENTRE)] + [(10 + k, around(k)) for k in (NORTH, EAST, SOUTH)] + [(1, CENTRE)])]
+        g, _, _ = osm.build_graph(c)
+        self.assertEqual(g.n_segs, 2)
+        self.assertTrue(all(g.seg_a[s] != g.seg_b[s] for s in range(g.n_segs)))
+
+    def test_segments_run_from_the_smaller_end(self):
+        g, _, _ = junction(arms=8)
+        for s in range(g.n_segs):
+            self.assertLess(g.node_xy[g.seg_a[s]], g.node_xy[g.seg_b[s]])
+
+    def test_nothing_to_build(self):
+        g, records, _ = osm.build_graph(osm._Collector(None))
+        self.assertEqual((g.n_nodes, g.n_segs, records), (0, 0, []))
+
+
+if __name__ == "__main__":
+    unittest.main()

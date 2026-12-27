@@ -36,6 +36,11 @@ def grammar(phrases):
     return struct.pack("<4I", 257, 3, 0, total) + head + b"\x00\x00\x01" + table + tail
 
 
+def read(folder, rel):
+    with open(os.path.join(folder, *rel.split("/")), "rb") as f:
+        return f.read()
+
+
 def wav(seconds=0.3, rate=16000, channels=1, tone=0):
     b = io.BytesIO()
     with wave.open(b, "wb") as w:
@@ -111,12 +116,12 @@ class Packs(unittest.TestCase):
         out = os.path.join(self.tmp, "out")
         report = build.build(self.nav, out, {}, (rep, add))
         self.assertEqual(sorted(report["added"]), sorted(add))
-        _, table, _ = voice_grammar.read_table(open(os.path.join(out, "voices/en_GB/Language_EnglishUK.bgl"), "rb").read())
+        _, table, _ = voice_grammar.read_table(read(out, "voices/en_GB/Language_EnglishUK.bgl"))
         self.assertIn(("Turn left", "ol001", 700), table)
         # pause clip and the other language are the factory files
         for rel in ("voices/en_GB/50msp.wav", "voices/en_US/iturn.wav"):
-            self.assertEqual(open(os.path.join(out, rel), "rb").read(), open(os.path.join(self.nav, rel), "rb").read())
-        self.assertEqual(open(os.path.join(out, "voices/en_GB/iturn.wav"), "rb").read(), wav(tone=9))
+            self.assertEqual(read(out, rel), read(self.nav, rel))
+        self.assertEqual(read(out, "voices/en_GB/iturn.wav"), wav(tone=9))
 
     def test_pack_may_only_touch_en_gb(self):
         with self.assertRaises(ValueError):

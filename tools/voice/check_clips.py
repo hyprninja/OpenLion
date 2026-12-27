@@ -10,7 +10,6 @@ accents; listen to the flagged clips and a few others.
 Transcripts are cached in the work folder (stt/), so a rerun only checks new clips.
 """
 import difflib
-import io
 import json
 import os
 import re

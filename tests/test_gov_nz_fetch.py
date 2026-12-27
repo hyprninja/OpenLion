@@ -1,6 +1,6 @@
 """LINZ downloads (gov_nz.py): a layer streams in OBJECTID order with a bounded number of
 pages in flight, a cut-short page fails, and failed queries back off before retrying.
-No network: _get / urlopen are replaced.
+No network: _get / download.fetch_json are replaced.
 
   python -m unittest discover -s tests -p "test_*.py"
 """
@@ -64,17 +64,15 @@ class All(unittest.TestCase):
 class Retry(unittest.TestCase):
     def test_backs_off_then_raises(self):
         waits = []
-        with mock.patch.object(gov_nz.urllib.request, "urlopen", side_effect=OSError("down")), \
+        with mock.patch.object(gov_nz.download, "fetch_json", side_effect=OSError("down")), \
                 mock.patch.object(gov_nz.time, "sleep", waits.append):
             with self.assertRaises(OSError):
                 gov_nz._get("https://linz.example/layer", {})
         self.assertEqual(waits, [2, 4, 8])
 
     def test_recovers(self):
-        ok = mock.MagicMock()
-        ok.__enter__.return_value.read.return_value = b'{"features": []}'
         waits = []
-        with mock.patch.object(gov_nz.urllib.request, "urlopen", side_effect=[OSError("busy"), ok]), \
+        with mock.patch.object(gov_nz.download, "fetch_json", side_effect=[OSError("busy"), {"features": []}]), \
                 mock.patch.object(gov_nz.time, "sleep", waits.append):
             self.assertEqual(gov_nz._get("https://linz.example/layer", {}), {"features": []})
         self.assertEqual(waits, [2])

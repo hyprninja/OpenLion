@@ -12,7 +12,6 @@ elsewhere it falls back to /proc and resource, which is enough for development.
 import os
 import sys
 import threading
-import time
 
 GB = 1 << 30
 

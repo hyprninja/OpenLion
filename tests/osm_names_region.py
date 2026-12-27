@@ -10,7 +10,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import flat, graph, layers, mapfile, osm_import, osm_names, schema, search, tiler  # noqa: E402
+from openlion import flat, graph, layers, osm_import, osm_names, schema, search, tiler  # noqa: E402
 
 
 def lookup(tables, city, street, catalog=0):

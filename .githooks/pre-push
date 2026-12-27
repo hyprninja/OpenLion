@@ -1,0 +1,15 @@
+#!/bin/sh
+# Checks everything about to leave this computer: every new commit (people, message, change) and tag.
+. "$(dirname "$0")/identity.sh"
+status=0
+none=$(git hash-object --stdin </dev/null | tr '0-9a-f' '0')
+while read -r _ sha _ _; do
+    [ "$sha" != "$none" ] || continue       # deleting a branch sends nothing
+    commit_emails "$sha" --not --remotes | check_emails || status=1
+    git log -p --no-color --unified=0 --format='%an%n%cn%n%B' "$sha" --not --remotes | check_text "a commit being pushed" || status=1
+    if [ "$(git cat-file -t "$sha")" = tag ]; then
+        printf 'the tagger\t%s\n' "$(git cat-file tag "$sha" | sed -n 's/^tagger .*<\(.*\)>.*/\1/p')" | check_emails || status=1
+        git cat-file tag "$sha" | check_text "a tag being pushed" || status=1
+    fi
+done
+exit $status

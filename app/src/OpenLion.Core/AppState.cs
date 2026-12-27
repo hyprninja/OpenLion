@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using OpenLion.Core.Drives;
 using OpenLion.Core.Osm;
 
@@ -107,7 +108,22 @@ public sealed class AppState
         Directory.Exists(Path.Combine(p, "navigation")) && Cards.CardCopier.CardRootOf(p) is not null
             ? f
             : null;
+    /// <summary>As saved in state.json; read it through <see cref="WrittenByOpenLion"/>.</summary>
     public List<uint> WrittenVolumeSerials { get; set; } = [];
+
+    /// <summary>Volume serials of the cards OpenLion has started writing. 0 means the system reported no
+    /// serial, so it identifies no card and never counts.</summary>
+    [JsonIgnore]
+    public IReadOnlySet<uint> WrittenByOpenLion => WrittenVolumeSerials.Where(s => s != 0).ToHashSet();
+
+    /// <summary>Remembers a card before the first write to it, so that one left incomplete by a stopped or
+    /// failed write can be written again.</summary>
+    public void RememberWritten(uint volumeSerial)
+    {
+        if (volumeSerial != 0 && !WrittenVolumeSerials.Contains(volumeSerial))
+            WrittenVolumeSerials.Add(volumeSerial);
+    }
+
     /// <summary>The last finished map build, if any.</summary>
     public BuildRecord? Build { get; set; }
     /// <summary>Countries to put on the card (MapCountry codes); null means Australia, as in 1.0.</summary>
