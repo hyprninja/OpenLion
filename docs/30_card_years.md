@@ -132,6 +132,7 @@ All five cards were built in full with the finished code. `tests/card_check.py` 
 | Turns banned on both | 422 | 464 | 540 | 586 | 659 |
 | Turns banned by the factory only | 493 | 514 | 624 | 693 | 790 |
 | Turns banned by the build only | 468 | 434 | 393 | 375 | 372 |
+| U-turns banned on two-way roads | 0.03% | 0.03% | 0.04% | 0.03% | 0.04% |
 | Suburbs matched, in the same state | 12,189 of 12,190 | 12,205 of 12,207 | 13,692 of 13,750 | 12,246 of 12,249 | 13,668 of 13,721 |
 | Same time zone | all but 1 | all but 2 | all but 1 | all but 3 | all but 3 |
 | Road pieces without length | 0 | 0 | 0 | 0 | 0 |
