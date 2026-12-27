@@ -4,6 +4,11 @@
              Name="OpenLion"
              RequestedThemeVariant="Light">
     <Application.Styles>
-        <FluentTheme />
+        <FluentTheme>
+            <FluentTheme.Palettes>
+                <!-- the logo's navy, instead of the system's accent colour -->
+                <ColorPaletteResources x:Key="Light" Accent="#0D2644"/>
+            </FluentTheme.Palettes>
+        </FluentTheme>
     </Application.Styles>
 </Application>

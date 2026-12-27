@@ -78,8 +78,8 @@ class Crossings(unittest.TestCase):
             p = os.path.join(d, "NSW_crossings.json")
             items = [{"id": "near", "lon": X / 1e5, "lat": (Y + 10) / 1e5, "road": "A Road"},
                      {"id": "far", "lon": X / 1e5, "lat": (Y + 2015) / 1e5, "road": "B Road"}]
-            json.dump({"state": "NSW", "kind": "crossings", "provider": "p", "fetched": "2026-11-08", "items": items},
-                      open(p, "w", encoding="utf-8"))
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"state": "NSW", "kind": "crossings", "provider": "p", "fetched": "2026-11-08", "items": items}, f)
             osm["AU"]["crossings"] = [(1, X - 300, Y)]      # OSM has the first one (within 100 m? no: 300 m away)
             out, rep = alerts.place([road, far], osm, [p], StateIndex(), ["AU"])
         rail = [a for a in out if a["cat"] == "railway"]
@@ -127,9 +127,10 @@ class SchoolZones(unittest.TestCase):
         ring = [(X - 200, Y - 20), (X + 200, Y - 20), (X + 200, Y + 20), (X - 200, Y + 20), (X - 200, Y - 20)]
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "NSW_school_zones.json")
-            json.dump({"state": "NSW", "kind": "school_zones", "provider": "p", "fetched": "2026-11-08",
-                       "items": [{"id": "z", "name": "A School", "speed": 40, "oneway": False,
-                                  "rings": [[(x / 1e5, y / 1e5) for x, y in ring]]}]}, open(p, "w", encoding="utf-8"))
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"state": "NSW", "kind": "school_zones", "provider": "p", "fetched": "2026-11-08",
+                           "items": [{"id": "z", "name": "A School", "speed": 40, "oneway": False,
+                                      "rings": [[(x / 1e5, y / 1e5) for x, y in ring]]}]}, f)
             out, rep = alerts.place([road, zone_way], osm, [p], StateIndex(), ["AU"])
         pts = [a for a in out if a["cat"] == "school_point"]
         self.assertEqual(sorted(a["heading"] for a in pts), [90, 270])

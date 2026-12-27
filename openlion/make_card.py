@@ -4,7 +4,8 @@ The one command the Windows app runs to build maps:
 
   python -m openlion.make_card <extract.osm.pbf> <factory navigation/> <work dir> <out navigation/>
          [--extract NZ=<extract.osm.pbf> ...] [--addresses <G-NAF zip>] [--manifest <manifest.tsv>]
-         [--voice-pack <pack.zip>] [--gov-data <dir>]
+         [--voice-pack <pack.zip>] [--gov-data <dir>] [--repair-map-program]
+         [--no-speed-cameras] [--no-road-alerts]
          [--bbox lon0 lat0 lon1 lat1] [--json]
 
 The first extract may name its country (AU=..., NZ=...); a bare path is Australia.
@@ -14,7 +15,8 @@ Add --extract for each further country. Countries left out get no cities on the 
    (slow OSM reads are cached there and reused while the extract is unchanged).
 2. openlion.build copies the factory folder with the new tables into <out>.partial,
    verifying every untouched file. With --voice-pack, the pack's clips and longer
-   phrases go into voices/en_GB (openlion.voicepack, docs/26_voice_packs.md).
+   phrases go into voices/en_GB (openlion.voicepack, docs/26_voice_packs.md). With
+   --repair-map-program, a MY13 card's dbal_dll.dll files are repaired (openlion.dll_repair).
 3. tests/card_check.py checks the result (against --manifest: the user's own copy).
 4. <out>.partial is renamed to <out>. <out> must not exist yet.
 
@@ -27,6 +29,7 @@ With --json, prints one JSON object per line, mixed with plain log lines:
   {"event": "gov_data", "final": bool, "sources": [{"id", "name", "provider", "download": "ok"/"failed"/
    "cached"/null, "fetched", "count"}]}  (with --gov-data: once before the build, once after it)
   {"event": "alerts", "states": [{"code", "name", "school_zones": {...}, "crossings": {...}}]}
+  (no "cameras" events with --no-speed-cameras, no "alerts" event with --no-road-alerts)
   {"event": "result", "ok": bool, "card": path, "bytes": n, "files": n, "replaced": n,
    "stage": failed stage, "error": ..., "error_type": ..., "traceback": ...}
 """
@@ -41,7 +44,7 @@ import time
 
 if not __package__:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import alerts, build, cameras, gov_cameras, gov_nz, pipeline, voicepack  # noqa: E402
+from openlion import alerts, build, cameras, dll_repair, gov_cameras, gov_nz, pipeline, voicepack  # noqa: E402
 from openlion.common import DamagedTable  # noqa: E402
 from openlion.compat import error_name, safe_traceback  # noqa: E402
 
@@ -180,12 +183,12 @@ def camera_states(inputs, files, fetched):
     return out
 
 
-def gov_data_sources(gov_dir, inputs, fetched):
+def gov_data_sources(gov_dir, inputs, fetched, road_alerts=True):
     """What the --gov-data folder holds for this build, for the app (event "gov_data")."""
     codes = {cn.code for cn, _ in inputs}
     out = []
     for (state, kind), src in alerts.SOURCES.items():
-        if "AU" not in codes:
+        if "AU" not in codes or not road_alerts:
             continue
         path = alerts.path_of(gov_dir, state, kind)
         d = alerts.load(path) if os.path.isfile(path) else None
@@ -206,7 +209,8 @@ def gov_data_sources(gov_dir, inputs, fetched):
 
 
 def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory_mode=None, speed_zones=(),
-        camera_dir=None, camera_download=True, addresses=None, voice_pack=None, gov_dir=None, gov_download=True):
+        camera_dir=None, camera_download=True, addresses=None, voice_pack=None, gov_dir=None, gov_download=True,
+        repair_map_program=False, speed_cameras=True, road_alerts=True):
     """pbf: one Australian extract, or a list of "NZ=path" / (Country, path) (pipeline.inputs_of).
     memory_mode: "low" / "high" / None (decide from free RAM, see resources.py).
     camera_dir: folder for the government camera lists (gov_cameras.py); they're downloaded
@@ -216,7 +220,10 @@ def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory
     gov_dir: folder for the other official lists: school zones and level crossings
     (alerts.py) and, for New Zealand, LINZ addresses and suburbs (gov_nz.py). Downloaded
     there first unless gov_download is False; the last good copy is used when a download
-    fails. None: OSM school zones and crossings, OSM-only NZ addresses and places."""
+    fails. None: OSM school zones and crossings, OSM-only NZ addresses and places.
+    repair_map_program: experimental repair of the MY13 card's map program (dll_repair.py).
+    speed_cameras / road_alerts: False leaves the speed cameras, or the school zones and level
+    crossings, off the card and doesn't download their lists."""
     o = Out(as_json)
     inputs = pipeline.inputs_of(pbf)
     total = sum(os.path.getsize(p) for _, p in inputs if os.path.isfile(p))
@@ -243,11 +250,15 @@ def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory
             voice = (v_rep, v_add)
             print(f"voice pack {pack.name}: {v_sum['replaced_clips']} clips replaced, {v_sum['new_clips']} added, "
                   f"{v_sum['new_phrases']} longer phrases", flush=True)
+        repairs = None
+        if repair_map_program:      # also before the maps: it refuses any card but the one it's for
+            repairs = dll_repair.install(factory)
+            print(f"map program repair (experimental): {', '.join(repairs)}", flush=True)
         if reset_cache(inputs, work, bbox, addresses):
             print("reusing cached OSM reads from an earlier run", flush=True)
 
         cam_files, fetched = [], {}
-        if camera_dir:
+        if camera_dir and speed_cameras:
             if camera_download:
                 fetched = gov_cameras.fetch(camera_dir, log=lambda m: print(m, flush=True))
             cam_files = gov_cameras.available(camera_dir)
@@ -259,7 +270,7 @@ def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory
             if gov_download:
                 import datetime
                 gfetched["today"] = datetime.date.today().isoformat()
-                if any(cn.code == "AU" for cn, _ in inputs):
+                if road_alerts and any(cn.code == "AU" for cn, _ in inputs):
                     gfetched.update(alerts.fetch(gov_dir, log=log))
                 if any(cn.code == "NZ" for cn, _ in inputs):
                     gfetched.update({f"linz {k}": v for k, v in gov_nz.fetch(gov_dir, log=log).items()})
@@ -267,20 +278,21 @@ def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory
             # crossings, New Zealand's LINZ addresses and suburbs
             has_au = any(cn.code == "AU" for cn, _ in inputs)
             has_nz = any(cn.code == "NZ" for cn, _ in inputs)
-            alert_files = alerts.available(gov_dir) if has_au else []
+            alert_files = alerts.available(gov_dir) if has_au and road_alerts else []
             nz_addr = gov_nz.addresses_path(gov_dir) if has_nz and os.path.isfile(gov_nz.addresses_path(gov_dir)) else None
             nz_sub = gov_nz.suburbs_path(gov_dir) if has_nz and os.path.isfile(gov_nz.suburbs_path(gov_dir)) else None
-            o.emit("gov_data", final=False, sources=gov_data_sources(gov_dir, inputs, gfetched))
+            o.emit("gov_data", final=False, sources=gov_data_sources(gov_dir, inputs, gfetched, road_alerts))
 
         pipeline.run(inputs, db, work, bbox, stage=o.start_stage, memory_mode=memory_mode,
                      speed_zones=speed_zones, gov_cameras=cam_files, addresses=addresses,
-                     alert_lists=alert_files, nz_addresses=nz_addr, nz_suburbs=nz_sub)
+                     alert_lists=alert_files, nz_addresses=nz_addr, nz_suburbs=nz_sub,
+                     speed_cameras=speed_cameras, road_alerts=road_alerts)
         ra = os.path.join(work, pipeline.ALERTS_REPORT)
-        if os.path.isfile(ra):
+        if road_alerts and os.path.isfile(ra):
             with open(ra, encoding="utf-8") as f:
                 o.emit("alerts", states=json.load(f)["states"])
         rp = os.path.join(work, pipeline.CAMERAS_REPORT)
-        if os.path.isfile(rp):
+        if speed_cameras and os.path.isfile(rp):
             with open(rp, encoding="utf-8") as f:
                 states = json.load(f)["states"]
             for st in states:
@@ -293,7 +305,7 @@ def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory
             shutil.rmtree(partial)
         poi = os.path.join(work, "edb", "POI", "aunz_sql.db3")
         reps = build.table_replacements(factory, os.path.join(work, "db"), poi if os.path.isfile(poi) else None)
-        rep = build.build(factory, partial, reps, voice)
+        rep = build.build(factory, partial, reps, voice, repairs)
         print(f"copied {rep['copied']} files unchanged, replaced {len(rep['replaced'])}"
               f"{', added ' + str(len(rep['added'])) if rep['added'] else ''}", flush=True)
         if rep["verify_failed"]:
@@ -311,6 +323,8 @@ def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory
             cmd.append("--skip-lookups")
         if voice_pack:
             cmd += ["--voice-pack", voice_pack]
+        if repair_map_program:
+            cmd.append("--repaired-map-program")
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                              encoding="utf-8", errors="replace")
         last = ""
@@ -330,11 +344,13 @@ def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory
     except Exception as e:  # report every failure as a result line, the app shows it
         if os.path.exists(partial):
             shutil.rmtree(partial, ignore_errors=True)
-        friendly = isinstance(e, (Failed, DamagedTable, voicepack.VoicePackError))
+        friendly = isinstance(e, (Failed, DamagedTable, voicepack.VoicePackError, dll_repair.RepairError))
         if isinstance(e, DamagedTable):
             msg = f"a map table in the factory card copy looks damaged ({e}). Copy the factory card again."
         elif isinstance(e, voicepack.VoicePackError):
             msg = "voice pack: " + str(e)
+        elif isinstance(e, dll_repair.RepairError):
+            msg = "map program repair: " + str(e)
         elif isinstance(e, Failed):
             msg = str(e)
         else:
@@ -375,12 +391,19 @@ if __name__ == "__main__":
                     help="use the lists already in --gov-data without downloading")
     ap.add_argument("--voice-pack", metavar="ZIP",
                     help="install this voice pack into voices/en_GB (default: keep the factory voice)")
+    ap.add_argument("--repair-map-program", action="store_true",
+                    help="experimental, MY13 cards only: repair the memory leak in the new card's dbal_dll.dll "
+                         "(default: keep the factory's)")
+    ap.add_argument("--no-speed-cameras", action="store_true", help="leave speed cameras off the card")
+    ap.add_argument("--no-road-alerts", action="store_true",
+                    help="leave school zones and level crossings off the card")
     a = ap.parse_args()
     bb = tuple(round(v * 1e5) for v in a.bbox) if a.bbox else None
     t0 = time.time()
     code = run([a.pbf] + a.extract, a.factory, a.work, a.out, a.manifest, bb, a.json, a.memory,
                a.speed_zones, a.cameras, not a.no_camera_download, a.addresses, a.voice_pack,
-               a.gov_data, not a.no_gov_download)
+               a.gov_data, not a.no_gov_download, a.repair_map_program,
+               not a.no_speed_cameras, not a.no_road_alerts)
     if not a.json:
         print(f"{time.time() - t0:.0f}s")
     sys.exit(code)

@@ -1,18 +1,17 @@
 using System.Globalization;
-using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
+using OpenLion.Core.Downloads;
 using OpenLion.Core.Engine;
 using OpenLion.Core.Osm;
 
 namespace OpenLion.Core.Speed;
 
 /// <summary>A state or territory and its open speed zone data, if OpenLion can use it
-/// (see openlion/gov_speed.py and docs/21).</summary>
+/// (see openlion/gov_speed.py and docs/22).</summary>
 /// <param name="Code">Short code, also the folder name ("VIC").</param>
-/// <param name="PackageApi">CKAN package_show URL that lists the dataset's files; null when not available yet.</param>
+/// <param name="PackageApi">CKAN package_show URL that lists the dataset's files.</param>
 /// <param name="AllowedHosts">Hosts a data file may come from (the catalogue's links are only followed to these).</param>
-/// <param name="Credit">Attribution the licence asks for ("© holder, licence"; the page puts "Speed data" before them).</param>
+/// <param name="Credit">Attribution the licence asks for ("© holder, licence"; the page puts "Speed limits" before them).</param>
 /// <param name="Blurb">What the data covers, shown beside the checkbox.</param>
 /// <param name="EngineFetch">The engine command that downloads the data (gov_speed.py "fetch-wa"),
 /// for data served in pages by a map server rather than as one file; null when the app downloads
@@ -24,10 +23,9 @@ namespace OpenLion.Core.Speed;
 /// <param name="YearlyService">For data published as one ArcGIS service per year: a pattern for the
 /// service name with the year as its first group. <see cref="PackageApi"/> is then the service list,
 /// and the newest year is the version.</param>
-/// <param name="ProgressUnit">What the engine counts while it downloads ("road sections", "signs").</param>
-public sealed record SpeedZoneSource(string Code, string Title, Uri? PackageApi, IReadOnlyList<string> AllowedHosts,
+public sealed record SpeedZoneSource(string Code, string Title, Uri PackageApi, IReadOnlyList<string> AllowedHosts,
     string Credit, int ApproxMb, string Blurb = "", string? EngineFetch = null, string CountryCode = "AU",
-    string? DataName = null, string? YearlyService = null, string ProgressUnit = "road sections")
+    string? DataName = null, string? YearlyService = null)
 {
     public static readonly SpeedZoneSource Victoria = new("VIC", "Victoria",
         new Uri("https://discover.data.vic.gov.au/api/3/action/package_show?id=speed-zones"),
@@ -69,15 +67,6 @@ public sealed record SpeedZoneSource(string Code, string Title, Uri? PackageApi,
         "fetch-act", DataName: "Road Network Speed Zones",
         YearlyService: @"^ACTGOV_Road_Network_(\d{4})_Speed_Zones_view$");
 
-    /// <summary>Queensland has no zone data, only a 2019–20 survey of its speed signs (never updated):
-    /// the engine walks each sign's limit along its road (gov_signs.py).</summary>
-    public static readonly SpeedZoneSource Queensland = new("QLD", "Queensland",
-        new Uri("https://www.data.qld.gov.au/api/3/action/package_show?id=speed-limits-for-state-and-local-roads"),
-        ["www.data.qld.gov.au"],
-        "© State of Queensland (Department of Transport and Main Roads), CC BY 4.0", 22,
-        "Signposted limits from a 2019–20 survey of the state's speed signs, not updated since.",
-        "fetch-qld", DataName: "Speed limit signs", ProgressUnit: "signs");
-
     /// <summary>Tasmania's state road limits (Department of State Growth). The layer has no edit date, so
     /// <see cref="PackageApi"/> asks it for its newest LAST_UPDATED, which is the version.</summary>
     public static readonly SpeedZoneSource Tasmania = new("TAS", "Tasmania",
@@ -89,28 +78,22 @@ public sealed record SpeedZoneSource(string Code, string Title, Uri? PackageApi,
         "State highways and main roads only, kept up to date by the Department of State Growth.",
         "fetch-tas", DataName: "State Road Speed Limits");
 
-    static SpeedZoneSource Later(string code, string title) => new(code, title, null, [], "", 0);
-
-    /// <summary>The states and territories that publish usable open data, then New Zealand; only those
-    /// with a <see cref="PackageApi"/> can be chosen (all of them now: <see cref="Later"/> is kept for the
-    /// next one), and only for the countries on the card. South
-    /// Australia and the Northern Territory are left off: they don't publish their speed limits in
-    /// an open format (see <see cref="NotOpen"/>).</summary>
+    /// <summary>The states and territories that publish usable open data, then New Zealand; offered only
+    /// for the countries on the card. Queensland, South Australia and the Northern Territory are left off:
+    /// they don't publish their speed limits in an open format (see <see cref="NotOpen"/>).</summary>
     public static readonly IReadOnlyList<SpeedZoneSource> All =
     [
         Victoria,
         WesternAustralia,
         NewSouthWales,
-        Queensland,
         Tasmania,
         AustralianCapitalTerritory,
         NewZealand,
     ];
 
     /// <summary>States and territories with no open speed limit data, named in a note on the page.</summary>
-    public static readonly IReadOnlyList<string> NotOpen = ["South Australia", "the Northern Territory"];
+    public static readonly IReadOnlyList<string> NotOpen = ["Queensland", "South Australia", "the Northern Territory"];
 
-    public bool Available => PackageApi is not null;
     /// <summary>The map country this data is for.</summary>
     public MapCountry Country => MapCountry.ByCode(CountryCode) ?? MapCountry.Australia;
 
@@ -131,9 +114,6 @@ public sealed record SpeedZoneData(string Code, string Path, string FileName, st
 public sealed record SpeedZoneRemote(Uri Url, string FileName, string Name, DateTime? Modified);
 
 public class SpeedZoneException(string message, Exception? inner = null) : Exception(message, inner);
-
-/// <summary>A download far bigger than the source ever is: the partial file is thrown away.</summary>
-public sealed class TooBigException(string message) : SpeedZoneException(message);
 
 /// <summary>
 /// Gets one state's speed zones: asks the data catalogue (CKAN) for the newest GeoJSON, downloads
@@ -176,12 +156,10 @@ public sealed class SpeedZoneDownloader(HttpClient http, string folder, SpeedZon
 
     public async Task<SpeedZoneRemote> CheckLatestAsync(CancellationToken ct = default)
     {
-        if (source.PackageApi is not { } api)
-            throw new SpeedZoneException($"There's no speed zone data for {source.Title} yet.");
         // ArcGIS service lists now and then come back empty for a moment: try a few times
         for (int attempt = 1; ; attempt++)
         {
-            using var r = await http.GetAsync(api, ct);
+            using var r = await FileDownload.LookUpAsync(token => http.GetAsync(source.PackageApi, token), ct);
             r.EnsureSuccessStatusCode();
             await using var s = await r.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(s, cancellationToken: ct);
@@ -237,7 +215,7 @@ public sealed class SpeedZoneDownloader(HttpClient http, string folder, SpeedZon
             throw new SpeedZoneException($"The {source.Title} data catalogue gave no date for its speed limits.");
         title = source.DataName ?? title;
         var name = $"{(string.IsNullOrWhiteSpace(title) ? "Speed limits" : title)} {when.Value.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}";
-        return new SpeedZoneRemote(source.PackageApi!, $"{source.Code.ToLowerInvariant()}-{when.Value:yyyy-MM-dd}", name, when);
+        return new SpeedZoneRemote(source.PackageApi, $"{source.Code.ToLowerInvariant()}-{when.Value:yyyy-MM-dd}", name, when);
     }
 
     /// <summary>The newest year in an ArcGIS service list ("act-2025", "Road Network Speed Zones 2025").</summary>
@@ -252,7 +230,7 @@ public sealed class SpeedZoneDownloader(HttpClient http, string folder, SpeedZon
                     year = Math.Max(year, y);
         if (year == 0)
             throw new SpeedZoneException($"The {source.Title} map service lists no speed zone data.");
-        return new SpeedZoneRemote(source.PackageApi!, $"{source.Code.ToLowerInvariant()}-{year}",
+        return new SpeedZoneRemote(source.PackageApi, $"{source.Code.ToLowerInvariant()}-{year}",
             $"{source.DataName ?? "Speed zones"} {year}", new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc));
     }
 
@@ -291,8 +269,7 @@ public sealed class SpeedZoneDownloader(HttpClient http, string folder, SpeedZon
         return best ?? throw new SpeedZoneException($"The {source.Title} data catalogue lists no GeoJSON file.");
     }
 
-    static bool Allowed(Uri url, SpeedZoneSource source) =>
-        url.Scheme == Uri.UriSchemeHttps && source.AllowedHosts.Contains(url.Host, StringComparer.OrdinalIgnoreCase);
+    static bool Allowed(Uri url, SpeedZoneSource source) => FileDownload.Allowed(url, source.AllowedHosts);
 
     static DateTime? Date(string? s) =>
         DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d)
@@ -320,15 +297,8 @@ public sealed class SpeedZoneDownloader(HttpClient http, string folder, SpeedZon
             }
             if (!File.Exists(geo))
             {
-                try
-                {
-                    await FetchAsync(remote.Url, part, progress, ct);
-                }
-                catch (TooBigException)
-                {
-                    File.Delete(part);   // don't resume a file that's already too big
-                    throw;
-                }
+                await new FileDownload(http, $"{source.Title} speed zone", source.AllowedHosts, MaxBytes)
+                    .FetchAsync(remote.Url, part, null, progress, ct);
                 File.Move(part, geo, overwrite: true);
             }
         }
@@ -391,64 +361,4 @@ public sealed class SpeedZoneDownloader(HttpClient http, string folder, SpeedZon
 
     /// <summary>The largest download accepted from this source: four times its usual size, at least 256 MB.</summary>
     public long MaxBytes => Math.Max(source.ApproxMb, 64) * 4L * 1024 * 1024;
-
-    async Task FetchAsync(Uri url, string part, IProgress<DownloadProgress>? progress, CancellationToken ct)
-    {
-        long have = File.Exists(part) ? new FileInfo(part).Length : 0;
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        if (have > 0)
-            req.Headers.Range = new RangeHeaderValue(have, null);
-        using var r = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (r.RequestMessage?.RequestUri is { } final && !Allowed(final, source))
-            throw new SpeedZoneException($"The download was redirected to {final.Host}; OpenLion only downloads " +
-                                         $"{source.Title} speed zones from {string.Join(", ", source.AllowedHosts)}.");
-        if (r.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && have > 0)
-        {
-            // complete only if the server says the file is exactly what we have; otherwise it changed: start over
-            if (r.Content.Headers.ContentRange?.Length == have)
-                return;
-            File.Delete(part);
-            await FetchAsync(url, part, progress, ct);
-            return;
-        }
-        r.EnsureSuccessStatusCode();
-        bool resume = have > 0 && r.StatusCode == HttpStatusCode.PartialContent;
-        if (!resume)
-            have = 0;
-        long? total = r.Content.Headers.ContentLength is { } cl ? cl + have : null;
-        if (total > MaxBytes)
-            throw new TooBigException($"The {source.Title} speed zone file is {total / 1e6:N0} MB, far bigger than " +
-                                         $"expected (about {source.ApproxMb} MB). Not downloaded.");
-        await using var src = await r.Content.ReadAsStreamAsync(ct);
-        await using var dst = new FileStream(part, resume ? FileMode.Append : FileMode.Create, FileAccess.Write,
-            FileShare.None, 1 << 20, FileOptions.Asynchronous);
-        var buf = new byte[1 << 20];
-        long done = have, since = 0;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        var tick = TimeSpan.Zero;
-        double rate = 0;
-        int n;
-        while ((n = await src.ReadAsync(buf, ct)) > 0)
-        {
-            await dst.WriteAsync(buf.AsMemory(0, n), ct);
-            done += n;
-            since += n;
-            if (done > MaxBytes)
-                throw new TooBigException($"The {source.Title} speed zone file is over {MaxBytes / 1e6:N0} MB, far bigger " +
-                                             $"than expected (about {source.ApproxMb} MB). Download stopped.");
-            var now = clock.Elapsed;
-            if (now - tick >= TimeSpan.FromMilliseconds(250))
-            {
-                var inst = since / (now - tick).TotalSeconds;
-                rate = rate == 0 ? inst : rate * 0.8 + inst * 0.2;
-                tick = now;
-                since = 0;
-                progress?.Report(new DownloadProgress(DownloadPhase.Downloading, done, total, rate));
-            }
-        }
-        progress?.Report(new DownloadProgress(DownloadPhase.Downloading, done, total, rate));
-        if (total is { } want && done != want)
-            throw new SpeedZoneException($"The {source.Title} download stopped early ({done / 1e6:N0} of {want / 1e6:N0} MB). " +
-                                         "Press Download to carry on.");
-    }
 }

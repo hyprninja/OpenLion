@@ -10,7 +10,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import flat, graph, layers, mapfile, osm_import, osm_names, schema, search, tiler  # noqa: E402
+from openlion import flat, graph, layers, osm_import, osm_names, schema, search, tiler  # noqa: E402
 
 
 def lookup(tables, city, street, catalog=0):
@@ -79,7 +79,8 @@ if __name__ == "__main__":
     def raw(fn):
         d = open(os.path.join(db, fn), "rb").read()
         return flat.unpack(d) if d[:4] == b"zip\x01" else d
-    factory = {"stt": raw("auz.stt"), "cny": raw("auz.cny"), "cal": raw("au.cal"), "cat": raw("au.cat")}
+    factory = {"stt": raw("auz.stt"), "cny": raw("auz.cny"), "cal": raw("au.cal"), "cat": raw("au.cat"),
+               "ct_root": search.root_key(raw("auz.ct"))}
     for k, fn in (("str_header", "auz.str"), ("cty_header", "auz.cty"), ("rd_header", "auz.rd"),
                   ("rt_header", "auz.rt"), ("rl_header", "auz.rl"), ("cl_header", "auz.cl"),
                   ("ct_header", "auz.ct")):

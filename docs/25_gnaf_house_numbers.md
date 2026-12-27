@@ -81,17 +81,17 @@ The merge first used tuples and sets keyed by street name (roads stage 4.0 GB). 
 
 ## In the app
 
-A **House numbers** step sits between "Get OSM data" and "Build maps" (`HouseNumbersStep.cs`, `OpenLion.Core/Addresses/Gnaf.cs`):
+A **House Numbers** step comes after Road Warnings and before Voice (`HouseNumbersStep.cs`, `OpenLion.Core/Addresses/Gnaf.cs`):
 
 - A tick box, **on by default** and remembered (`state.json` `HouseNumbers`). It only shows when Australia is on the card.
 - It asks data.gov.au's catalogue for the newest GDA2020 zip, and only downloads from `data.gov.au` over HTTPS.
 - The download resumes after Cancel or a closed app. The file must match the size the catalogue lists and contain the states' `ADDRESS_DETAIL` tables.
-- **Use a file I already have…** copies a G-NAF zip that's already on the PC, after the same contents check.
+- **Use My Own File…** copies a G-NAF zip that's already on the PC, after the same contents check.
 - One release is kept in `%LOCALAPPDATA%\OpenLion\gnaf\`. A newer quarterly release replaces it.
 - The build gets `--addresses <zip>`. The release's file name is part of the build's key, so a card is rebuilt when house numbers are added, removed or updated.
 - The step shows the G-NAF credit.
 
-Tested in the app (developer build, separate data folder): the catalogue check found the August 2026 release, the download was paused and resumed and finished at the exact catalogue size, the Build maps step said "with house numbers from G-NAF August 2026", and its ACT test build (`OPENLION_BBOX`) started with `--addresses` and read G-NAF. That in-app build was cancelled during the OSM reads, so the full card build through the app wasn't run to the end. The same `make_card --addresses` command passes from the command line (above). While the OSM reads run (about 3 minutes), the screen stays on stage 1, "Reading roads", with no visible progress, which looks stuck. That was already true before G-NAF. `GnafTests` cover the catalogue parsing, host check, import, one-release-at-a-time and the build key.
+Tested in the app (developer build, separate data folder): the catalogue check found the August 2026 release, the download was paused and resumed and finished at the exact catalogue size, the Build Maps step said "with house numbers from G-NAF August 2026", and its ACT test build (`OPENLION_BBOX`) started with `--addresses` and read G-NAF. That in-app build was cancelled during the OSM reads, so the full card build through the app wasn't run to the end. The same `make_card --addresses` command passes from the command line (above). While the OSM reads run (about 3 minutes), the screen stays on stage 1, "Reading roads", with no visible progress, which looks stuck. That was already true before G-NAF. `GnafTests` cover the catalogue parsing, host check, import, one-release-at-a-time and the build key.
 
 ## Limits
 

@@ -39,13 +39,13 @@ Every map table the converter will replace can now be **written** as well as rea
 db_aunz/db/auz.rd  auz.str  auz.si  auz.mp0  auz.mg1  auz.mg2  auz.mg3  auz.mg4  auz.fea
 ```
 
-Everything else (`cdrom.txt`, `cdrom.toc`, `files.cfg`, `zone.cfg`, `au.*`, `VERSIONS.CFG`, `dbal_dll.dll`, voices, images, TMC tables, `db_ag`) is copied unchanged, keeps its timestamps, and is hash-verified after copying. Any other replacement is refused.
+Everything else (`cdrom.txt`, `cdrom.toc`, `files.cfg`, `zone.cfg`, `au.*`, `VERSIONS.CFG`, `dbal_dll.dll`, voices, images, `telemat/`, `db_ag`) is copied unchanged, keeps its timestamps, and is hash-verified after copying. Any other replacement is refused. (Since then: voice files with a voice pack, [report 26](26_voice_packs.md), and the MY13 map program with its optional repair, [report 29](29_my13_card.md).)
 
 ## What the OSM converter still needs (in order)
 
 1. ~~Search tables~~: done in [report 10](10_search_tables.md). They're now in `REPLACEABLE`, and the identity build covers 19 tables.
 2. **POI database** `edb/POI/aunz_sql.db3` (standard SQLite): rebuild from OSM amenities.
-3. **TMC traffic tables** (`auz.tmc`, `telemat/`) reference factory road IDs; they'll need emptying or remapping.
+3. ~~TMC traffic table~~ (`auz.tmc`): it references factory road IDs, so new maps get it without roads ([report 30](30_card_years.md)). `telemat/` holds no road IDs.
 4. ~~Tiling~~: done in [report 11](11_tiling.md), including deriving the mg layers.
 5. **Graph build from OSM:** nodes, arms, `hands`, U-turn/one-way masks, turn restrictions, ranks → mg layers (report 08), names → `.rd`/`.str`, speeds, lanes, signposts.
 6. **Open bits** best settled by a car test: `nodeinfo.depth`, `turn_res.direction`, `signLevel`.

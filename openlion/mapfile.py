@@ -161,17 +161,18 @@ class Parcel:
 
     def turn_restrictions(self):
         """turn_res_list: u32 each.
-        seg:12, direction:1 (meaning TBD), count:3, arm_no_0..4 (3 bits each,
-        index into the reached node's arm list), hand:1 (0 = start at the
-        segment's lower-index end, 1 = higher-index end). count arms are
-        taken at successive nodes; the result is a prohibited manoeuvre."""
+        seg:12, direction:1, count:3, arm_no_0..4 (3 bits each, index into the reached
+        node's arm list), hand:1 (0 = start at the segment's lower-index end, 1 = higher-index
+        end). One arm more than count is taken, at successive nodes: driving that chain of
+        roads is prohibited. Each ban is stored from its first road (direction 0) and again,
+        backwards, from its last (direction 1)."""
         off, cnt = self.offs["turn_res"]
         out = []
         for j in range(cnt):
             v = struct.unpack_from("<I", self.r, off + 4 * j)[0]
             c = (v >> 13) & 7
             out.append({"seg": v & 0xFFF, "direction": (v >> 12) & 1, "count": c,
-                        "arms": [(v >> (16 + 3 * q)) & 7 for q in range(c)], "hand": v >> 31})
+                        "arms": [(v >> (16 + 3 * q)) & 7 for q in range(min(c + 1, 5))], "hand": v >> 31})
         return out
 
     def segments(self):

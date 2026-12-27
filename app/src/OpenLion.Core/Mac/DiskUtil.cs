@@ -17,7 +17,7 @@ public static class DiskUtil
     /// (a network share, or a card pulled out a moment ago).</summary>
     public static Dictionary<string, object>? Info(string volumeOrDevice)
     {
-        var (code, output, _) = Run(TimeSpan.FromSeconds(15), "info", "-plist", volumeOrDevice);
+        var (code, output, _) = Run(Tool, TimeSpan.FromSeconds(15), "info", "-plist", volumeOrDevice);
         return code == 0 ? ParsePlist(output) : null;
     }
 
@@ -31,7 +31,7 @@ public static class DiskUtil
 
     static void Must(params string[] args)
     {
-        var (code, output, error) = Run(TimeSpan.FromMinutes(2), args);
+        var (code, output, error) = Run(Tool, TimeSpan.FromMinutes(2), args);
         if (code != 0)
         {
             var why = (error.Trim().Length > 0 ? error : output).Trim();
@@ -39,23 +39,30 @@ public static class DiskUtil
         }
     }
 
-    static (int code, string output, string error) Run(TimeSpan timeout, params string[] args)
+    /// <summary>Whether the device's volume is mounted now.</summary>
+    public static bool IsMounted(string device) => Info(device)?.Str("MountPoint") is { Length: > 0 };
+
+    internal static (int code, string output, string error) Run(string tool, TimeSpan timeout, params string[] args)
     {
-        var psi = new ProcessStartInfo(Tool)
+        var psi = new ProcessStartInfo(tool)
         {
-            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
         };
         foreach (var a in args)
             psi.ArgumentList.Add(a);
         using var p = Process.Start(psi) ?? throw new DiskUtilException("diskutil could not be started.");
-        var err = p.StandardError.ReadToEndAsync();
-        var output = p.StandardOutput.ReadToEnd();
+        // Both are read in the background: reading here would wait for a hung diskutil, whatever the timeout.
+        var error = p.StandardError.ReadToEndAsync();
+        var output = p.StandardOutput.ReadToEndAsync();
         if (!p.WaitForExit(timeout))
         {
             try { p.Kill(); } catch (InvalidOperationException) { }
             throw new DiskUtilException($"diskutil {args[0]} didn't finish in {timeout.TotalSeconds:N0} seconds.");
         }
-        return (p.ExitCode, output, err.Result);
+        return (p.ExitCode, output.Result, error.Result);
     }
 
     /// <summary>Parses an XML property list's top-level dict into strings, longs, bools, lists and

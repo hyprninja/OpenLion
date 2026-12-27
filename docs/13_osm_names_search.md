@@ -25,12 +25,20 @@ Inner Melbourne totals: 40 suburbs, 5 LGAs, 33 postcode areas, 3,541 road record
 | Factory | OSM |
 |---|---|
 | state | `boundary=administrative`, `admin_level=4`, mapped onto the factory state list by name (factory state IDs and `auz.stt` kept) |
-| county | `admin_level=6` (LGA). Time zone copied from a factory county of the same state |
+| county | `admin_level=6` (LGA), or one named after the state where there is none ([30](30_card_years.md)). Time zone copied from a factory county of the same state |
 | city | **`admin_level=9`** (suburb / locality). Australia has 15,648; `admin_level=10` is almost empty |
 | postcode | `boundary=postal_code` areas (2,645 in Australia), matched by the suburb's centroid |
-| road record | one per (normalised name, suburb), plus one nameless record per suburb for unnamed segments (`roadInfo` 0, as in the factory data) |
+| road record | one per (normalised name, suburb), plus one nameless record per suburb for unnamed segments (`roadInfo` 0, as in the factory data). Split by place where they spread too far, see below |
 
 A segment's suburb is the one containing its midpoint (middle shape point, else the middle of its end nodes). Segments outside every suburb go to a catch-all city.
+
+### Roads that spread too far
+
+Up to 1.7.0, every unnamed segment outside a suburb was one road record. On an Australia card its box covered 9,621 of the 11,851 map blocks, with 6,136 links in 206 blocks. The factory's widest road covers 278 blocks (MY12) or 532 (MY13, the Spirit of Tasmania ferry), with links in at most 67.
+
+This matters more on later cards. The road lookup in the MY12 card's `dbal` DLLs keeps the finished segment list; from MY13 on they keep only the list of blocks, and read and unpack all of them again on each lookup. Whether that causes the rare lock-ups reported on MY13 and MY16 cards is not proven.
+
+`road_groups` now splits nameless roads, and roads in the catch-all city, that are more than 0.2 degrees across. Nameless ones are cut on a 0.2 degree grid. Named ones are cut only where empty cells separate the pieces, so a long highway stays whole and two different EMU ROADs become two list entries. In a rebuild of Australia's roads and search tables (without house numbers or government data), the widest road covers 110 blocks of 9,771, and no road has links in more than 45.
 
 ## Name conventions copied from the factory data
 

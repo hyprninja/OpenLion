@@ -5,6 +5,7 @@ Synthetic data only.
   python -m unittest discover -s tests -p "test_*.py"
 """
 import os
+import struct
 import sys
 import unittest
 
@@ -48,10 +49,18 @@ class TurnRestrictions(unittest.TestCase):
         t = {"seg": 4095, "direction": 1, "arms": [0, 7, 3, 5, 1], "hand": 1}
         back = mapwrite.decode_turn_res(mapwrite.encode_turn_res([t]))[0]
         self.assertEqual({k: back[k] for k in t}, t)
+        self.assertEqual(back["count"], 4)
+
+    def test_a_factory_record_reads_as_a_chain_of_roads(self):
+        """From the MY12 card: road 435, then arm 2 (road 436), then arm 1 (road 437)."""
+        blob = struct.pack("<I", 435 | 1 << 13 | 2 << 16 | 1 << 19 | 1 << 31)
+        record = mapwrite.decode_turn_res(blob)[0]
+        self.assertEqual((record["seg"], record["direction"], record["arms"], record["hand"]), (435, 0, [2, 1], 1))
+        self.assertEqual(mapwrite.encode_turn_res([record]), blob)
 
     def test_refuses_what_the_bits_cant_hold(self):
         base = {"seg": 1, "direction": 0, "hand": 0}
-        for arms in ([0] * 6, [0] * 7, [8], [-1]):
+        for arms in ([], [0] * 6, [0] * 7, [8], [-1]):
             with self.assertRaises(ValueError, msg=arms):
                 mapwrite.encode_turn_res([dict(base, arms=arms)])
 

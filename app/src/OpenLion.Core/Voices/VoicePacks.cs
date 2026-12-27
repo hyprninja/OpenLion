@@ -1,6 +1,6 @@
-﻿using System.Net;
-using System.Net.Http.Headers;
+using System.Net;
 using System.Security.Cryptography;
+using OpenLion.Core.Downloads;
 using OpenLion.Core.Osm;
 
 namespace OpenLion.Core.Voices;
@@ -47,8 +47,7 @@ public static class VoicePacks
     public static VoicePack? ById(string? id) =>
         All.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    public static bool Allowed(Uri url) =>
-        url.Scheme == Uri.UriSchemeHttps && AllowedHosts.Contains(url.Host, StringComparer.OrdinalIgnoreCase);
+    public static bool Allowed(Uri url) => FileDownload.Allowed(url, AllowedHosts);
 }
 
 public class VoicePackException(string message, Exception? inner = null) : Exception(message, inner);
@@ -81,29 +80,18 @@ public sealed class VoicePackDownloader(HttpClient http, string folder)
         Directory.CreateDirectory(folder);
         var final = PathFor(p);
         var part = final + ".part";
-        using (var req = new HttpRequestMessage(HttpMethod.Get, p.Url))
-        using (var r = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct))
+        try
         {
-            if (r.RequestMessage?.RequestUri is { } where && !VoicePacks.Allowed(where))
-                throw new VoicePackException($"The download was redirected to {where.Host}; OpenLion only downloads voices from GitHub.");
-            if (r.StatusCode == HttpStatusCode.NotFound)
-                throw new VoicePackException($"The {p.Name} voice isn't available for download yet.");
-            r.EnsureSuccessStatusCode();
-            if (r.Content.Headers.ContentLength is { } len && len != p.Bytes)
-                throw new VoicePackException($"The {p.Name} voice on GitHub isn't the one this OpenLion expects. Update OpenLion.");
-            await using var src = await r.Content.ReadAsStreamAsync(ct);
-            await using var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.Asynchronous);
-            var buf = new byte[1 << 16];
-            long done = 0;
-            int n;
-            while ((n = await src.ReadAsync(buf, ct)) > 0)
-            {
-                await dst.WriteAsync(buf.AsMemory(0, n), ct);
-                done += n;
-                if (done > p.Bytes)
-                    throw new VoicePackException("The download is bigger than the voice pack should be.");
-                progress?.Report(new DownloadProgress(DownloadPhase.Downloading, done, p.Bytes, 0));
-            }
+            await new FileDownload(http, $"{p.Name} voice", VoicePacks.AllowedHosts, p.Bytes)
+                .FetchAsync(p.Url, part, p.Bytes, progress, ct);
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
+        {
+            throw new VoicePackException($"The {p.Name} voice isn't available for download yet.", e);
+        }
+        catch (DownloadException e) when (e.StartOver)
+        {
+            throw new VoicePackException($"The {p.Name} voice on GitHub isn't the one this OpenLion expects. Update OpenLion.", e);
         }
         progress?.Report(new DownloadProgress(DownloadPhase.Verifying, 0, null, 0));
         string digest;

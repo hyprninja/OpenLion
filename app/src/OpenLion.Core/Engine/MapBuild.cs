@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using OpenLion.Core.Speed;
@@ -48,10 +48,14 @@ public sealed record BuildResult
 /// <param name="VoicePack">Voice pack zip to install into voices/en_GB; null keeps the factory voice.</param>
 /// <param name="GovDataFolder">Folder for the other official lists the engine downloads: school zones,
 /// level crossings, New Zealand's LINZ addresses and suburbs; null: OpenStreetMap only.</param>
+/// <param name="RepairMapProgram">Repair the MY13 card's map program on the new card (experimental).</param>
+/// <param name="SpeedCameras">Put speed cameras on the card, from the official lists and OpenStreetMap.</param>
+/// <param name="RoadAlerts">Put school zones and level crossings on the card.</param>
 public sealed record BuildRequest(IReadOnlyList<(string Country, string Path)> Extracts, string FactoryNavigation,
     string? Manifest, string WorkFolder, string OutputNavigation, double[]? Bbox = null,
     IReadOnlyList<string>? SpeedZones = null, string? CameraFolder = null, string? Addresses = null,
-    string? VoicePack = null, string? GovDataFolder = null)
+    string? VoicePack = null, string? GovDataFolder = null, bool RepairMapProgram = false,
+    bool SpeedCameras = true, bool RoadAlerts = true)
 {
     /// <summary>One Australian extract (OpenLion 1.0).</summary>
     public BuildRequest(string pbf, string factoryNavigation, string? manifest, string workFolder,
@@ -103,6 +107,12 @@ public static class MapBuild
             args.AddRange(["--voice-pack", req.VoicePack]);
         if (req.GovDataFolder is not null)
             args.AddRange(["--gov-data", req.GovDataFolder]);
+        if (req.RepairMapProgram)
+            args.Add("--repair-map-program");
+        if (!req.SpeedCameras)
+            args.Add("--no-speed-cameras");
+        if (!req.RoadAlerts)
+            args.Add("--no-road-alerts");
         return args;
     }
 
@@ -200,7 +210,9 @@ public static class MapBuild
                         : "";
                     return new BuildResult
                     {
-                        ExitCode = exitCode, Log = [.. _log], FailedStage = Label(_current),
+                        ExitCode = exitCode,
+                        Log = [.. _log],
+                        FailedStage = Label(_current),
                         Error = $"The map engine stopped without finishing (exit code {exitCode}).{hint} " + string.Join(" ", tail),
                     };
                 }

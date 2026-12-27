@@ -1,6 +1,7 @@
 namespace OpenLion.Core;
 
-/// <summary>Plain-text log in the working folder (app.log), kept small; included in error reports.</summary>
+/// <summary>Plain-text log in the working folder (app.log), kept small. It can name the user's
+/// folders and cards, so it stays out of error reports.</summary>
 public static class AppLog
 {
     static readonly object Gate = new();

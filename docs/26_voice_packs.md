@@ -61,7 +61,7 @@ The US English and French voices are left alone. A custom voice only plays when 
 
 ## In the app
 
-The Voice step (after House numbers) lists the factory voice and each known pack (`VoicePacks.All`: id, name, GitHub release URL, size and SHA-256). **Play** plays a sample of three sentences joined the way the unit would join them: a pack's sample ships with the app (`Assets/Voices/<id>-sample.wav`, made with `python -m openlion.voicepack sample`), and the factory voice's is joined at run time from the user's own card copy (`VoiceSamples.Stock`), so the app contains no factory audio. A chosen pack is downloaded into `%LOCALAPPDATA%\OpenLion\voices` from GitHub only and kept only if its size and SHA-256 match. The build key includes the pack id, so changing the voice rebuilds the card.
+The Voice step (after House Numbers) lists the factory voice and each known pack (`VoicePacks.All`: id, name, GitHub release URL, size and SHA-256). **Play** plays a sample of three sentences joined the way the unit would join them: a pack's sample ships with the app (`Assets/Voices/<id>-sample.wav`, made with `python -m openlion.voicepack sample`), and the factory voice's is joined at run time from the user's own card copy (`VoiceSamples.Stock`), so the app contains no factory audio. A chosen pack is downloaded into `%LOCALAPPDATA%\OpenLion\voices` from GitHub only and kept only if its size and SHA-256 match. The build key includes the pack id, so changing the voice rebuilds the card.
 
 ## Making a voice (tools/voice)
 

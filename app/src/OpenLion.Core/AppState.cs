@@ -1,4 +1,5 @@
-﻿using System.Text.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using OpenLion.Core.Drives;
 using OpenLion.Core.Osm;
 
@@ -70,10 +71,12 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
     public static string OsmKey(IEnumerable<OsmExtract> extracts) => string.Join("+", extracts.Select(e => e.FileName));
 
     /// <summary><see cref="OsmKey"/> plus the speed zone data, G-NAF release and voice pack used, if any
-    /// ("...|speed:VIC=Speed Zones September 2026|gnaf:g-naf_aug26_....zip|voice:elodie-v1"), so a build
-    /// is redone when any changes. Without them it's the plain OSM key, as earlier versions stored it.</summary>
+    /// ("...|speed:VIC=Speed Zones September 2026|gnaf:g-naf_aug26_....zip|voice:elodie-v1"), the map
+    /// program repair and any warnings left out, so a build is redone when any changes. Without them it's
+    /// the plain OSM key, as earlier versions stored it.</summary>
     public static string Key(IEnumerable<OsmExtract> extracts, IEnumerable<Speed.SpeedZoneData>? speedZones,
-        Addresses.GnafData? gnaf = null, string? voicePack = null)
+        Addresses.GnafData? gnaf = null, string? voicePack = null, bool repairMapProgram = false,
+        bool speedCameras = true, bool roadAlerts = true)
     {
         var key = OsmKey(extracts);
         var z = (speedZones ?? []).OrderBy(d => d.Code, StringComparer.Ordinal).ToList();
@@ -83,6 +86,12 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
             key += "|gnaf:" + gnaf.FileName;
         if (voicePack is not null)
             key += "|voice:" + voicePack;
+        if (repairMapProgram)
+            key += "|map-program-repair";
+        if (!speedCameras)
+            key += "|no-speed-cameras";
+        if (!roadAlerts)
+            key += "|no-road-alerts";
         return key;
     }
 
@@ -107,7 +116,22 @@ public sealed class AppState
         Directory.Exists(Path.Combine(p, "navigation")) && Cards.CardCopier.CardRootOf(p) is not null
             ? f
             : null;
+    /// <summary>As saved in state.json; read it through <see cref="WrittenByOpenLion"/>.</summary>
     public List<uint> WrittenVolumeSerials { get; set; } = [];
+
+    /// <summary>Volume serials of the cards OpenLion has started writing. 0 means the system reported no
+    /// serial, so it identifies no card and never counts.</summary>
+    [JsonIgnore]
+    public IReadOnlySet<uint> WrittenByOpenLion => WrittenVolumeSerials.Where(s => s != 0).ToHashSet();
+
+    /// <summary>Remembers a card before the first write to it, so that one left incomplete by a stopped or
+    /// failed write can be written again.</summary>
+    public void RememberWritten(uint volumeSerial)
+    {
+        if (volumeSerial != 0 && !WrittenVolumeSerials.Contains(volumeSerial))
+            WrittenVolumeSerials.Add(volumeSerial);
+    }
+
     /// <summary>The last finished map build, if any.</summary>
     public BuildRecord? Build { get; set; }
     /// <summary>Countries to put on the card (MapCountry codes); null means Australia, as in 1.0.</summary>
@@ -116,8 +140,14 @@ public sealed class AppState
     public List<string>? SpeedZones { get; set; }
     /// <summary>Add house numbers from G-NAF (Australia); null means yes, the default.</summary>
     public bool? HouseNumbers { get; set; }
+    /// <summary>Put speed cameras on the card; null means yes, the default.</summary>
+    public bool? SpeedCameras { get; set; }
+    /// <summary>Put school zones and level crossings on the card; null means yes, the default.</summary>
+    public bool? RoadAlerts { get; set; }
     /// <summary>The voice pack to install (Voices.VoicePack id); null means the factory voice.</summary>
     public string? VoicePack { get; set; }
+    /// <summary>Repair the map program of a card it's offered for (Cards.MapProgramRepair); off by default.</summary>
+    public bool RepairMapProgram { get; set; }
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

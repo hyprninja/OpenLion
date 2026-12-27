@@ -46,7 +46,7 @@ Entry shape (partly decoded): `u8 type, name\0, u16 varId (0xFFFF = none), u32 m
 | 22 | u16 | maxNumber | house number range |
 | 24 | u16 | minNumber | |
 | 26 | u8 | nameNum | |
-| 27 | u16 | intersectionCount | |
+| 27 | u16 | intersectionCount | other road records sharing a junction with this one ([30](30_card_years.md)) |
 | 29 | {u32, u8} × nameNum | roadNameOffset, mainSeqNr | offset is relative to **end of `.str` header** (+0x5E) |
 
 What a record is: one **named street within one locality**, with a bounding box and house-number range. In other words, it's the **address search index**. It isn't drawable geometry or the routing graph. Those live in the tiled `mp0` / `mg1-4` files, and the schema's `seg_list`, `seg_turn_restr`, `speed_restrictions`, `delta_long u16` and similar entries describe them.

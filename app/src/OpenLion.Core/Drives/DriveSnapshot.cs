@@ -42,6 +42,9 @@ public sealed record DriveSnapshot
     /// <summary>Volume is write-protected (e.g. lock switch on).</summary>
     public bool IsReadOnly { get; init; }
 
+    /// <summary>macOS: the user hasn't let OpenLion read removable drives, so nothing is known about what's on it.</summary>
+    public bool AccessDenied { get; init; }
+
     /// <summary>The volume contains the iQ navigation metadata files (navigation/cdrom.txt or cdrom.toc).</summary>
     public bool HasNavigationFolder { get; init; }
 

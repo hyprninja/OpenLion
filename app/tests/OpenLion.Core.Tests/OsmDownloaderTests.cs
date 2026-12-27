@@ -40,7 +40,7 @@ sealed class FakeGeofabrik : HttpMessageHandler
         }
         if (url == Dated + ".md5")
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                { Content = new StringContent($"{Md5}  australia-261103.osm.pbf\n") });
+            { Content = new StringContent($"{Md5}  australia-261103.osm.pbf\n") });
         if (url == Dated)
         {
             var range = req.Headers.Range?.Ranges.FirstOrDefault();
@@ -50,7 +50,7 @@ sealed class FakeGeofabrik : HttpMessageHandler
             if (Corrupt)
                 body[body.Length / 2] ^= 0xFF;
             var r = new HttpResponseMessage(from > 0 ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
-                { Content = new ByteArrayContent(body) };
+            { Content = new ByteArrayContent(body) };
             if (from > 0)
                 r.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, Data.Length - 1, Data.Length);
             return Task.FromResult(r);

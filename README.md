@@ -31,19 +31,18 @@ Same spot, same car. The factory map stops at Worland Road. The OpenLion card sh
   |---|---|---|
   | Victoria | Speed zones, Department of Transport and Planning | about 132,000 km |
   | New South Wales | Speed zones, Transport for NSW | about 107,000 km |
-  | Queensland | 2019–20 survey of speed signs, TMR | about 8,000 km |
   | Western Australia | Signposted limits, Main Roads WA | about 8,000 km |
   | ACT | Road network speed zones, ACT Government | about 2,300 km |
   | Tasmania | State roads only, Department of State Growth | about 1,200 km |
   | New Zealand | National Speed Limit Register, NZTA | about 55,000 km |
 
-  South Australia and the Northern Territory don't publish their speed limits in an open format, so they're not offered.
+  Queensland, South Australia and the Northern Territory don't publish up-to-date speed limits in an open format, so they're not offered.
 - **Address search** by suburb, street and house number, with suburbs, councils and postcodes from OpenStreetMap.
   - **Australia:** house numbers from OpenStreetMap and, if you choose, from G-NAF, the government's national address file, which fills in most streets OpenStreetMap doesn't cover.
   - **New Zealand:** house numbers and suburbs also come from LINZ, the government's official lists, so suburbs sit under their town or city ("TE RAPA, HAMILTON") just like the factory maps.
 - **Points of interest**: about 270,000 fuel stations, shops, cafés, hospitals and more.
-- **Speed camera warnings** for fixed, red-light and point-to-point cameras. They come fresh from the official lists where a government publishes them openly (Victoria and the ACT) and from OpenStreetMap everywhere else. The app tells you which is which when it builds.
-- **School zone and level crossing warnings**, like the factory maps. NSW school zones come from Transport for NSW and other states' from OpenStreetMap. Level crossings come from OpenStreetMap everywhere, plus any it's missing from the official NSW and WA lists.
+- **Speed camera warnings (optional)** for fixed, red-light and point-to-point cameras. They come fresh from the official lists where a government publishes them openly (Victoria and the ACT) and from OpenStreetMap everywhere else. The app tells you which is which.
+- **School zone and level crossing warnings (optional)**, like the factory maps. NSW school zones come from Transport for NSW and other states' from OpenStreetMap. Level crossings come from OpenStreetMap everywhere, plus any it's missing from the official NSW and WA lists.
 - **A new voice (optional).** **Elodie** is a warm, relaxed Australian woman's voice, named as a nod to DankPods' EFM Toledo. She says common instructions in longer phrases ("Turn left" · "300 meters ahead"), so they sound much smoother than the factory voice's word-by-word joins. **Jimbo** is an 11/10 bogan who still gets you there but has opinions about it (contains swearing). Listen to each in the app before you choose. Both are UK English only: set the unit's language to English (UK).
 - **Up-to-date maps whenever you want them.** OpenStreetMap changes every day. Run OpenLion again any time for a new card.
 
@@ -75,13 +74,14 @@ OpenLion checks your card before it builds anything. If your card isn't supporte
    **On a Mac**, open `OpenLion-1.7.0-mac.dmg` and drag OpenLion to Applications. It isn't notarized by Apple yet, so the first time you open it macOS says it can't check it: open **System Settings › Privacy & Security**, scroll down and click **Open Anyway** next to OpenLion.
 2. **Read and accept the warning.** OpenLion is unofficial, and you use it at your own risk.
 3. **Insert your factory card.** Set its lock switch first if you can. OpenLion copies it to your PC, checks every file, then checks that it understands your card's map format.
-4. **Get the map data.** Choose Australia, New Zealand, or both (the factory card had both). OpenLion downloads the latest OpenStreetMap extract for each from Geofabrik and checks it. If you already have a `.osm.pbf` file, you can pick that instead.
-5. **Speed data (optional).** Tick each state or country you want extra speed limits for. Only the sources for the countries on your card are offered. The downloads are small (0.5 to 22 MB each).
-6. **House numbers (optional, Australia).** Tick the box to add house numbers from G-NAF. OpenLion downloads the latest quarterly release from data.gov.au (about 1.9 GB) and checks it. OpenStreetMap's numbers always come first.
-7. **Voice (optional).** Keep the factory voice or choose Elodie or Jimbo. Press Play to hear each one. Each voice is an 11–15 MB download from this project's releases.
-8. **Build the maps.** This takes about half an hour on a fast PC with plenty of memory, and up to 1½ hours on one with 8 GB. You can leave the PC to it; OpenLion keeps it awake. At the start, OpenLion downloads the latest official speed camera, school zone and level crossing lists (a few MB), and for New Zealand, LINZ's addresses and suburbs (about 30 MB, refreshed once a month).
-9. **Write the new card.** Take out the factory card, insert the blank card and type its drive letter (on a Mac, its name) to confirm. OpenLion writes the maps, then reads every file back to check it.
-10. **In the car:** with the car switched off, put the new card in the nav slot. Then start the car and wait for the map. If you chose a new voice, set the unit's language to **English (UK)** in its settings.
+4. **Choose your maps.** Choose Australia, New Zealand, or both (the factory card had both). OpenLion downloads the latest OpenStreetMap extract for each from Geofabrik and checks it. If you already have a `.osm.pbf` file, you can pick that instead.
+5. **Speed limits (optional).** Tick each state or country you want extra speed limits for. Only the sources for the countries on your card are offered. The downloads are small (0.5 to 22 MB each).
+6. **Road warnings (optional).** Speed cameras are one tick box, school zones and level crossings another. Both are on unless you untick them.
+7. **House numbers (optional, Australia).** Tick the box to add house numbers from G-NAF. OpenLion downloads the latest quarterly release from data.gov.au (about 1.9 GB) and checks it. OpenStreetMap's numbers always come first.
+8. **Voice (optional).** Keep the factory voice or choose Elodie or Jimbo. Press Play to hear each one. Each voice is an 11–15 MB download from this project's releases.
+9. **Build the maps.** This takes about half an hour on a fast PC with plenty of memory, and up to 1½ hours on one with 8 GB. You can leave the PC to it; OpenLion keeps it awake. At the start, OpenLion downloads the latest official lists for the road warnings you kept (a few MB), and for New Zealand, LINZ's addresses and suburbs (about 30 MB, refreshed once a month).
+10. **Write the new card.** Take out the factory card, insert the blank card and type its drive letter (on a Mac, its name) to confirm. OpenLion writes the maps, then reads every file back to check it.
+11. **In the car:** with the car switched off, put the new card in the nav slot. Then start the car and wait for the map. If you chose a new voice, set the unit's language to **English (UK)** in its settings.
 
 If anything isn't right, put your factory card back in. It's exactly as it was.
 
@@ -106,9 +106,13 @@ It runs these checks again right before writing, in case cards were swapped. The
 
 ## Questions
 
-**Does this replace the factory software?** No. Only the map tables change (and the voice files, if you choose a new voice). Everything else on the new card, including the software and settings, is copied unchanged from your own factory card.
+**Does this replace the factory software?** No. Only the map tables change (and the voice files, if you choose a new voice). Everything else on the new card, including the software and settings, is copied unchanged from your own factory card. The one exception is optional and only for MY13 cards: see the next question.
+
+**What is the map program repair offered for MY13 cards?** MY13 cards have a bug in the factory's own map program: it can use up a little of the unit's memory when it looks up a road, and never give it back. OpenLion can repair that on the new card. It hasn't been shown to cause lock-ups or any other fault, and it's off unless you turn it on. It is **experimental and unsupported**: it has been checked on a computer, not in a car, and it may make no difference or stop the navigation working. You use it at your own risk, and neither OpenLion's author nor Claude, the AI that wrote the repair, accepts any liability. Your factory card isn't changed, so you can always go back to it.
 
 **Is it legal?** OpenLion includes no Holden, GM, Navteq or Continental data. It works only from the card you already own. The new maps are built from OpenStreetMap, which is free to use under the [Open Database License](https://opendatacommons.org/licenses/odbl/), and from government open data under the licences listed in [Credits](#credits).
+
+**Does live traffic still work?** Not on the new map. The factory card's list of traffic locations points at the old map's roads, which the new map doesn't have, so OpenLion leaves those locations without roads.
 
 **How often should I make a new card?** Whenever you like. Each build uses the latest OpenStreetMap data and the latest official lists.
 
@@ -136,7 +140,6 @@ Optional and official data, used where you choose it or where it's published:
 |---|---|---|
 | Victorian speed zones | State of Victoria (Department of Transport and Planning) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | NSW speed zones, school zones and level crossings | Transport for NSW | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| Queensland speed limits | State of Queensland (Department of Transport and Main Roads) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Western Australian speed limits and rail crossings | Main Roads Western Australia | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | ACT speed zones | ACT Government (Transport Canberra and City Services) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Tasmanian speed limits | State of Tasmania (Department of State Growth) | [CC BY 3.0 AU](https://creativecommons.org/licenses/by/3.0/au/) |
@@ -167,10 +170,11 @@ The iQ reads its maps from a full-size FAT32 SD card. The map data is an unencry
   - `auz.si`, segment attributes: road class, speed limits, name links, roundabouts
   - `auz.mg1`–`mg4`, routing overview layers, all derivable from `mp0`
   - `auz.fea`, background features: water, parks, land use, rail, coastline, labels, overview roads
+  - `auz.tmc`, the road pieces each live-traffic location covers; new maps get it without roads
   - search tables (`ctr`, `stt`, `cny`, `cty`, `cl`, `ct`, `rl`, `rt`, `cal`, `cat`) and their speller trees
 - `edb/POI/*.db3`: points of interest, a SQLite database whose "road sense" categories also hold speed cameras, school zones and level crossings
 - `voices/`: voice prompts as WAV clips, joined using a phrase table in each language's grammar file (`.bgl`)
-- the unit's software, libraries, version and configuration files, which OpenLion never changes
+- the unit's software, libraries, version and configuration files, which OpenLion doesn't change, except for the optional MY13 map program repair (report [29](docs/29_my13_card.md))
 
 The five supported cards differ in their datamodel:
 
@@ -190,8 +194,8 @@ The datamodel is detected from `au.mod` and `auz.mp0`. For every card, every rep
 2. **Read OpenStreetMap** (`osmium`): roads and their attributes, turn restrictions, boundaries and names, areas and lines for the background, POIs, addresses, cameras, school zones and level crossings. Each read runs in its own process and is cached, with a SHA-256 sidecar, until the extract changes.
 3. **Add official data**: speed limits where OSM has none, G-NAF and LINZ house numbers, LINZ suburbs, government camera, school zone and level crossing lists.
 4. **Write the tables**: the road graph is tiled into `mp0` with a kd-tree, `mg1`–`mg4` are derived from it, and the road records, names, search tables, background features and POI database are written in the card's own datamodel. Australia and New Zealand each get their own search catalog.
-5. **Assemble** a complete `navigation/` folder: only map tables (and voice files, with a voice pack) are replaced, and every other file is copied and hash-verified against the factory copy.
-6. **Check** the result (`tests/card_check.py`): every parcel frames, the kd-tree reaches each parcel once, every name link lands on a road record, every feature parses, POIs keep the factory structure, and sample address lookups in each capital succeed.
+5. **Assemble** a complete `navigation/` folder: only map tables (and voice files, with a voice pack, and the map program, with the MY13 repair) are replaced, and every other file is copied and hash-verified against the factory copy.
+6. **Check** the result (`tests/card_check.py`): every parcel frames, the kd-tree reaches each parcel once, no road piece is without length, every name link lands on a road record, no street list is empty, no traffic location points at the factory's roads, every feature parses, POIs keep the factory structure, and sample address lookups in each capital succeed.
 7. **Write** it to the blank card (app only), reading every file back before the folder is put in place.
 
 The build picks a memory plan from the PC's free RAM: about 3.6 GB peak on an 8 GB PC, or in parallel on a big one (Australia and New Zealand in about 25 minutes on 44 threads). The maps are identical either way.
@@ -226,6 +230,7 @@ The reports in [`docs/`](docs) describe the format and each part of the build in
 | House numbers: format, OSM, G-NAF | [24](docs/24_house_numbers.md), [25](docs/25_gnaf_house_numbers.md) |
 | Voice packs | [26](docs/26_voice_packs.md) |
 | School zones, level crossings, LINZ addresses and suburbs | [27](docs/27_alerts_linz.md) |
+| What differs between card years, and the live-traffic table | [30](docs/30_card_years.md) |
 | The app's state machines: every step's states and moves, as logged in `app.log` | [28](docs/28_app_states.md) |
 
 Not done yet: making the `.fea` smaller, and the other road-sense alerts (blackspots, "check speed").
@@ -241,15 +246,16 @@ docs/         format reports; docs/reference/manifest_sha256.tsv is the file lis
 packaging/    release builds: embedded Python + engine + app → MSI (WiX 6) and macOS .app/.dmg; pinned engine wheels
 tools/voice/  making voice packs with ElevenLabs (see tools/voice/README.md)
 .github/      CI and the card report issue form
+.githooks/    checks that keep personal names and email addresses out of commits and tags
 ```
 
 ## The Windows app
 
-The app (`app/src/OpenLion`, with the logic in `app/src/OpenLion.Core`) is a wizard: welcome and warning, factory card, copy, map data, speed data, house numbers, voice, build, write.
+The app (`app/src/OpenLion`, with the logic in `app/src/OpenLion.Core`) is a wizard: welcome and warning, factory card, copy, maps, speed limits, road warnings, house numbers, voice, build, write.
 
 - **Drives and safety.** `DriveService` watches for cards. `CardGuard` runs the factory-card checks above, again on a fresh drive list right before writing. `CardWriter` writes to `navigation.partial`, reads every file back to its full length and hash-checks it (a file the card returns short is an error), then renames the folder and gives the card the factory card's volume label.
-- **Card copy.** `CardCopier` copies and hash-verifies the factory card, including its other folders (such as `config/`), and refuses a copy folder that contains the card or sits inside it. `KnownCards` compares it with known file lists (one it can't read is logged and skipped), and the engine's compatibility check (`CompatCheck`) decides whether it can be built. If not, `ErrorReport` saves a zip with no map data and the user's paths hidden, and points to the [card report form](.github/ISSUE_TEMPLATE/card_report.yml).
-- **Downloads.** `OsmDownloader` (Geofabrik, resumable, MD5-checked), `SpeedZones`, `Gnaf` and `VoicePacks` each only follow redirects to their own allowed hosts (Geofabrik's must stay on `download.geofabrik.de` over HTTPS), cap the download size and treat a short or cut-off download as incomplete. A resumed G-NAF download counts as complete only if the server reports exactly the size already on disk; otherwise the partial file is deleted and the user is asked to download again. A leftover `.part` file that can't be deleted is logged, not fatal, and importing a file whose `.md5` doesn't match never deletes the user's own file. Speed cameras, school zones, level crossings and LINZ data are downloaded by the engine during the build, keeping the last good copy if a download fails.
+- **Card copy.** `CardCopier` copies and hash-verifies the factory card, including its other folders (such as `config/`), and refuses a copy folder that contains the card or sits inside it. `KnownCards` compares it with known file lists (one it can't read is logged and skipped), and the engine's compatibility check (`CompatCheck`) decides whether it can be built. If not, `ErrorReport` saves a zip with no map data, the user's paths and any name they gave the card left out, and points to the [card report form](.github/ISSUE_TEMPLATE/card_report.yml).
+- **Downloads.** `OsmDownloader` (Geofabrik, MD5-checked), `SpeedZones`, `Gnaf` (every address table compared with its checksum in the zip) and `VoicePacks` (SHA-256-checked) all fetch through `Downloads/FileDownload.cs`. It only takes a file over HTTPS from the source's own hosts, redirects included, stops at a size cap, gives up when nothing arrives for a minute, and carries on from the `.part` file next time. A leftover `.part` file that can't be deleted is logged, not fatal, and importing a file whose `.md5` doesn't match never deletes the user's own file. Speed cameras, school zones, level crossings, LINZ data and most states' speed limits are downloaded by the engine through `openlion/download.py`, which has the same rules; the lists fetched during a build keep the last good copy if a download fails.
 - **Build.** `EngineRunner` / `MapBuild` run `openlion.make_card --json` on the bundled Python and show progress per stage. `KeepAwake` stops the PC sleeping (logging it if Windows refuses).
 - **Settings.** The wizard's choices and progress are kept in `state.json`. If it can't be read, the app starts with defaults, logs why in `app.log` and keeps the old file as `state.json.bad`.
 
@@ -265,6 +271,14 @@ The Mac app (`app/src/OpenLion.Mac`, solution `app/OpenLion.Mac.slnx`) is an [Av
 
 ### Building and testing
 
+After cloning, turn on the commit checks, once:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+They stop a commit, tag or push that carries a real email address, the computer's name, the account's full name or the home folder's path. The names are looked up when a check runs, so none are stored in the repo. CI checks the email addresses again.
+
 To build the MSI (needs the .NET 10 SDK, WiX 6 and any Python with pip):
 
 ```powershell
@@ -273,7 +287,7 @@ wix extension add -g WixToolset.UI.wixext/6.0.2
 pwsh packaging/build-release.ps1 -Version 1.7.0     # → dist/OpenLion-1.7.0.msi (+ .sha256)
 ```
 
-Pushing a version tag (`v1.7.0`) also builds the MSI on GitHub Actions (`.github/workflows/release.yml`) and keeps it as the run's artifact.
+Pushing a version tag (`v1.7.0`) also builds the MSI on GitHub Actions (`.github/workflows/release.yml`), once every CI check has passed on Windows and macOS, and keeps it as the run's artifact.
 
 To build the Mac app (on an Apple silicon Mac with the .NET 10 SDK and the Xcode command line tools):
 
@@ -288,9 +302,13 @@ Tests (CI runs all of these on every push and pull request, on Windows and on ma
 ```powershell
 dotnet build app/OpenLion.slnx -c Release -warnaserror
 dotnet test app/tests/OpenLion.Core.Tests -c Release --no-build
+dotnet test app/tests/OpenLion.Windows.Tests -c Release --no-build     # Windows only: opens every page of the window
 python -m pip install --only-binary=:all: --require-hashes -r packaging/engine-requirements.txt
 python -m unittest discover -s tests -p "test_*.py"
+dotnet format whitespace app --folder --verify-no-changes     # without the last option, it fixes the files
 ```
+
+NuGet packages are locked in each project's `packages.lock.json` and the .NET SDK in `global.json`. After changing a package version, run `dotnet restore` and commit the new lock file: CI refuses a restore that doesn't match. The tests have one lock file per platform; `dotnet restore app/tests/OpenLion.Core.Tests -p:OS=Windows_NT -p:EnableWindowsTargeting=true` writes the Windows one from a Mac.
 
 Settings for development:
 
@@ -305,6 +323,8 @@ Settings for development:
 
 | Module | Purpose |
 |---|---|
+| `download.py` | The one way the engine fetches anything: allowed hosts, size limit, timeout, certificates |
+| `card_rules.py` | The final card check's rules on files and block sizes |
 | `flat.py` | Unpack and re-pack `zip\x01` FLAT tables |
 | `common.py` | Shared 0x5E table header |
 | `schema.py` | Datamodel versions (MY10 compact, 5.2.1, MY13, MY15, 5.3), detected from `au.mod` and `auz.mp0` |
@@ -323,7 +343,6 @@ Settings for development:
 | `osm_poi.py` | OSM amenities → POI database, keeping the factory schema and statements; categories matched by name |
 | `osm_addr.py` | OSM addresses → house-number ranges on street segments |
 | `gov_speed.py` | Government speed zones (lines and polygons) → speed limits where OSM has none |
-| `gov_signs.py` | Speed signs (Queensland) → limits walked along the road to the next sign |
 | `gov_addr.py` | G-NAF house numbers, OSM first |
 | `gov_nz.py` | LINZ addresses and suburbs for New Zealand |
 | `gov_cameras.py` / `cameras.py` | Government camera lists, and cameras snapped onto the carriageway with direction and speed limit |
@@ -367,7 +386,7 @@ python tests/card_check.py card/navigation navigation
 python -m openlion.voicepack check openlion-voice-elodie-v1.zip navigation
 ```
 
-Other `make_card` options: `--memory auto|low|high`, `--no-camera-download` and `--no-gov-download` (use the lists already downloaded), `--manifest` (the factory copy's file list).
+Other `make_card` options: `--no-speed-cameras` and `--no-road-alerts` (leave speed cameras, or school zones and level crossings, off the card), `--memory auto|low|high`, `--no-camera-download` and `--no-gov-download` (use the lists already downloaded), `--manifest` (the factory copy's file list).
 
 ## Legal and data policy
 
@@ -376,7 +395,7 @@ Other `make_card` options: `--memory auto|low|high`, `--no-camera-download` and 
 - Maps built from OpenStreetMap are © OpenStreetMap contributors and must be distributed under the **ODbL**, with attribution.
 - Government data is used under the licences in [Credits](#credits). OpenLion modifies it: speed limits are matched onto OSM roads, and camera, school zone and level crossing points are snapped onto them.
 - Cards with New Zealand on them contain LINZ addresses and suburbs, sourced from the LINZ Data Service (Toitū Te Whenua Land Information New Zealand) and licensed for reuse under CC BY 4.0. OpenLion modifies them: numbers are matched to OSM streets and stored as ranges, and suburb boundaries are simplified to about 10 m (report [27](docs/27_alerts_linz.md)).
-- Cards built with G-NAF house numbers (the app's House numbers step, or `--addresses`) contain G-NAF data. Incorporates or developed using G-NAF © Geoscape Australia licensed by the Commonwealth of Australia under the [Open Geo-coded National Address File (G-NAF) End User Licence Agreement](https://data.gov.au/data/dataset/19432f89-dc3a-4ef3-b943-5326ef1dbecc) (CC BY 4.0, plus a rule against using it to compile addresses for sending mail). OpenLion modifies it: house numbers are matched to OSM streets and stored as ranges (report [25](docs/25_gnaf_house_numbers.md)).
+- Cards built with G-NAF house numbers (the app's House Numbers step, or `--addresses`) contain G-NAF data. Incorporates or developed using G-NAF © Geoscape Australia licensed by the Commonwealth of Australia under the [Open Geo-coded National Address File (G-NAF) End User Licence Agreement](https://data.gov.au/data/dataset/19432f89-dc3a-4ef3-b943-5326ef1dbecc) (CC BY 4.0, plus a rule against using it to compile addresses for sending mail). OpenLion modifies it: house numbers are matched to OSM streets and stored as ranges (report [25](docs/25_gnaf_house_numbers.md)).
 - **Voice packs** contain only OpenLion's own audio, never factory clips. The factory beeps, pauses and other languages stay as they are on your card, and the longer phrases are added to your own card's grammar file when the card is built. The Elodie and Jimbo voices were made with ElevenLabs (on a paid plan, which allows this use) and are licensed **CC BY 4.0**: credit "Elodie voice" or "Jimbo voice, OpenLion, made with ElevenLabs".
 
 ## Safety

@@ -9,7 +9,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import features, osm_fea, osm_import, render_fea  # noqa: E402
+from openlion import features, flat, osm_fea, osm_import, render_fea, search  # noqa: E402
 
 if __name__ == "__main__":
     pbf, db, out = sys.argv[1:4]
@@ -33,7 +33,9 @@ if __name__ == "__main__":
                 continue
             road_lines.append((rank, cls, tags.get("ref"), [(x, y) for _, x, y in pts]))
     t = time.time()
-    data, stats = osm_fea.build(c, open(os.path.join(db, "auz.fea"), "rb").read(), bbox, road_lines)
+    states = open(os.path.join(db, "auz.stt"), "rb").read()
+    english = search.name_language(flat.unpack(states) if states[:4] == b"zip\x01" else states)
+    data, stats = osm_fea.build(c, open(os.path.join(db, "auz.fea"), "rb").read(), bbox, english, road_lines)
     open(os.path.join(out, "auz.fea"), "wb").write(data)
     print(f"built auz.fea: {len(data):,} bytes ({time.time() - t:.0f}s)")
     by_level = collections.defaultdict(dict)

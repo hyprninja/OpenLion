@@ -86,6 +86,12 @@ def encode_county(c):
             + _pad(c["phonetic"], 36) + struct.pack("<H", c["timeinfoID"]))
 
 
+def name_language(states: bytes):
+    """The number this card gives English names in its auz.stt. Every card year numbers the
+    languages of its au.abc afresh: English is 4 on MY12 and 10 on MY13."""
+    return records(states, RECORD_SIZES["stt"])[0][24]
+
+
 # ---- cities ------------------------------------------------------------------
 
 CITY = struct.Struct("<IH4iHiiiH")  # 38 bytes
@@ -120,6 +126,15 @@ def encode_cities(template: bytes, cities):
         body += rec
         pos += len(rec)
     return build_header(template, len(cities), HDR + len(body)) + bytes(body), ids
+
+
+# Root key of a street list that holds only a placeholder (all five cards)
+PLACEHOLDER_ROOT = b"2"
+
+
+def root_key(trees: bytes) -> bytes:
+    """Key of the first tree's structural root: 1 for the MY10 card's cities, 2 on later cards."""
+    return trees[HDR + TREE_HDR.size + 5 + NODE_TAIL.size:][:5].rstrip(b"\0")
 
 
 # ---- speller trees -----------------------------------------------------------

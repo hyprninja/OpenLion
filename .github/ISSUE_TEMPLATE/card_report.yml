@@ -26,10 +26,10 @@ body:
     attributes:
       label: Which step failed?
       options:
-        - Copy card / map format check
-        - Get OSM data
-        - Build maps
-        - Write new card
+        - Copy Card (including the map format check)
+        - Maps, Speed Limits, House Numbers or Voice (a download)
+        - Build Maps
+        - Write Card
         - The unit didn't accept the new card
         - Something else
     validations:

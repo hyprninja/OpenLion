@@ -83,7 +83,7 @@ Six Australian `admin_level=4` areas have no factory state (Christmas Island, Co
 
 ## App
 
-The Get OSM data step asks which maps go on the card: Australia (~1 GB), New Zealand (~400 MB) or both. Each country has its own row, download and "Use a file I already have…". Australia's extract stays in `%LOCALAPPDATA%\OpenLion\osm` (where 1.0 kept it), New Zealand's goes to `osm\nz`. The choice is saved in `state.json` (`Countries`). A build is keyed on the extracts' file names joined with `+`, so an existing 1.0 Australia build still counts as up to date.
+The Maps step asks which maps go on the card: Australia (~1 GB), New Zealand (~400 MB) or both. Each country has its own row, download and "Use My Own File…". Australia's extract stays in `%LOCALAPPDATA%\OpenLion\osm` (where 1.0 kept it), New Zealand's goes to `osm\nz`. The choice is saved in `state.json` (`Countries`). A build is keyed on the extracts' file names joined with `+`, so an existing 1.0 Australia build still counts as up to date.
 
 ## In the car
 
@@ -93,4 +93,4 @@ The Get OSM data step asks which maps go on the card: Australia (~1 GB), New Zea
 
 - A one-country card leaves the other catalog empty.
 - On a New Zealand-only card the background map shows Australia as sea (the background grid covers the whole factory extent, and nothing marks Australia as land).
-- Factory traffic (TMC) data is kept as on 1.0.
+- Live traffic isn't drawn on the new map: the factory's traffic table is cleared ([report 30](30_card_years.md)).

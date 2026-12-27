@@ -12,14 +12,13 @@ Factory rules this follows (report 11):
 - Segment ends that are not nodes of this layer (mg stubs) are always border points.
 - A turn restriction is stored in every parcel holding a copy of its start segment.
 """
-import struct
-
 from . import mapwrite, schema
 
 # Factory id order of the stats table in the mp0 parcel trailer: schema.STATS_IDS
 
 # Factory envelope: largest parcel 38,880 B raw, 854 segments, 588 node records.
 DEFAULT_LIMITS = {"max_nodes": 450, "max_segs": 650, "max_bytes": 32000}
+LANES_PRESENT = 3 << 2      # speed record: a lane byte follows
 
 
 # ---- kd-tree ---------------------------------------------------------------
@@ -185,6 +184,8 @@ def build_parcel(g, cell_nodes, layer, is_node):
             if g.seg_adas[s]:
                 a = dict(g.seg_adas[s])
                 a["seg"] = lseg[s]
+                if sch.compact and a["lanes"] is None:      # MY10 always has the byte: 0 = not known
+                    a.update(content=a["content"] | LANES_PRESENT, lanes=0)
                 adas.append(a)
     if sch.compact and layer == 0:
         # MY10: shape points and road links go into the segment records (no nameinfo);

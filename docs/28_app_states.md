@@ -15,7 +15,7 @@ the engine's build stages are the ordered `STAGES` list in `openlion/make_card.p
 
 ## activity
 
-The foreground job on a download step (Get OSM data, Speed data, House numbers, Voice): a download, an import, or an immediate problem such as a missing engine. Checking what's online runs alongside it (IsChecking) and is not part of this machine. A stop is not a failure: it shows a neutral notice.
+The foreground job on a download step (Maps, Speed Limits, House Numbers, Voice): a download, an import, or an immediate problem such as a missing engine. Checking what's online runs alongside it (IsChecking) and is not part of this machine. A stop is not a failure: it shows a neutral notice.
 
 Logged as `osm`, `speed`, `gnaf` and `voice`, one for each step that runs it.
 
@@ -36,7 +36,7 @@ stateDiagram-v2
 
 ## copy
 
-Copy card: copy the factory card and check every file, then check OpenLion can re-create its map tables byte for byte. Only Verified lets the wizard go on.
+Copy Card: copy the factory card and check every file, then check OpenLion can re-create its map tables byte for byte. Only Verified lets the wizard go on.
 
 ```mermaid
 stateDiagram-v2
@@ -55,7 +55,7 @@ stateDiagram-v2
 
 ## build
 
-Build maps: run the engine. Entering the step lands on Done (an earlier build still matches), Ready, or Blocked (the copy or the OSM data is missing). Only Done lets the wizard go on.
+Build Maps: run the engine. Entering the step lands on Done (an earlier build still matches), Ready, or Blocked (the copy or the OSM data is missing). Only Done lets the wizard go on.
 
 ```mermaid
 stateDiagram-v2
@@ -80,7 +80,7 @@ stateDiagram-v2
 
 ## write
 
-Write new card: choose a card CardGuard allows, then write, read back and check. The guard runs again on a fresh drive list right before Writing.
+Write Card: choose a card CardGuard allows, then write, read back and check. The guard runs again on a fresh drive list right before Writing.
 
 ```mermaid
 stateDiagram-v2

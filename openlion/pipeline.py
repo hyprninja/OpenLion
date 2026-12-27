@@ -25,9 +25,9 @@ import time
 
 if not __package__:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import (alerts, cameras, countries, flat, gov_addr, gov_nz, gov_signs, gov_speed, graph, layers, mapfile, memory, osm_addr,  # noqa: E402
+from openlion import (alerts, cameras, countries, flat, gov_addr, gov_nz, gov_speed, graph, layers, mapfile, memory, osm_addr,  # noqa: E402
                       osm_fea, osm_import,
-                      osm_names, osm_poi, resources, roads, schema, search, tiler)
+                      osm_names, osm_poi, resources, schema, search, tiler, traffic)
 from openlion.common import DamagedTable, build_header  # noqa: E402
 
 AU_BBOX = (9000000, -4810918, 17998594, -726427)   # factory map extent (deg * 1e5)
@@ -120,7 +120,7 @@ def inputs_of(pbf):
 
 
 def run(pbf, db, out, bbox=None, lookups=(), stage=None, memory_mode=None, speed_zones=(), gov_cameras=(),
-        addresses=None, alert_lists=(), nz_addresses=None, nz_suburbs=None):
+        addresses=None, alert_lists=(), nz_addresses=None, nz_suburbs=None, speed_cameras=True, road_alerts=True):
     """pbf: one Australian extract, or [(Country, path)] (see inputs_of).
     speed_zones: government speed zone files (gov_speed.py) that fill in limits OSM lacks.
     gov_cameras: government camera lists (gov_cameras.py); other states get OSM's cameras.
@@ -128,6 +128,8 @@ def run(pbf, db, out, bbox=None, lookups=(), stage=None, memory_mode=None, speed
     alert_lists: official school zone and level crossing lists (alerts.py); OSM elsewhere.
     nz_addresses / nz_suburbs: LINZ files (gov_nz.py) for New Zealand house numbers and
     suburb boundaries.
+    speed_cameras / road_alerts: False leaves the speed cameras, or the school zones and level
+    crossings, off the card.
     stage: optional callback, called with a name from STAGES as each stage starts.
     memory_mode: "low", "high" or None (decide from free RAM; see resources.py)."""
     os.makedirs(os.path.join(out, "db"), exist_ok=True)
@@ -148,7 +150,7 @@ def run(pbf, db, out, bbox=None, lookups=(), stage=None, memory_mode=None, speed
 
     try:
         return _run(pbf, db, out, bbox, lookups, stage, region, plan, speed_zones, gov_cameras, addresses,
-                    alert_lists, nz_addresses, nz_suburbs)
+                    alert_lists, nz_addresses, nz_suburbs, speed_cameras, road_alerts)
     finally:
         sampler.stop()
         log("peak memory per step: " + ", ".join(f"{k} {memory.gb(v)}" for k, v in sampler.peaks().items()))
@@ -242,10 +244,11 @@ class _Ctx:
     """What a stage process needs to know (picklable)."""
 
     def __init__(self, inputs, db, out, region, plan, lookups, speed_zones=(), gov_cameras=(), addresses=None,
-                 alert_lists=(), nz_addresses=None, nz_suburbs=None):
+                 alert_lists=(), nz_addresses=None, nz_suburbs=None, speed_cameras=True, road_alerts=True):
         self.inputs = [(cn.code, p) for cn, p in inputs]
         self.alert_lists = list(alert_lists)
         self.nz_addresses, self.nz_suburbs = nz_addresses, nz_suburbs
+        self.speed_cameras, self.road_alerts = speed_cameras, road_alerts
         self.speed_zones = list(speed_zones)
         self.gov_cameras = list(gov_cameras)
         self.addresses = addresses
@@ -345,25 +348,23 @@ def _overview_cache(roads_cache):
 def _roads_stage(ctx, stage, q):
     """Road network -> names and search tables, seginfo, routing layers mp0, mg1-4."""
     stage("roads")
+    ctx.write("auz.tmc", traffic.clear(ctx.raw("auz.tmc")))
     c = osm_import.merge([(cn.catalog, col) for cn, col in ctx.per_country("roads2")])
     log(f"roads: {len(c.ways):,} ways, {len(c.restrictions):,} restriction relations")
-    fill = sign_fill = None
+    fill = None
     if ctx.speed_zones:
         stage("speed_zones")
         zones = [gov_speed.load(p, ctx.out) for p in ctx.speed_zones]
         def kind(z):
-            return ("zones" if isinstance(z, gov_speed.AreaIndex) else
-                    "signs" if isinstance(z, gov_signs.SignSet) else "lines")
+            return "zones" if isinstance(z, gov_speed.AreaIndex) else "lines"
         log("speed zones: " + ", ".join(f"{os.path.basename(p)} ({len(z.speeds):,} {kind(z)})"
                                         for p, z in zip(ctx.speed_zones, zones)))
-        signs = [z for z in zones if isinstance(z, gov_signs.SignSet)]
-        fill = gov_speed.first_of([z for z in zones if z not in signs])
-        sign_fill = gov_speed.sign_fill(signs) if signs else None
+        fill = gov_speed.first_of(zones)
     _place_cameras(ctx, c)
     _place_alerts(ctx, c)
     stage("graph")
-    g, si, st = osm_import.build_graph(c, consume=True, speed_fill=fill, sign_fill=sign_fill)
-    del fill, sign_fill
+    g, si, st = osm_import.build_graph(c, consume=True, speed_fill=fill)
+    del fill
     zones = None
     del c
     gc.collect()
@@ -386,7 +387,7 @@ def _roads_stage(ctx, stage, q):
     areas, places = ctx.localities()
     log(f"boundaries: {len(areas):,} areas, {len(places):,} place points")
     factory = {"stt": ctx.raw("auz.stt"), "cny": ctx.raw("auz.cny"), "cal": ctx.raw("au.cal"),
-               "cat": ctx.raw("au.cat")}
+               "cat": ctx.raw("au.cat"), "ct_root": search.root_key(ctx.raw("auz.ct"))}
     for k, fn in (("str_header", "auz.str"), ("cty_header", "auz.cty"), ("rd_header", "auz.rd"),
                   ("rt_header", "auz.rt"), ("rl_header", "auz.rl"), ("cl_header", "auz.cl"),
                   ("ct_header", "auz.ct")):
@@ -450,6 +451,10 @@ CAMERAS_REPORT = "cameras_report.json"
 def _place_cameras(ctx, c):
     """Speed cameras (cameras.py) for the POI stage, while the roads are still loaded:
     each camera is snapped onto its road for heading and speed limit."""
+    if not ctx.speed_cameras:
+        save_cache(os.path.join(ctx.out, CAMERAS_FILE), [])
+        log("speed cameras: left off the card")
+        return
     areas = []
     for cn, a in ctx.per_country("boundaries4"):
         areas += [x for x in a if x.level == 4]
@@ -471,6 +476,10 @@ ALERTS_REPORT = "alerts_report.json"
 
 def _place_alerts(ctx, c):
     """School zones and level crossings (alerts.py) for the POI stage, placed on the roads."""
+    if not ctx.road_alerts:
+        save_cache(os.path.join(ctx.out, ALERTS_FILE), [])
+        log("road alerts: left off the card")
+        return
     areas = []
     for cn, a in ctx.per_country("boundaries4"):
         areas += [x for x in a if x.level == 4]
@@ -513,7 +522,8 @@ def _fea_stage(ctx, stage, q):
         stage(f"fea{k + 1}" if k < 4 else "fea_pack")
 
     stage("fea0")
-    fea, fst = osm_fea.build(fc, open(os.path.join(ctx.db, "auz.fea"), "rb").read(), ctx.region, road_lines,
+    english = search.name_language(ctx.raw("auz.stt"))
+    fea, fst = osm_fea.build(fc, open(os.path.join(ctx.db, "auz.fea"), "rb").read(), ctx.region, english, road_lines,
                              progress=level_done, workers=ctx.plan.fea_workers)
     ctx.write("auz.fea", fea)
     log(f"fea: {len(fea):,} bytes; dropped for size: {sum(v for k, v in fst.items() if 'dropped' in k):,}")
@@ -541,12 +551,12 @@ def _pois_stage(ctx, stage, q):
 
 
 def _run(pbf, db, out, bbox, lookups, stage, region, plan, speed_zones=(), gov_cameras=(), addresses=None,
-         alert_lists=(), nz_addresses=None, nz_suburbs=None):
+         alert_lists=(), nz_addresses=None, nz_suburbs=None, speed_cameras=True, road_alerts=True):
     import multiprocessing as mp
     inputs = inputs_of(pbf)
     log("countries: " + ", ".join(f"{c.title} ({os.path.basename(p)})" for c, p in inputs))
     ctx = _Ctx(inputs, db, out, region, plan, lookups, speed_zones, gov_cameras, addresses, alert_lists,
-               nz_addresses, nz_suburbs)
+               nz_addresses, nz_suburbs, speed_cameras, road_alerts)
 
     q = None
     order = {s: i for i, s in enumerate(STAGES)}

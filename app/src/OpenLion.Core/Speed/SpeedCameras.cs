@@ -35,14 +35,23 @@ public static class SpeedCameras
     /// <summary>How a state reads in a sentence.</summary>
     public static string Place(string code) => code switch
     {
-        "NSW" => "New South Wales", "VIC" => "Victoria", "QLD" => "Queensland", "SA" => "South Australia",
-        "WA" => "Western Australia", "TAS" => "Tasmania", "NT" => "the Northern Territory", "ACT" => "the ACT",
-        "NZ" => "New Zealand", _ => code,
+        "NSW" => "New South Wales",
+        "VIC" => "Victoria",
+        "QLD" => "Queensland",
+        "SA" => "South Australia",
+        "WA" => "Western Australia",
+        "TAS" => "Tasmania",
+        "NT" => "the Northern Territory",
+        "ACT" => "the ACT",
+        "NZ" => "New Zealand",
+        _ => code,
     };
 
     static string Possessive(string code) => code switch
     {
-        "NT" => "The Northern Territory's", "ACT" => "The ACT's", _ => Place(code) + "'s",
+        "NT" => "The Northern Territory's",
+        "ACT" => "The ACT's",
+        _ => Place(code) + "'s",
     };
 
     /// <summary>"a, b and c".</summary>
@@ -84,10 +93,9 @@ public static class SpeedCameras
     public static string Snark(IReadOnlyList<string> codes)
     {
         bool one = codes.Count == 1;
-        return $"You can't have up-to-date speed cameras for {JoinAnd(codes.Select(Place).ToList())} because " +
-               $"{(one ? "it doesn't" : "they don't")} publish {(one ? "its" : "their")} camera locations in an open format. " +
-               "You'll get OpenStreetMap's best guess instead: crowd-sourced, and only as current as the last " +
-               "mapper who drove past.";
+        return $"{JoinAnd(codes.Select(Place).ToList())} {(one ? "doesn't" : "don't")} publish {(one ? "its" : "their")} " +
+               "camera locations in an open format, so you get OpenStreetMap's best guess there: crowd-sourced, and " +
+               "only as current as the last mapper who drove past.";
     }
 
     /// <summary>During and after a build: what the engine actually used.</summary>

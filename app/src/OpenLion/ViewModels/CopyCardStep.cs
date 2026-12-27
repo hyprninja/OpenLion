@@ -26,7 +26,7 @@ public sealed class CopyCardStep : StepViewModel
     string _summary = "";
     uint? _doneForSerial;
 
-    public CopyCardStep(Session session) : base("Copy card")
+    public CopyCardStep(Session session) : base("Copy Card")
     {
         _session = session;
         StartCommand = new RelayCommand(() => _ = RunAsync(), () => !IsBusy);
@@ -128,7 +128,7 @@ public sealed class CopyCardStep : StepViewModel
             {
                 var what = compat.EngineError ??
                            (compat.Failed.Count > 0
-                               ? $"{compat.Failed.Count} map table(s) couldn't be re-created exactly: {string.Join(", ", compat.Failed)}."
+                               ? $"{(compat.Failed.Count == 1 ? "1 map table" : $"{compat.Failed.Count} map tables")} couldn't be re-created exactly: {string.Join(", ", compat.Failed)}."
                                : $"Map tables missing from the card: {string.Join(", ", compat.Missing)}.");
                 Fail(step, "OpenLion doesn't support this card yet. " + what, drive, card, copy, compat, null);
                 return;
@@ -153,7 +153,7 @@ public sealed class CopyCardStep : StepViewModel
             AppLog.Write("copy step cancelled");
             _session.UseSavedFactoryCopy(); // the copy from an earlier run is untouched
             Phase = CopyPhase.Cancelled;
-            Status = "Stopped. Press Try again to start over.";
+            Status = "Stopped. Press Try Again to start over.";
             Detail = "";
         }
         catch (Exception e)
@@ -174,9 +174,14 @@ public sealed class CopyCardStep : StepViewModel
         {
             ReportPath = ErrorReport.Write(new ReportInput
             {
-                Step = step, Message = message, Drive = drive, Card = card,
-                NavigationPath = copy?.NavigationPath, ManifestPath = copy?.ManifestPath,
-                Compat = compat, Exception = e,
+                Step = step,
+                Message = message,
+                Drive = drive,
+                Card = card,
+                NavigationPath = copy?.NavigationPath,
+                ManifestPath = copy?.ManifestPath,
+                Compat = compat,
+                Exception = e,
             });
             Detail = $"A report was saved to {ReportPath}";
         }
@@ -184,9 +189,9 @@ public sealed class CopyCardStep : StepViewModel
         {
             Detail = "The error report couldn't be saved: " + re.Message;
         }
-        _summary = $"OpenLion {ErrorReport.AppVersion}: {step} failed.\n{message}\n" +
-                   $"Card: {card?.DisplayName ?? drive.Label}" +
-                   (compat is { Failed.Count: > 0 } ? $"\nTables: {string.Join(", ", compat.Failed)}" : "");
+        _summary = ErrorReport.Sanitize($"OpenLion {ErrorReport.AppVersion}: {step} failed.\n{message}\n" +
+                   $"Card: {card?.DisplayName ?? ErrorReport.FactoryLabel(drive) ?? "unknown"}" +
+                   (compat is { Failed.Count: > 0 } ? $"\nTables: {string.Join(", ", compat.Failed)}" : ""), drive);
     }
 
     static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

@@ -31,7 +31,7 @@ navigation/
   db_aunz/                  Australia + NZ, Navteq 2010Q3, built 16.6.2011, ver 505.99.03f.84
     cdrom.toc, files.cfg
     db/        33 tables, 183 MB   <- the road map
-    dbal/      VERSIONS.CFG + 2 x dbal_dll.dll (left untouched by decision)
+    dbal/      VERSIONS.CFG + 2 x dbal_dll.dll (copied unchanged)
     edb/POI/   aunz_sql.db3 (SQLite POI db, 59 MB), mappoi.bmp
     images/    742 day + 742 night PNG (POI/brand icons)
     telemat/   TMC traffic location tables
@@ -89,7 +89,7 @@ Header magic `(*$SIEMENS&^)`, then the build id, then a **bounding box**. A tile
 ## Other
 
 - **POI database** `aunz_sql.db3` is standard SQLite, which is the easiest piece to regenerate from OSM.
-- `dbal/` holds `dbal_dll.dll` (two versions) and `VERSIONS.CFG`. These are hashed only and deliberately not analysed (Route B is out of scope).
+- `dbal/` holds `dbal_dll.dll` (two versions) and `VERSIONS.CFG`. OpenLion copies them unchanged; this report only hashed them.
 
 ## Next steps (Phase 3)
 

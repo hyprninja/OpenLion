@@ -24,4 +24,8 @@ public static class FactoryCards
             ? $"{letters} is a card OpenLion wrote, so it isn't offered as a factory card."
             : $"{letters} are cards OpenLion wrote, so they aren't offered as factory cards.";
     }
+
+    /// <summary>What to do about cards the system won't let OpenLion read, or "".</summary>
+    public static string NoAccessNote(IEnumerable<DriveSnapshot> drives) =>
+        string.Join(" ", drives.Where(d => d.AccessDenied).Select(d => $"{d.DisplayRoot}: {CardGuard.NoAccessHelp}"));
 }

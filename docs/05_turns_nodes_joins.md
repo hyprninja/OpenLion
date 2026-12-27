@@ -54,10 +54,12 @@ u32: seg:12 | direction:1 | count:3 | arm_no_0..arm_no_4 (3 bits each, bits 16..
 ```
 
 1. Start on `seg`. `hand` picks the end: 0 = left, 1 = right. That end's node is the first junction, and it may lie in the neighbouring parcel (follow the join).
-2. Take `arm_no_q` at each successive junction, `count` steps.
-3. The resulting path is prohibited.
+2. Take `arm_no_q` at each successive junction, `count` **+ 1** arms.
+3. Driving that chain of roads is prohibited.
 
-Distribution: 1 step 15,706; 2 steps 347; 3 steps 96; 4–5 steps 8. `count` has 3 bits but there are only five arm slots, so `mapwrite.encode_turn_res` refuses 6 or 7 steps, or an arm number above 7, instead of letting the bits spill into `hand` or past bit 31. OSM builds write one step. **Open:** what `direction` means. It splits exactly 50/50 and doesn't choose the node. Candidates: prohibited vs mandatory ("only") manoeuvre, or a travel-direction flag for time-dependent rules.
+`direction` 0 = the chain from its first road; 1 = the same chain stored again, backwards, from its last. Bans at a single junction aren't here but in `restr_left/right` (corrected in [report 30](30_card_years.md): this report first read `count` arms and left `direction` open).
+
+Distribution of `count`: 1: 15,706; 2: 347; 3: 96; 4–5: 8. There are only five arm slots, so `mapwrite.encode_turn_res` refuses more than 5 arms, or an arm number above 7, instead of letting the bits spill into `hand` or past bit 31.
 
 ## Cross-parcel joins
 
@@ -69,7 +71,7 @@ positions/nodes 1,990,508 · segments 2,548,668 · border points 256,252 · shap
 
 ## Still open
 
-- `turn_res.direction`; slot flag bits; `nodeinfo` rank/depth meaning (probably routing hierarchy levels).
+- Slot flag bits; `nodeinfo` rank/depth meaning (probably routing hierarchy levels).
 - `attr_list` (signposts / exit numbers), lanes, `adas_speed` / `adas_oot` (conditional speeds).
 - `class` / `restclass` value tables.
 - Generalised layers (`mg1-4`) ↔ `mp0` correspondence; `auz.fea`.
