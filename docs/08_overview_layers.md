@@ -47,4 +47,4 @@ Each layer is tiled independently: its own kd-tree and parcels, coarser as the l
 2. Assign each segment a **rank 0–4** from OSM `highway=*` (e.g. motorway/trunk → 4, primary → 3, secondary → 2, tertiary → 1, rest → 0). This one field drives all four overview layers.
 3. **Derive mg1–mg4 mechanically** with the rule above, keyed by node identity. Copy segment and node records, keep arm order, copy turn restrictions, drop names/shapes/speeds/lanes/signs. Set `nodeinfo.rank` to the highest layer containing the node.
 4. Re-tile each layer with its own kd-tree. Parcel size is free; match the factory's typical sizes.
-5. Open: `nodeinfo.depth`, and the probable `turn_res.direction` meaning. Both are candidates for a small car test.
+5. Open: `nodeinfo.depth`, a candidate for a small car test.

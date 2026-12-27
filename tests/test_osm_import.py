@@ -11,6 +11,7 @@ from openlion import osm_import as osm  # noqa: E402
 
 CENTRE = (14496000, -3781000)       # Melbourne, degrees * 1e5
 BLOCK = 200                         # about 200 m
+FACTORY_SHAPE_POINTS = 446          # the longest bend on the MY17 card; the other cards go to 449-484
 NORTH, EAST, SOUTH, WEST = range(4)     # arm order at a four-way junction: clockwise from north
 
 
@@ -109,11 +110,37 @@ class OneWay(unittest.TestCase):
         self.assertFalse(mask >> NORTH & 1)
 
 
+def banned_turns(g, n):
+    """(from arm, to arm) of every exit forbidden at a junction, U-turns left out."""
+    bans = []
+    for a, s in enumerate(g.node_arms[n]):
+        mask = (g.seg_restr[s] or (0, 0))[g.seg_b[s] == n]
+        bans += [(a, b) for b in range(8) if b != a and mask >> b & 1]
+    return bans
+
+
 class TurnBans(unittest.TestCase):
+    """The factory keeps a plain ban in the road's mask of forbidden exits. A record in the turn
+    list means something else: a ban on three or more roads driven one after the other."""
+
     def banned(self, *restrictions):
         g, _, _ = junction(restrictions=restrictions)
-        centre = node_at(g, CENTRE)
-        return sorted((g.node_arms[centre].index(t["seg"]), t["arms"][0]) for t in g.turns if t["via"] == centre)
+        self.assertEqual(g.turns, [])
+        return banned_turns(g, node_at(g, CENTRE))
+
+    def test_a_junction_without_bans(self):
+        self.assertEqual(self.banned(), [])
+
+    def test_the_road_keeps_its_other_end_free(self):
+        g, _, _ = junction(restrictions=[("no_right_turn", 102, 1, 101)])
+        for n in range(g.n_nodes):
+            if g.node_xy[n] != CENTRE:
+                self.assertEqual(banned_turns(g, n), [])
+
+    def test_a_ban_and_a_one_way_street_add_up(self):
+        g, _, _ = junction(w103={"oneway": "-1"}, restrictions=[("no_right_turn", 102, 1, 101)])
+        south = [t for t in banned_turns(g, node_at(g, CENTRE)) if t[0] == SOUTH]
+        self.assertEqual(south, [(SOUTH, EAST), (SOUTH, WEST)])
 
     def test_no_turn_bans_that_turn_only(self):
         self.assertEqual(self.banned(("no_right_turn", 102, 1, 101)), [(SOUTH, EAST)])
@@ -148,6 +175,69 @@ class BigJunctions(unittest.TestCase):
                             reached.add(m)
                             todo.append(m)
             self.assertEqual(len(reached), g.n_nodes, f"{arms} arms")
+            self.assertEqual(no_length(g), [], f"{arms} arms")
+
+
+def no_length(g):
+    """Road pieces that start and end in one spot without going anywhere. No factory card has one."""
+    return [s for s in range(g.n_segs) if g.node_xy[g.seg_a[s]] == g.node_xy[g.seg_b[s]] and not g.seg_shape[s]]
+
+
+class JunctionsInOneSpot(unittest.TestCase):
+    """OSM junctions under a metre apart land on one point of the card's grid."""
+    TWIN = 2                 # a second junction in the centre's spot
+
+    def crossing(self, *through, restrictions=()):
+        """Way 100 runs west to east through the centre; way 101 leaves the centre northwards,
+        way 102 leaves the twin southwards."""
+        c = osm._Collector(None)
+        c.ways = [way(100, [(13, around(WEST)), *through, (11, around(EAST))]),
+                  way(101, [(1, CENTRE), (10, around(NORTH))]),
+                  way(102, [(self.TWIN, CENTRE), (12, around(SOUTH))])]
+        c.restrictions = list(restrictions)
+        return osm.build_graph(c)
+
+    def test_they_become_one_junction(self):
+        g, _, stats = self.crossing((1, CENTRE), (self.TWIN, CENTRE))
+        self.assertEqual(no_length(g), [])
+        self.assertEqual((g.n_nodes, g.n_segs), (5, 4))
+        self.assertEqual(len(g.node_arms[node_at(g, CENTRE)]), 4)
+        self.assertEqual(stats["junctions in one spot joined"], 1)
+
+    def test_with_a_bend_point_between_them(self):
+        g, _, _ = self.crossing((1, CENTRE), (50, CENTRE), (self.TWIN, CENTRE))
+        self.assertEqual(no_length(g), [])
+        self.assertEqual((g.n_nodes, g.n_segs), (5, 4))
+
+    def test_turn_bans_at_either_junction_still_apply(self):
+        for via, frm, to, ban in ((1, 100, 101, None), (self.TWIN, 102, 101, (SOUTH, NORTH))):
+            g, _, _ = self.crossing((1, CENTRE), (self.TWIN, CENTRE), restrictions=[("no_left_turn", frm, via, to)])
+            bans = banned_turns(g, node_at(g, CENTRE))
+            self.assertEqual(bans, [ban] if ban else [])        # way 100 passes through: ambiguous, as before
+
+    def test_a_road_wholly_in_one_spot_is_left_out(self):
+        c = osm._Collector(None)
+        c.ways = [way(100, [(1, CENTRE), (2, CENTRE)]), way(101, [(1, CENTRE), (10, around(NORTH))]),
+                  way(102, [(2, CENTRE), (12, around(SOUTH))])]
+        g, _, _ = osm.build_graph(c)
+        self.assertEqual((g.n_nodes, g.n_segs, no_length(g)), (3, 2, []))
+        self.assertEqual(len(g.node_arms[node_at(g, CENTRE)]), 2)       # still joined
+
+    def test_a_bridge_over_a_road_is_not_joined_to_it(self):
+        c = osm._Collector(None)
+        c.ways = [way(100, [(13, around(WEST)), (1, CENTRE), (11, around(EAST))]),
+                  way(101, [(10, around(NORTH)), (2, CENTRE), (12, around(SOUTH))])]
+        g, _, _ = osm.build_graph(c)
+        self.assertEqual((g.n_nodes, g.n_segs), (4, 2))
+
+    def test_a_loop_back_to_the_twin_keeps_its_length(self):
+        c = osm._Collector(None)
+        c.ways = [way(100, [(1, CENTRE), (20, CENTRE), (21, around(NORTH)), (22, around(EAST)), (self.TWIN, CENTRE), (1, CENTRE)]),
+                  way(101, [(1, CENTRE), (12, around(SOUTH))])]
+        g, _, _ = osm.build_graph(c)
+        self.assertEqual(no_length(g), [])
+        self.assertEqual(g.n_segs, 3)
+        self.assertTrue(all(g.seg_a[s] != g.seg_b[s] for s in range(g.n_segs)))
 
 
 class Shapes(unittest.TestCase):
@@ -157,6 +247,12 @@ class Shapes(unittest.TestCase):
         g, _, _ = osm.build_graph(c)
         self.assertEqual(g.n_segs, 2)
         self.assertTrue(all(g.seg_a[s] != g.seg_b[s] for s in range(g.n_segs)))
+
+    def test_a_long_bend_has_no_more_points_than_on_a_factory_card(self):
+        c = osm._Collector(None)
+        c.ways = [way(100, [(k + 1, (CENTRE[0] + k, CENTRE[1] + k % 7)) for k in range(1500)])]
+        g, _, _ = osm.build_graph(c)
+        self.assertLessEqual(max(len(g.seg_shape[s]) for s in range(g.n_segs)), FACTORY_SHAPE_POINTS)
 
     def test_segments_run_from_the_smaller_end(self):
         g, _, _ = junction(arms=8)

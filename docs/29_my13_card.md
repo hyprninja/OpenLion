@@ -54,6 +54,34 @@ The build took 20 minutes from cold.
 
 `tests/test_my13.py` covers the layout (field order, sizes distinct from the other layouts), a parcel round trip with directional speeds, and `use_card()` picking each layout from a synthetic `auz.mp0`.
 
+## The map program's memory leak, and its optional repair
+
+Date: 2026-12-27. Module: `openlion/dll_repair.py`; tests `tests/test_dll_repair.py`. App: `MapProgramRepair.cs`, the Build Maps step.
+
+**The bug.** The card holds two versions of the map program, `dbal/V008_006` and `dbal/V009_003` (`dbal_dll.dll`, ARM). In both, `db_road_data_V005` allocates 2,000 bytes, then looks for the road among the four it remembers. If it's there, the pointer is overwritten with the remembered list and the 2,000 bytes are never freed. `du_get_road_data_V000` calls it twice for each road, so it normally loses 2,000 bytes per call. The MY12 versions (8.4 and 9.1) and the ones on MY15 and MY17 (8.7 and 9.4) don't do this. The MY10 card has no map program of its own.
+
+It's in the factory card too, whatever maps it holds. Whether a head unit makes enough of these calls for it to matter isn't known, and it isn't shown to cause the lock-ups in [issue 46](https://github.com/hyprninja/OpenLion/issues/46).
+
+**The repair.** On the path that loses the memory, 15 instructions copy the remembered values and write a debug log line. The log call is replaced by a call to `oslib_free_memory`, made the way the function makes it elsewhere:
+
+| | V008_006 | V009_003 |
+|---|---|---|
+| File offset | `0x5EC14` | `0x5EADC` |
+| Bytes changed | 48 of 601,088 | 48 of 600,064 |
+
+The new 60 bytes are the same in both. File size, sections and load-time fixups don't change. The files have no signature, their PE checksum is 0 as on every card, and no other file on the card holds their size or a hash of them.
+
+**What was checked.** The real function was run in an ARM simulator, before and after, with the calls that leave the library stubbed:
+
+| Road | As shipped: taken, given back | Repaired: taken, given back |
+|---|---|---|
+| Remembered | 2,000, **0** | 2,000, 2,000 |
+| Not remembered | 10,000, 10,000 | 10,000, 10,000 |
+
+The result, the remembered roads, the caller's memory and the saved registers were the same with and without the repair. **It has not been run in a car.**
+
+**How it's offered.** `make_card --repair-map-program`, or a tick box on the Build Maps step that only appears when the factory card's file list has both files with these exact SHA-256 values. It's off by default, with a warning that it's experimental, unsupported and at the user's own risk. The engine checks both files again before the build starts and refuses anything else. `card_check --repaired-map-program` requires exactly the repaired files on the finished card; without the option they are protected like every other program file.
+
 ## Not done
 
 - Not yet tested in a car.

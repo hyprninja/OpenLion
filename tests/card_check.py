@@ -1,7 +1,7 @@
 """Check an assembled card folder before it goes in the car.
 
   python tests/card_check.py <card navigation/> [<factory navigation/>]
-         [--manifest <manifest.tsv>] [--skip-lookups] [--voice-pack <pack.zip>]
+         [--manifest <manifest.tsv>] [--skip-lookups] [--voice-pack <pack.zip>] [--repaired-map-program]
 
 1. Every file is compared against docs/reference/manifest_sha256.tsv (the MY12
    CD_7606 card), or the manifest given with --manifest (the app passes the one it
@@ -9,8 +9,12 @@
    replaceable tables may differ, and no file may be missing or new.
 2. The new tables are read back through the decoders: every map layer's parcels
    frame cleanly, are no bigger than the factory cards' and the kd-tree reaches each
-   parcel once, every name link lands on
-   a road record, every .fea parcel parses, and CBD street lookups resolve
+   parcel once, no road piece is without length, every name link lands on
+   a road record, every .fea parcel parses, no suburb's street list is empty, names carry
+   the card's own number for English, no live-traffic location points at the factory's
+   roads, each street's count of the other streets it meets is right, every council has a
+   second name and is in the country of its cities, every city's box holds its centre,
+   and CBD street lookups resolve
    (--skip-lookups for builds of a small area without the capitals).
 3. A replaced POI database passes SQLite's integrity check, every row points at a
    real category and string, and every POI lies on the road map. With the factory
@@ -19,13 +23,17 @@
    pack says: every changed or added file must be what openlion.voicepack makes from
    the factory folder (or, without it, a pack clip), and the grammar's phrase table
    must read back with a valid WAV for every clip it names.
+5. With --repaired-map-program, the MY13 card's two dbal_dll.dll files must be exactly
+   the repaired ones (openlion.dll_repair). Without it they are protected like the rest.
 """
-import argparse, csv, os, sqlite3, sys, time
+import argparse, collections, csv, os, sqlite3, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE)); sys.path.insert(0, HERE)
-from openlion import card_rules, flat, mapfile, mapwrite, features, osm_poi, roads, schema, search, voice_grammar, voicepack
+from openlion import card_rules, dll_repair, flat, mapfile, mapwrite, features, osm_names, osm_poi, roads, schema, search, traffic, voice_grammar, voicepack
 from openlion.build import POI_DB, REPLACEABLE, sha256
 from osm_names_region import lookup
+
+STATE_COUNTRY = 98      # offset of the country number in an auz.stt record
 
 ap = argparse.ArgumentParser()
 ap.add_argument("card")
@@ -33,6 +41,7 @@ ap.add_argument("factory", nargs="?")
 ap.add_argument("--manifest", default=os.path.join(os.path.dirname(HERE), "docs", "reference", "manifest_sha256.tsv"))
 ap.add_argument("--skip-lookups", action="store_true")
 ap.add_argument("--voice-pack")
+ap.add_argument("--repaired-map-program", action="store_true")
 ARGS = ap.parse_args()
 CARD = ARGS.card
 FACTORY = ARGS.factory
@@ -49,11 +58,15 @@ for dp, _, fs in os.walk(CARD):
 changed = {p for p in files & set(man) if sha256(os.path.join(CARD, p)) != man[p]}
 replaceable = {r.lower() for r in REPLACEABLE}      # card folders differ in case (MY10: edb/poi)
 voice_changed = {p for p in changed if ARGS.voice_pack and p.lower().startswith("voices/en_gb/")}
-protected = sorted(p for p in changed - voice_changed if p.lower() not in replaceable)
+repaired = {p for p in changed if ARGS.repaired_map_program and p.lower() in dll_repair.REPAIRS}
+protected = sorted(p for p in changed - voice_changed - repaired if p.lower() not in replaceable)
 poi_rel = next((p for p in changed if p.lower() == POI_DB.lower()), None)
 size = sum(os.path.getsize(os.path.join(CARD, p)) for p in files)
 print(f"files: {len(files)} ({size / 1e6:.0f} MB), missing {len(set(man) - files)}, extra {len(files - set(man))}")
 print(f"untouched and identical to factory: {len(files & set(man)) - len(changed)}; replaced map tables: {len(changed)}")
+unrepaired = dll_repair.problems({p: sha256(os.path.join(CARD, p)) for p in repaired}) if ARGS.repaired_map_program else []
+if ARGS.repaired_map_program:
+    print(f"map program repair: {len(repaired)} files, problems {len(unrepaired)}")
 print(f"protected files changed: {protected or 'none'}")
 wrong_files = card_rules.file_problems(files, man, ["voices/en_gb/"] if ARGS.voice_pack else [])
 
@@ -108,9 +121,10 @@ def raw(fn):
     d = open(os.path.join(DB, fn), "rb").read()
     return flat.unpack(d) if d[:4] == bytes([0x7A, 0x69, 0x70, 0x01]) else d
 
-problems = len(protected) + len(wrong_files) + (check_voice() if ARGS.voice_pack else 0)
+problems = len(protected) + len(wrong_files) + show(unrepaired) + (check_voice() if ARGS.voice_pack else 0)
 rd = raw("auz.rd"); road_by_off = {r["offset"]: r for r in roads.iter_roads(rd)}; starts = set(road_by_off)
 numbered = badnum = oddcode = outside = 0
+met = collections.defaultdict(set)      # street record -> the street records sharing a junction with it
 print(f"road records: {len(starts):,}")
 for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
     m = mapfile.MapFile(open(os.path.join(DB, f"auz.{layer}"), "rb").read())
@@ -118,15 +132,22 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
     for (edge, lo, hi, info) in m.kd:
         if info & 8: leaves.append(lo)
         if info & 128: leaves.append(hi)
-    bad = segs = names = badname = 0
+    bad = segs = names = badname = no_length = 0
+    chains = [0, 0]     # bans on a chain of roads, stored from the first road and from the last
     for i in range(m.pcl_cnt):
         p = mapfile.Parcel(m.parcel(i))
         P = p.positions(); ns = p.nodes(); S = p.segments()
-        p.shapes(); p.speed_limits(); p.turn_restrictions()
+        shapes = p.shapes(); p.speed_limits()
+        for t in p.turn_restrictions():
+            chains[t["direction"]] += 1
+        for s, ends in p.seg_ends().items():
+            no_length += len(ends) == 2 and P[ends[0]] == P[ends[1]] and not (s < len(shapes) and shapes[s])
         bad += not (p._node_end == p.offs["seg"][0] and p._seg_end == p.offs["attr"][0] and len(P) == len(ns))
         segs += len(S)
         if layer == "mp0":
+            streets_of = collections.defaultdict(set)
             for nl in p.name_links():
+                streets_of[nl["seg"]].add(nl["road_off"])
                 names += 1; badname += nl["road_off"] not in starts
                 hn = mapwrite.decode_range(nl["kind"], nl["range"])
                 if hn and nl["road_off"] in starts:
@@ -140,13 +161,20 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
                     badnum += lo < 0
                     oddcode += code not in mapwrite.HN_SIDE
                     outside += not inside
+            for node in ns:
+                streets = set().union(*(streets_of[s] for s in node["segs"])) if not node.get("continuation") else ()
+                for street in streets:
+                    met[street] |= streets
     kd_ok = sorted(leaves) == list(range(m.pcl_cnt))
     blocks = [(raw_bytes, stored) for _, raw_bytes, stored in m.handles]
-    problems += (not kd_ok) + bad + badname + badnum
+    # the factory stores each ban from both ends; from one end only, plain turn bans are in the wrong list
+    one_ended = sum(chains) if 0 in chains else 0
+    problems += (not kd_ok) + bad + badname + badnum + no_length + one_ended
     extra = (f", {names:,} name links ({badname} not at a road record), {numbered:,} with house numbers "
              f"({badnum} negative; info: {oddcode} other side codes, {outside} past the street's numbers)"
              ) if layer == "mp0" else ""
-    print(f"{layer}: {m.pcl_cnt:,} parcels, kd tree reaches each once: {kd_ok}, framing bad: {bad}, segments {segs:,}{extra}, "
+    print(f"{layer}: {m.pcl_cnt:,} parcels, kd tree reaches each once: {kd_ok}, framing bad: {bad}, segments {segs:,} "
+          f"({no_length} without length){extra}, "
           f"largest parcel {max(b[0] for b in blocks):,} B")
     problems += show(card_rules.size_problems(layer, blocks, card_rules.FACTORY_ROAD_BLOCK))
 
@@ -167,6 +195,27 @@ for k, lv in enumerate(ff.levels):
                                               card_rules.FACTORY_FEATURE_BLOCK))
 
 tables = {fn: raw(fn) for fn in ("auz.str", "auz.cty", "auz.cl", "auz.ct", "auz.rl", "auz.rt", "auz.rd")}
+english = search.name_language(raw("auz.stt"))
+wrong_language = sum(lang != (osm_names.NO_LANGUAGE if text.startswith(b"[") else english)
+                     for _, lang, text in roads.parse_strings(tables["auz.str"]))
+counties = {c["countyID"]: c for c in map(search.parse_county, search.records(raw("auz.cny"), search.RECORD_SIZES["cny"]))}
+wrong_language += sum((c["trans1"], c["trans2"]) != (english, english) for c in counties.values())
+empty_lists = sum(t["listID_end"] < t["listID_start"] for t in search.parse_trees(tables["auz.rt"]).values())
+factory_roads = len(traffic.road_pieces(raw("auz.tmc")))
+print(f"names in another language than the card's English: {wrong_language}, suburbs with an empty street list: {empty_lists}, "
+      f"factory road pieces in the live-traffic table: {factory_roads:,}")
+problems += wrong_language + empty_lists + factory_roads
+wrong_counts = sum(road_by_off[street]["intersectionCount"] != len(streets) - 1 for street, streets in met.items()
+                   if street in road_by_off)
+unnamed = sum(not c["phonetic"] for c in counties.values())
+state_country = [struct.unpack_from("<H", r, STATE_COUNTRY)[0] for r in search.records(raw("auz.stt"), search.RECORD_SIZES["stt"])]
+cities = search.parse_cities(tables["auz.cty"])
+abroad = sum(state_country[counties[c["countyID"]]["stateID"]] != c["cataloglistIdFirst"] for c in cities)
+off_centre = sum(not (c["cover"][0] <= c["centre"][0] <= c["cover"][2] and c["cover"][1] <= c["centre"][1] <= c["cover"][3])
+                 for c in cities)
+print(f"streets with a wrong count of the streets they meet: {wrong_counts:,} of {len(met):,}, councils without a second name: "
+      f"{unnamed}, cities in another country's council: {abroad}, cities whose box misses their centre: {off_centre}")
+problems += wrong_counts + unnamed + abroad + off_centre
 # CBD streets of each country that has cities on the card (an empty catalog's tree is root-only)
 LOOKUPS = {0: (("SYDNEY", "GEORGE STREET"), ("MELBOURNE", "SWANSTON STREET"), ("BRISBANE CITY", "QUEEN STREET"),
                ("PERTH (WESTERN AUSTRALIA)", "HAY STREET"), ("ADELAIDE", "KING WILLIAM STREET"),
@@ -212,6 +261,7 @@ if poi_rel:
                             "or a.CameraType is not null",
              "school point": "a.TimeStamp is null or a.SpeedLimit is null or a.CameraType is not null",
              "railway": "a.TimeStamp is null or a.SpeedLimit is not null or a.CameraType is not null"}
+    in_alert += q("select count(*) from Poi_AlertAttributes where Direction = 0")[0][0]    # north is 1
     alert_counts = {}
     for name, bad in rules.items():
         if name not in cats:

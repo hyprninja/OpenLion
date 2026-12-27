@@ -270,7 +270,24 @@ def read(pbf_path, bbox=None, node_index="flex_mem"):
     return out
 
 
-CAMERA_NAME = "Camera"           # factory POI name of every camera
+CAMERA_NAME = "Camera"           # factory POI name of every camera, in capitals from MY13 on
+NORTH = 1       # degrees. No factory card has an alert with direction 0; it may read as "no direction"
+
+
+def direction(alert):
+    return NORTH if alert.get("heading") == 0 else alert.get("heading")
+
+
+def alert_names(con, card_cat):
+    """{category: the name its POIs have on this card}, for cameras, school zones and crossings."""
+    names = {}
+    for cat in (CAMERA_CAT, *ALERT_CAT.values()):
+        row = con.execute("select s.Value from Poi_BaseAttributes p join String_BaseAttributes s "
+                          "on s.String_ID = p.Name_String_ID where p.PoiPartition_ID = ? limit 1",
+                          (card_cat.get(cat),)).fetchone()
+        if row:
+            names[cat] = row[0]
+    return names
 
 
 def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, places=(), cameras=(), today=None,
@@ -342,6 +359,7 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
     con.execute("PRAGMA journal_mode=DELETE")
     cur = con.cursor()
     card_cat = {c: on_card.get(n) for c, n in CATEGORY_NAMES.items()}
+    named_on_card = alert_names(con, card_cat)
     # MY10 has no Name/PhoneNumber columns in Poi_BaseAttributes (the name is in the strings)
     base_cols = len(con.execute("pragma table_info(Poi_BaseAttributes)").fetchall())
     for t in ("Poi_Relation", "Poi_VSegAttributes", "Poi_AlertAttributes", "Poi_AddressAttributes", "Poi_BaseAttributes"):
@@ -377,17 +395,19 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
             city = city or c2
         if cat == 18:
             city = name
+        cam = tags.get("_camera")
+        al = tags.get("_alert")
+        if cam is not None or al is not None:
+            name = named_on_card.get(cat, name)
         p_raw, p_pretty = phone(tags.get("phone") or tags.get("contact:phone"), country.phone_cc)
         base.append((pid, card_cat[cat], code, sid(name), name, p_raw)[:base_cols])
         addr.append((pid, sid(text(tags.get("addr:housenumber"), 20)), sid(text(tags.get("addr:street"))), None,
                      sid(city), sid(region), sid(country.name), None, sid(p_pretty)))
-        cam = tags.get("_camera")
-        al = tags.get("_alert")
         if cam is not None:
-            alert.append((pid, cam.get("speed"), cam.get("heading"), stamp, cam["type"], 1, None))
+            alert.append((pid, cam.get("speed"), direction(cam), stamp, cam["type"], 1, None))
             stats["cameras"] += 1
         elif al is not None:     # factory style: speed + heading, no camera type or fixture status
-            alert.append((pid, al.get("speed"), al.get("heading"), stamp, None, None, None))
+            alert.append((pid, al.get("speed"), direction(al), stamp, None, None, None))
             stats[al["cat"]] += 1
         else:
             alert.append((pid, None, None, None, None, None, None))

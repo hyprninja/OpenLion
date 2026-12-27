@@ -298,7 +298,50 @@ def junction_nodes(ways, buckets=8):
     return out
 
 
-def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fill=None):
+def join_junctions_in_one_spot(ways):
+    """OSM junctions under a metre apart land on one point of the card's grid. The road between
+    them would then have no length, which no factory road piece has, so they become one junction.
+    Changes ways in place -> {node id: id of the junction it became part of}."""
+    joined = {}
+
+    def find(nid):
+        while nid in joined:
+            nid = joined[nid]
+        return nid
+
+    touched = []
+    for i, (_, _, pts) in enumerate(ways):
+        ids, xy = pts.ids, pts.xy
+        pairs = [k for k in range(1, len(ids)) if xy[2 * k] == xy[2 * k - 2] and xy[2 * k + 1] == xy[2 * k - 1]]
+        for k in pairs:
+            a, b = find(ids[k - 1]), find(ids[k])
+            if a != b:
+                joined[b] = a
+        if pairs:
+            touched.append((i, set(pairs)))
+    joined = {nid: find(nid) for nid in joined}
+    for i, repeats in touched:
+        wid, tags, pts = ways[i]
+        kept = [p for k, p in enumerate(pts) if k not in repeats]
+        ways[i] = (wid, tags, WayPoints(array.array("q", [p[0] for p in kept]),
+                                        array.array("i", [v for p in kept for v in p[1:]])))
+    if joined:
+        for _, _, pts in ways:
+            for k, nid in enumerate(pts.ids):
+                if nid in joined:
+                    pts.ids[k] = joined[nid]
+    return joined
+
+
+# The longest bend on the five factory cards has 446 (MY17) to 484 (MY13) points.
+MAX_SHAPE_POINTS = 440
+
+# How far east of an oversized junction its second half goes (about 2 m): apart, so that the
+# road joining them has a length.
+TWIN_STEP = 2
+
+
+def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=None, sign_fill=None):
     """Collected OSM data -> (Graph, seginfo record list, stats).
     consume=True empties c.ways as it goes, so the raw ways and the finished graph are
     never in memory together (the pipeline takes what else it needs from them first).
@@ -308,6 +351,7 @@ def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fi
     sign_fill: optional callable(graph, highway per segment, stats) -> (segment, km/h) pairs, run
     once the roads are joined up (gov_speed.sign_fill: limits walked on from speed signs); only
     segments still without a limit are filled."""
+    joined = join_junctions_in_one_spot(c.ways)
     junction = junction_nodes(c.ways)
     in_restriction = {w for _, frm, _, to in c.restrictions for w in (frm, to)}
     g = Graph()
@@ -315,7 +359,7 @@ def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fi
     g.seg_country = []    # catalog (countries.Country.catalog) per segment
     nodes = {}
     si_index, si_records = {}, []
-    stats = collections.Counter()
+    stats = collections.Counter({"junctions in one spot joined": len(junction & set(joined.values()))})
     piece_of = collections.defaultdict(list)   # osm way id -> [(seg, a_osm, b_osm)]
     seg_hw = [] if sign_fill is not None else None
 
@@ -342,8 +386,10 @@ def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fi
         pieces = list(zip(cuts, cuts[1:]))
         fixed = []
         for i, j in pieces:
-            if pts[i][0] == pts[j][0] and j - i >= 2:     # closed piece: split in the middle
-                m = (i + j) // 2
+            closed = pts[i][0] == pts[j][0]
+            away = [k for k in range(i + 1, j) if pts[k][1:] != pts[i][1:]] if closed else None
+            if away:     # closed piece: split in the middle
+                m = min(away, key=lambda k: abs(k - (i + j) // 2))
                 fixed += [(i, m), (m, j)]
             else:
                 fixed.append((i, j))
@@ -408,21 +454,25 @@ def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fi
         seg_hw = None
 
     # The format allows at most 8 arms per node. Split bigger junctions: move arms
-    # beyond 7 to a twin node at the same spot, joined by a 1 ft two-way connector.
+    # beyond 7 to a twin node beside it, joined by a short two-way connector.
     # The twins are appended to the graph, so a twin that is itself too big gets its turn too.
     n = 0
     while n < g.n_nodes:
         if len(g.node_arms[n]) > 8:
             arms = g.node_arms[n]
-            keep, move = arms[:7], arms[7:]
-            twin = g.add_node(g.node_xy[n])
-            # connector runs from the lower id (the format orders equal coordinates by index)
+            here = g.node_xy[n]
+            beside = (here[0] + TWIN_STEP, here[1])
+            # a road ending between the two stays: moved, it would run the wrong way round
+            between = [s for s in arms if here < g.node_xy[g.seg_b[s] if g.seg_a[s] == n else g.seg_a[s]] <= beside]
+            keep = (between + [s for s in arms if s not in between])[:7]
+            move = [s for s in arms if s not in keep]
+            twin = g.add_node(beside)
             rank_seg = max(move + keep, key=lambda s: si_records[g.seg_info[s]] & 7)
             v = (si_records[g.seg_info[rank_seg]] & ~(3 << 8)) | (3 << 8)   # same class, two-way
             if v not in si_index:
                 si_index[v] = len(si_records)
                 si_records.append(v)
-            con = g.add_segment(n, twin, 1, si_index[v], None, None, [], None)
+            con = g.add_segment(n, twin, length_ft([here, beside]), si_index[v], None, None, [], None)
             g.seg_label.append(shared((None, None)))
             g.seg_country.append(g.seg_country[keep[0]])
             for s in move:
@@ -454,9 +504,11 @@ def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fi
             masks.append(m)
         g.seg_restr[s] = shared(tuple(masks)) if any(masks) else None
 
-    # turn restriction relations (single via node); several relations can state the same ban
+    # turn restriction relations (single via node) go into the same masks, as on the factory
+    # cards (report 30); several relations can state the same ban
     seen_turns = set()
     for kind, frm, via, to in c.restrictions:
+        via = joined.get(via, via)
         if via not in nodes:
             continue
         vn = nodes[via]
@@ -479,7 +531,12 @@ def build_graph(c, max_shape_points=500, consume=False, speed_fill=None, sign_fi
             key = (fs[0], vn, k)
             if k < 8 and key not in seen_turns:
                 seen_turns.add(key)
-                g.turns.append({"seg": fs[0], "via": vn, "arms": [k], "direction": 0})
+                left, right = g.seg_restr[fs[0]] or (0, 0)
+                if g.seg_a[fs[0]] == vn:
+                    left |= 1 << k
+                else:
+                    right |= 1 << k
+                g.seg_restr[fs[0]] = shared((left, right))
                 stats["turn restrictions"] += 1
     if consume:
         c.ways = []

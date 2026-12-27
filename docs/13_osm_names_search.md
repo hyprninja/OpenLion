@@ -25,7 +25,7 @@ Inner Melbourne totals: 40 suburbs, 5 LGAs, 33 postcode areas, 3,541 road record
 | Factory | OSM |
 |---|---|
 | state | `boundary=administrative`, `admin_level=4`, mapped onto the factory state list by name (factory state IDs and `auz.stt` kept) |
-| county | `admin_level=6` (LGA). Time zone copied from a factory county of the same state |
+| county | `admin_level=6` (LGA), or one named after the state where there is none ([30](30_card_years.md)). Time zone copied from a factory county of the same state |
 | city | **`admin_level=9`** (suburb / locality). Australia has 15,648; `admin_level=10` is almost empty |
 | postcode | `boundary=postal_code` areas (2,645 in Australia), matched by the suburb's centroid |
 | road record | one per (normalised name, suburb), plus one nameless record per suburb for unnamed segments (`roadInfo` 0, as in the factory data). Split by place where they spread too far, see below |

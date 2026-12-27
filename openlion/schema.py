@@ -43,6 +43,9 @@ import struct
 from .common import DamagedTable
 
 
+SECOND_ADDRESS_LISTS = ("abs_addr_list_2", "short_addr_list_2", "long_addr_list_2")
+
+
 def _fields(truck: bool, tmcp: bool, addr2: bool = True):
     s = (
         "pos_list pos_cnt alt_list alt_cnt exc_pos_list exc_pos_cnt exc_alt_list exc_alt_cnt "

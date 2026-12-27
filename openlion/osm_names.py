@@ -40,6 +40,7 @@ ROAD_SPREAD = 20000     # 0.2 degrees, about 20 km: nameless roads wider than th
 # (factory: CANBERRA with 123 suburbs; every NZ town with suburbs). Per country in
 # countries.py; this is Australia's, kept for older callers.
 MUNICIPALITIES = countries.AU.municipalities
+NO_LANGUAGE = 2         # language of a placeholder street name (the same on all five cards)
 
 
 def normalise(name):
@@ -467,11 +468,13 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
     seg_labels: per segment (name, ref) from OSM. areas: read_boundaries() output (plus
     read_places() areas), each tagged with its country's catalog. places: read_places()
     points. g.seg_country: catalog per segment (default: all catalog_id).
-    factory: dict of factory raw tables used as templates (headers, states, time info).
+    factory: dict of factory raw tables used as templates (headers, states, time info), and
+    ct_root, the root key of the card's city trees.
     Every catalog in the factory list gets a city tree; one without roads gets an empty one.
     addresses: osm_addr.read() output; numbered segments get house-number links.
     Fills g.seg_names in place. Returns {table name: raw bytes (uncompressed)} and stats."""
     stats = collections.Counter()
+    english = search.name_language(factory["stt"])
     seg_country = getattr(g, "seg_country", None) or [catalog_id] * g.n_segs
     by_level = {lv: [a for a in areas if a.level == lv] for lv in (0, 4, 6)}
     idx = {lv: AreaIndex(v) for lv, v in by_level.items()}
@@ -506,21 +509,19 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
     for c in f_cny:
         tz_of_state.setdefault(c["stateID"], c["timeinfoID"])
     counties = []
-    lga_cid = {}
-    for i, a in enumerate(by_level[6]):
-        cx, cy = a.centroid()
-        si_ = idx[4].find(cx, cy)
-        st = state_id[si_] if si_ is not None else default_state(a.country)
-        lga_cid[i] = len(counties)
+
+    def add_county(name, st):
+        # without a pronunciation the factory repeats the name, in the same language
         counties.append({"countyID": len(counties), "stateID": st, "zoneID": 0, "start_cityID": 0,
-                         "end_cityID": 0, "cover": (0, 0, 0, 0), "trans1": 4,
-                         "name": normalise(a.name), "trans2": 5, "phonetic": "",
-                         "timeinfoID": tz_of_state.get(st, 0)})
+                         "end_cityID": 0, "cover": (0, 0, 0, 0), "trans1": english, "name": name,
+                         "trans2": english, "phonetic": name, "timeinfoID": tz_of_state.get(st, 0)})
+        return len(counties) - 1
 
     # cities = localities; assign every segment to one. A segment no locality claims
     # goes to its country's catch-all city, key ("none", catalog).
     city_of_seg = []
     extent = {}           # city key -> bbox of its segment points (covers for place points)
+    on_a_road = {}        # city key -> one of its segment points
     cache = {}            # ~50 m grid: nearby segments share one lookup
     for s in range(g.n_segs):
         x, y = segment_point(g, s)
@@ -533,6 +534,7 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
             stats["segments outside any locality"] += 1
             i = ("none", c)
         city_of_seg.append(i)
+        on_a_road.setdefault(i, (x, y))
         e = extent.get(i)
         extent[i] = (x, y, x, y) if e is None else (min(e[0], x), min(e[1], y), max(e[2], x), max(e[3], y))
     stats["locality lookups"] = len(cache)
@@ -544,11 +546,41 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
     def cover_of(i):
         return extent.get(i, loc[i].bbox) if isinstance(loc[i], Place) else loc[i].bbox
 
+    def inside(i):
+        """A point in the locality: its middle, or a road where the middle falls outside."""
+        middle = loc[i].centroid()
+        return middle if isinstance(loc[i], Place) or loc[i].contains(*middle) else on_a_road[i]
+
     def state_of(i):
-        return idx[4].find(*loc[i].centroid())
+        return idx[4].find(*inside(i))
 
     used = sorted({c for c in city_of_seg if not isinstance(c, tuple)},
                   key=lambda i: (loc[i].country, normalise(loc[i].name)))
+
+    # each city's council (LGA / district) and state. A council is in the state most of its cities
+    # are in: the middle of its own border can lie in the sea or in the next state
+    lga_at = {i: idx[6].find(*inside(i)) for i in used}
+    state_at = {i: state_id.get(state_of(i)) for i in used}
+    votes = collections.defaultdict(collections.Counter)
+    for i in used:
+        if lga_at[i] is not None and state_at[i] is not None:
+            votes[lga_at[i]][state_at[i]] += 1
+    lga_cid = {}
+    for i, a in enumerate(by_level[6]):
+        si_ = idx[4].find(*a.centroid())
+        st = state_id[si_] if si_ is not None else default_state(a.country)
+        lga_cid[i] = add_county(normalise(a.name), votes[i].most_common(1)[0][0] if i in votes else st)
+    state_cid = {}
+
+    def county_of(country, lga, st):
+        """The council's county, or one named after the state where there is none in that state."""
+        if lga is not None and st in (None, counties[lga_cid[lga]]["stateID"]):
+            return lga_cid[lga]
+        if st is None:
+            st = default_state(country)
+        if st not in state_cid:
+            state_cid[st] = add_county(f_states[st], st)
+        return state_cid[st]
 
     # municipalities. muni_of: locality -> key; ("name", catalog, NAME) for the fixed ones
     # (Canberra), ("loc", j) where suburbs are grouped under town / city j.
@@ -616,11 +648,11 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
     # strings: build with de-duplication; offsets returned by encode_strings
     strings, str_index = [], {}
 
-    def sid(text, trans=4):
-        k = (trans, text)
+    def sid(text, language=english):
+        k = (language, text)
         if k not in str_index:
             str_index[k] = len(strings)
-            strings.append((trans, text.encode("latin-1")))
+            strings.append((language, text.encode("latin-1")))
         return str_index[k]
 
     def union(boxes):
@@ -636,7 +668,6 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
         for i in mine:
             a = loc[i]
             cx, cy = a.centroid()
-            lga = idx[6].find(cx, cy)
             name = city_name[i]
             variants = [name] + [v for v in rotations(name)]
             pci = idx[0].find(cx, cy)
@@ -651,7 +682,7 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
                 variants.append(f"{postcode}, {name}"[:MAXLEN])
             city_rec[i] = len(cities)
             city_country.append(c)
-            cities.append({"cityID": None, "countyID": lga_cid.get(lga, 0), "cover": cover_of(i),
+            cities.append({"cityID": None, "countyID": county_of(c, lga_at[i], state_at[i]), "cover": cover_of(i),
                            "cataloglistIdFirst": c, "centre": (cx, cy), "cityIdMunicipality": 0,
                            "variants": variants})
         # municipalities: one city over all their suburbs (a town's own record where it has one)
@@ -672,10 +703,10 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
                 else:       # a LINZ town with no locality of its own: the middle of its suburbs
                     b = union(cover_of(i) for i in kids)
                     centre = ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
-            lga = idx[6].find(*centre)
             city_rec[m] = len(cities)
             city_country.append(c)
-            cities.append({"cityID": None, "countyID": lga_cid.get(lga, cities[city_rec[kids[0]]]["countyID"]),
+            st = state_id.get(idx[4].find(*centre), state_at[kids[0]])
+            cities.append({"cityID": None, "countyID": county_of(c, idx[6].find(*centre), st),
                            "cover": union(cover_of(i) for i in kids), "cataloglistIdFirst": c,
                            "centre": centre, "cityIdMunicipality": 0, "variants": [muni_name(m)]})
             if m[0] == "name":
@@ -686,7 +717,7 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
             b = extent[none]
             city_rec[none] = len(cities)
             city_country.append(c)
-            cities.append({"cityID": None, "countyID": 0, "cover": b, "cataloglistIdFirst": c,
+            cities.append({"cityID": None, "countyID": county_of(c, None, None), "cover": b, "cataloglistIdFirst": c,
                            "centre": ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2),
                            "cityIdMunicipality": 0, "variants": ["UNKNOWN LOCALITY"]})
 
@@ -698,30 +729,54 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
     names = None
     road_keys = sorted(groups, key=lambda k: (city_rec[k[0]], search.collate_key(k[1])))
     hn_ranges, hn_numbers = osm_addr.assign(g, groups, addresses, stats)
+    road_of = array.array("i", [0]) * g.n_segs
+    for k, key in enumerate(road_keys):
+        for s in groups[key]:
+            road_of[s] = k
+    # a city's box holds its centre and all its roads, also past the border, as on the factory cards
+    for c in cities:
+        c["cover"] = union([c["cover"], c["centre"] * 2])
     records, rec_names = [], []
-    for key in road_keys:
+    for k, key in enumerate(road_keys):
         segs = groups[key]
         xs, ys = [], []
         for s in segs:
             for n in (g.seg_a[s], g.seg_b[s]):
                 xs.append(g.node_xy[n][0])
                 ys.append(g.node_xy[n][1])
+        city = cities[city_rec[key[0]]]
+        city["cover"] = union([city["cover"], (min(xs), min(ys), max(xs), max(ys))])
         variants = [key[1]] + rotations(key[1]) if key[1] else []
-        nodes = collections.Counter(n for s in segs for n in (g.seg_a[s], g.seg_b[s]))
-        inter = sum(1 for n in nodes if len(g.node_arms[n]) >= 3)
+        # the other road records it meets, as on the factory cards: the unit reserves room by this number
+        nodes = {n for s in segs for n in (g.seg_a[s], g.seg_b[s])}
+        meets = {road_of[s] for n in nodes for s in g.node_arms[n]} - {k}
         records.append({"countryID": city_country[city_rec[key[0]]], "cityID": key[0],
                         "roadInfo": 0x76 if variants else 0,
                         "min_long": min(xs), "min_lat": min(ys), "delta_long": max(xs) - min(xs),
                         "delta_lat": max(ys) - min(ys),
                         "maxNumber": min(hn_numbers.get(key, (0, 0))[1], 0xFFFF),
                         "minNumber": min(hn_numbers.get(key, (0, 0))[0], 0xFFFF),
-                        "intersectionCount": min(inter, 0xFFFF), "names": variants})
+                        "intersectionCount": min(len(meets), 0xFFFF), "names": variants})
         rec_names.append(variants)
 
+    # the roads each city lists: its own and, for a municipality, every suburb's too
+    listed = collections.defaultdict(list)
+    for k, key in enumerate(road_keys):
+        m = muni_of.get(key[0]) if not isinstance(key[0], tuple) else None
+        for ci in {city_rec[key[0]]} | ({city_rec[m]} if m else set()):
+            listed[ci].append(k)
+    # a city without street names lists one of its roads as "[record number]", as the factory does
+    placeholder = {ci: ks[0] for ci, ks in listed.items() if not any(rec_names[k] for k in ks)}
+    stats["cities without street names"] = len(placeholder)
+    numbered = set(placeholder.values())
+    for k in numbered:
+        records[k]["names"] = rec_names[k] = [f"[{k}]"]
+    language = [NO_LANGUAGE if k in numbered else english for k in range(len(records))]
+
     # string table: road names first, then city names
-    for v in rec_names:
+    for v, lang in zip(rec_names, language):
         for t in v:
-            sid(t)
+            sid(t, lang)
     for c in cities:
         for t in c["variants"]:
             sid(t)
@@ -729,7 +784,7 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
 
     # cities -> byte offsets (cityID)
     for c in cities:
-        c["name_offsets"] = [str_offs[str_index[(4, t)]] for t in c["variants"]]
+        c["name_offsets"] = [str_offs[str_index[(english, t)]] for t in c["variants"]]
     pos = 0
     for c in cities:
         c["cityID"] = pos
@@ -743,10 +798,10 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
     # road records -> byte offsets (roadID), names -> string offsets
     rd_body = bytearray()
     road_id = []
-    for r, key in zip(records, road_keys):
+    for r, key, lang in zip(records, road_keys, language):
         road_id.append(len(rd_body))
         r["cityID"] = cities[city_rec[key[0]]]["cityID"]
-        r["names"] = [(str_offs[str_index[(4, t)]], 0) for t in r["names"]]
+        r["names"] = [(str_offs[str_index[(lang, t)]], 0) for t in r["names"]]
         rd_body += roads.encode_road(r)   # layout of the active datamodel
     from .common import build_header
     n_records = len(records)
@@ -762,19 +817,16 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
     groups = hn_ranges = None
 
     # road lists + road trees, one tree per city in city-table order
-    roads_of_city = collections.defaultdict(list)
-    for k, key in enumerate(road_keys):
-        for q, t in enumerate(rec_names[k]):
-            roads_of_city[city_rec[key[0]]].append((t, road_id[k], q))
-            m = muni_of.get(key[0]) if not isinstance(key[0], tuple) else None
-            if m and city_rec[m] != city_rec[key[0]]:   # the municipality lists every suburb's streets too
-                roads_of_city[city_rec[m]].append((t, road_id[k], q))
     rl_recs, trees = [], []
     for ci in range(len(cities)):
-        entries = sorted(roads_of_city.get(ci, []), key=lambda e: search.collate_key(e[0]))
+        nameless = ci in placeholder
+        shown = [placeholder[ci]] if nameless else [k for k in listed[ci] if k not in numbered]
+        entries = sorted(((t, road_id[k], q) for k in shown for q, t in enumerate(rec_names[k])),
+                         key=lambda e: search.collate_key(e[0]))
         start = len(rl_recs)
         rl_recs += [struct.pack("<IB", rid, q) for _, rid, q in entries]
-        trees.append(search.build_tree([e[0] for e in entries], start, root_key=b"1", leaf_max=8))
+        trees.append(search.build_tree([e[0] for e in entries], start, leaf_max=8,
+                                       root_key=search.PLACEHOLDER_ROOT if nameless else b"1"))
     rt_raw, rt_offs = search.encode_trees(factory["rt_header"], trees)
     rl_raw = search.encode_records(factory["rl_header"], rl_recs)
 
@@ -791,10 +843,10 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
         start = len(cl_entries)
         cl_entries += mine
         if mine:
-            ct_trees.append(search.build_tree([e[0] for e in mine], start, root_key=b"2", leaf_max=8))
+            ct_trees.append(search.build_tree([e[0] for e in mine], start, root_key=factory["ct_root"], leaf_max=8))
         else:   # a country left off the card: a root-only tree (end is unsigned: 0 when first)
             ct_trees.append({"listID_start": start, "listID_end": max(start - 1, 0),
-                             "nodes": [(b"*", 1, 1, 0, 0), (b"2", 0, 0, 0, 0)]})
+                             "nodes": [(b"*", 1, 1, 0, 0), (factory["ct_root"], 0, 0, 0, 0)]})
         stats[f"{profile(cat).code} cities"] = sum(1 for x in city_country if x == cat)
     cl_raw = search.encode_records(factory["cl_header"],
                                    [struct.pack("<IHi", cid, q, o) for _, cid, q, o in cl_entries])

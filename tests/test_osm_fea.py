@@ -10,6 +10,7 @@ SIZE = 10000                    # one block, degrees * 1e5 (about 10 km)
 ORIGIN = (14490000, -3790000)
 BOX = (*ORIGIN, ORIGIN[0] + 2 * SIZE, ORIGIN[1] + 2 * SIZE)
 PARK, RIVER, SEA, LAND = 55, 90, 125, 110
+ENGLISH = 9                     # the MY17 card's number for it
 
 
 def factory(levels=1):
@@ -33,7 +34,7 @@ class Background(unittest.TestCase):
         c.areas = [(key, name, [ring], [osm_fea._bb(ring)]) for key, name, ring in areas]
         c.lines = [(key, name, line, osm_fea._bb(line)) for key, name, line in lines]
         c.coast = list(coast)
-        data, _ = osm_fea.build(c, factory(), BOX)
+        data, _ = osm_fea.build(c, factory(), BOX, ENGLISH)
         f = features.FeatureFile(data)
         return {(ix, iy): f.features(0, ix, iy) for ix in range(2) for iy in range(2)}
 
@@ -45,6 +46,13 @@ class Background(unittest.TestCase):
         self.assertIn(PARK, self.types(cells[0, 0]))
         for other in ((1, 0), (0, 1), (1, 1)):
             self.assertNotIn(PARK, self.types(cells[other]))
+
+    def test_labels_are_marked_as_english_the_way_this_card_does(self):
+        c = osm_fea.Collected()
+        ring = square(2000, 2000, 1000)
+        c.areas = [((2, PARK), "Royal Park", [ring], [osm_fea._bb(ring)])]
+        block = features.FeatureFile(osm_fea.build(c, factory(), BOX, ENGLISH)[0]).parcel_raw(0, 0, 0)
+        self.assertIn(bytes([ENGLISH, len("ROYAL PARK")]) + b"ROYAL PARK", block)
 
     def test_a_river_is_cut_at_the_block_edge(self):
         river = osm_fea.Shape([at(5000, 5000), at(15000, 5000)])

@@ -60,6 +60,9 @@ class ParcelContainer:
             b = self.blobs.get(k, b"")
             body.append(b)
             pos += len(b)
+        for name in schema.SECOND_ADDRESS_LISTS:        # always empty, placed where the first ones end
+            if name in sch.idx:
+                f[sch.idx[name]] = f[sch.idx["adas_list"]]
         t = list(self.trailer)
         t[0] = pos
         return struct.pack(f"<{sch.n_offs}H", *(f + t)) + b"".join(body)
@@ -532,6 +535,8 @@ def encode_adas(items) -> bytes:
     return bytes(out)
 
 
+# A record bans driving a chain of roads: `seg`, then one arm at each junction. Its count is
+# one less than its arms; a ban at a single junction belongs in the masks instead (report 30).
 TURN_RES_MAX_ARMS = 5    # bits 16-30: five 3-bit arm slots
 
 
@@ -539,12 +544,13 @@ def encode_turn_res(items) -> bytes:
     out = bytearray()
     for t in items:
         n = len(t["arms"])
-        if n > TURN_RES_MAX_ARMS or any(not 0 <= a < 8 for a in t["arms"]):
+        if not 1 <= n <= TURN_RES_MAX_ARMS or any(not 0 <= a < 8 for a in t["arms"]):
             raise ValueError(f"turn restriction on segment {t['seg']}: arms {t['arms']} don't fit "
-                             f"(at most {TURN_RES_MAX_ARMS}, each 0-7)")
-        v = (t["seg"] & 0xFFF) | ((t["direction"] & 1) << 12) | ((len(t["arms"]) & 7) << 13)
+                             f"(1 to {TURN_RES_MAX_ARMS}, each 0-7)")
+        count = t.get("count", n - 1)       # a few factory records count 5, with room for 5 arms only
+        v = (t["seg"] & 0xFFF) | ((t["direction"] & 1) << 12) | ((count & 7) << 13)
         # unused arm slots: factory files carry leftover values there; new data writes 0
-        slots = list(t["arms"]) + list(t.get("unused_arms", []))[: 5 - len(t["arms"])]
+        slots = list(t["arms"]) + list(t.get("unused_arms", []))[: 5 - n]
         for q, a in enumerate(slots):
             v |= (a & 7) << (16 + 3 * q)
         v |= (t["hand"] & 1) << 31
@@ -557,9 +563,9 @@ def decode_turn_res(blob: bytes):
     for j in range(len(blob) // 4):
         v = struct.unpack_from("<I", blob, 4 * j)[0]
         c = (v >> 13) & 7
-        out.append({"seg": v & 0xFFF, "direction": (v >> 12) & 1,
-                    "arms": [(v >> (16 + 3 * q)) & 7 for q in range(c)], "hand": v >> 31,
-                    "unused_arms": [(v >> (16 + 3 * q)) & 7 for q in range(c, 5)], "_raw": v})
+        slots = [(v >> (16 + 3 * q)) & 7 for q in range(TURN_RES_MAX_ARMS)]
+        out.append({"seg": v & 0xFFF, "direction": (v >> 12) & 1, "count": c,
+                    "arms": slots[:c + 1], "hand": v >> 31, "unused_arms": slots[c + 1:], "_raw": v})
     return out
 
 

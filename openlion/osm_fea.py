@@ -485,12 +485,12 @@ def _overlaps(b, grid, rng):
             max(iy0, int((b[1] - y0g) // H)) <= min(iy1, int((b[3] - y0g) // H)))
 
 
-def _level_params(lv, k, bbox):
+def _level_params(lv, k, bbox, language):
     W, H = lv["parcel_w"], lv["parcel_h"]
     x0g, y0g = lv["bbox"][0], lv["bbox"][1]
     rng = (max(0, (bbox[0] - x0g) // W), min(lv["cnt_x"] - 1, (bbox[2] - x0g) // W),
            max(0, (bbox[1] - y0g) // H), min(lv["cnt_y"] - 1, (bbox[3] - y0g) // H))
-    return {"k": k, "grid": (x0g, y0g, W, H), "rng": rng, "cnt_x": lv["cnt_x"],
+    return {"k": k, "grid": (x0g, y0g, W, H), "rng": rng, "cnt_x": lv["cnt_x"], "language": language,
             "sx": lv["parcel_w"] / lv["norm_x"], "sy": lv["parcel_h"] / lv["norm_y"]}
 
 
@@ -584,6 +584,8 @@ def build_strip(c, road_lines, P, rng, coast, has_sea):
         out = []
         for key in ORDER:
             out += feats.get(key, [])
+        for ft in out:
+            ft["language"] = P["language"]
         out = fit_budget(out, stats, k)
         for ft in out:
             stats[f"L{k} {ft['category']}:{ft['type']}"] += 1
@@ -652,8 +654,9 @@ def _worker_strip(args):
     return P["k"], build_strip(sub, roads, P, rng, coast, has_sea)
 
 
-def build(c, factory_fea: bytes, bbox, road_lines=(), progress=None, workers=1, strips=8):
+def build(c, factory_fea: bytes, bbox, language, road_lines=(), progress=None, workers=1, strips=8):
     """-> new auz.fea bytes (factory grid, OSM content inside bbox) and stats.
+    language: the card's number for English names (search.name_language).
     road_lines: [(rank, class, ref, points[, bbox])] for the overview roads (levels 1-4);
     points is [(x, y)] or a flat x/y array.
 
@@ -666,7 +669,7 @@ def build(c, factory_fea: bytes, bbox, road_lines=(), progress=None, workers=1, 
     land = coast_rings(c.coast)
     stats["coast rings"] = len(land)
     has_sea = bool(land)
-    params = [_level_params(lv, k, bbox) for k, lv in enumerate(f.levels)]
+    params = [_level_params(lv, k, bbox, language) for k, lv in enumerate(f.levels)]
 
     def coast_of(P):
         """land / sea per cell: one recursive pass over the whole level"""

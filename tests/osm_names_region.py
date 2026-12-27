@@ -79,7 +79,8 @@ if __name__ == "__main__":
     def raw(fn):
         d = open(os.path.join(db, fn), "rb").read()
         return flat.unpack(d) if d[:4] == b"zip\x01" else d
-    factory = {"stt": raw("auz.stt"), "cny": raw("auz.cny"), "cal": raw("au.cal"), "cat": raw("au.cat")}
+    factory = {"stt": raw("auz.stt"), "cny": raw("auz.cny"), "cal": raw("au.cal"), "cat": raw("au.cat"),
+               "ct_root": search.root_key(raw("auz.ct"))}
     for k, fn in (("str_header", "auz.str"), ("cty_header", "auz.cty"), ("rd_header", "auz.rd"),
                   ("rt_header", "auz.rt"), ("rl_header", "auz.rl"), ("cl_header", "auz.cl"),
                   ("ct_header", "auz.ct")):

@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-from openlion import mapfile, schema, tiler  # noqa: E402
+from openlion import mapfile, mapwrite, schema, tiler  # noqa: E402
 import small_town  # noqa: E402
 
 HEADER = bytes(0x5E)
@@ -50,11 +50,32 @@ class Tiles(unittest.TestCase):
         for p in cut:       # the far end of such a road is the junction in the other block
             self.assertLessEqual({tuple(q) for q in p.positions("exc_pos")}, set(self.g.node_xy))
 
+    def test_the_second_address_lists_are_empty_where_the_first_ones_end(self):
+        """Factory blocks give these unused lists a place, not position 0."""
+        m, _ = self.read(tiler.tile(self.g, 0, HEADER, SMALL))
+        for i in range(m.pcl_cnt):
+            block = mapwrite.ParcelContainer.decode(m.parcel(i))
+            field = lambda name: block.fields[block.idx(name)]      # noqa: E731
+            self.assertGreater(field("adas_list"), 0)
+            for kind in ("abs", "short", "long"):
+                self.assertEqual(field(f"{kind}_addr_list_2"), field("adas_list"))
+                self.assertEqual(field(f"{kind}_addr_cnt_2"), 0)
+
     def test_speed_limits_are_kept(self):
         _, parcels = self.read(tiler.tile(self.g, 0, HEADER))
         avenues = sum(1 for a in self.g.seg_adas if a)
         self.assertEqual(avenues, small_town.STREETS * (small_town.STREETS - 1))
         self.assertEqual(len(parcels[0].speed_limits()), avenues)
+
+    def test_my10_speed_limits_carry_a_lane_byte(self):
+        """Every speed record on the MY10 card has one, 0 where the lanes aren't known; other cards leave it out."""
+        for layout, content, lanes in ((schema.V521, 2, None), (schema.V521_COMPACT, 14, 0)):
+            schema.use(layout)
+            m, _ = self.read(tiler.tile(self.g, 0, HEADER))
+            block = mapwrite.ParcelContainer.decode(m.parcel(0))
+            limits = mapwrite.decode_adas(block.get("adas_list"), block.fields[block.idx("adas_cnt")])
+            self.assertEqual({(x["content"], x["lanes"]) for x in limits}, {(content, lanes)})
+            self.assertEqual(len(limits), small_town.STREETS * (small_town.STREETS - 1))
 
     def test_junctions_on_one_spot_make_one_block(self):
         g = small_town.graph()

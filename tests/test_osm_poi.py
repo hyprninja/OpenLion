@@ -1,5 +1,6 @@
 """osm_poi.py: which places go in the points-of-interest database, and the database itself."""
 import datetime
+import contextlib
 import os
 import sqlite3
 import sys
@@ -95,6 +96,25 @@ class Database(unittest.TestCase):
         rows = con.execute("select PoiPartition_ID, SpeedLimit, Direction, TimeStamp, CameraType from Poi_BaseAttributes "
                            "join Poi_AlertAttributes using (Poi_ID) order by 1").fetchall()
         self.assertEqual(rows, [(103, 60, 90, "05-DEC-26", 2), (104, 40, None, "05-DEC-26", None)])
+
+    def alert_rows(self, headings):
+        _, con = self.build([], cameras=[{"x": X, "y": Y + 500 * k, "heading": h, "speed": 60, "type": 1, "road": None,
+                                          "state": "VIC"} for k, h in enumerate(headings)])
+        return con.execute("select Name, Direction from Poi_BaseAttributes join Poi_AlertAttributes using (Poi_ID) "
+                           "order by Coordinate").fetchall()
+
+    def test_alerts_are_named_as_on_this_card(self):
+        """"Camera" on MY10 and MY12, "CAMERA" from MY13 on."""
+        self.assertEqual(self.alert_rows([90]), [("Camera", 90)])        # none on the card: the usual name
+        with contextlib.closing(sqlite3.connect(self.factory)) as con:
+            con.execute("insert into String_BaseAttributes values (99, 'CAMERA')")
+            con.execute("insert into Poi_BaseAttributes values (2, ?, 0, 99, 'CAMERA', null)", (101 + KEPT.index("camera"),))
+            con.commit()
+        self.assertEqual(self.alert_rows([90]), [("CAMERA", 90)])
+
+    def test_north_is_never_direction_0(self):
+        """No factory card has an alert with direction 0: north-facing ones have no direction there."""
+        self.assertEqual({d for _, d in self.alert_rows([0, 1, 180, 359, None])}, {1, 180, 359, None})
 
     def test_nothing_at_all_still_makes_a_sound_database(self):
         stats, con = self.build([])

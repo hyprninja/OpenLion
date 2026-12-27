@@ -34,7 +34,7 @@ The OSM tables from the full-Australia run (report 15) went into a complete `nav
 Before assembly, every untouched table was checked for links into the road network that the new data would break:
 
 - **POI database** (`edb/POI/aunz_sql.db3`, SQLite): POIs carry a coordinate and address strings only. The segment link table `Poi_VSegAttributes` is empty. So the 2010 POIs still show, at their coordinates, and routing to one uses the nearest new road.
-- **Traffic (TMC)**: `auz.tmc` and `telemat/` hold location tables. The factory map tiles have no TMC point lists (`tmcp_size` is 0 in all 6,819 parcels, and the header maxima are 0), so nothing in the tiles points at them. Traffic messages will probably not attach to roads, the same as before.
+- **Traffic (TMC)**: `auz.tmc` and `telemat/` hold location tables. The factory map tiles have no TMC point lists (`tmcp_size` is 0 in all 6,819 parcels, and the header maxima are 0), so nothing in the tiles points at them. **Corrected in [report 30](30_card_years.md):** `auz.tmc` points the other way, at factory road pieces, so this card's traffic messages could land on the wrong roads or on none. Builds now clear it.
 - **Phonetics**: `cdrom.toc` says `Phoneme: NO`, and the phoneme tables are empty in the factory data too. Empty phonetics in the OSM build therefore matches the factory card.
 - `cdrom.toc`, `cdrom.txt`, `files.cfg` and `zone.cfg` contain no file sizes or checksums.
 

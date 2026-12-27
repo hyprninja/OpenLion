@@ -27,7 +27,7 @@ if not __package__:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from openlion import (alerts, cameras, countries, flat, gov_addr, gov_nz, gov_signs, gov_speed, graph, layers, mapfile, memory, osm_addr,  # noqa: E402
                       osm_fea, osm_import,
-                      osm_names, osm_poi, resources, schema, search, tiler)
+                      osm_names, osm_poi, resources, schema, search, tiler, traffic)
 from openlion.common import DamagedTable, build_header  # noqa: E402
 
 AU_BBOX = (9000000, -4810918, 17998594, -726427)   # factory map extent (deg * 1e5)
@@ -345,6 +345,7 @@ def _overview_cache(roads_cache):
 def _roads_stage(ctx, stage, q):
     """Road network -> names and search tables, seginfo, routing layers mp0, mg1-4."""
     stage("roads")
+    ctx.write("auz.tmc", traffic.clear(ctx.raw("auz.tmc")))
     c = osm_import.merge([(cn.catalog, col) for cn, col in ctx.per_country("roads2")])
     log(f"roads: {len(c.ways):,} ways, {len(c.restrictions):,} restriction relations")
     fill = sign_fill = None
@@ -386,7 +387,7 @@ def _roads_stage(ctx, stage, q):
     areas, places = ctx.localities()
     log(f"boundaries: {len(areas):,} areas, {len(places):,} place points")
     factory = {"stt": ctx.raw("auz.stt"), "cny": ctx.raw("auz.cny"), "cal": ctx.raw("au.cal"),
-               "cat": ctx.raw("au.cat")}
+               "cat": ctx.raw("au.cat"), "ct_root": search.root_key(ctx.raw("auz.ct"))}
     for k, fn in (("str_header", "auz.str"), ("cty_header", "auz.cty"), ("rd_header", "auz.rd"),
                   ("rt_header", "auz.rt"), ("rl_header", "auz.rl"), ("cl_header", "auz.cl"),
                   ("ct_header", "auz.ct")):
@@ -513,7 +514,8 @@ def _fea_stage(ctx, stage, q):
         stage(f"fea{k + 1}" if k < 4 else "fea_pack")
 
     stage("fea0")
-    fea, fst = osm_fea.build(fc, open(os.path.join(ctx.db, "auz.fea"), "rb").read(), ctx.region, road_lines,
+    english = search.name_language(ctx.raw("auz.stt"))
+    fea, fst = osm_fea.build(fc, open(os.path.join(ctx.db, "auz.fea"), "rb").read(), ctx.region, english, road_lines,
                              progress=level_done, workers=ctx.plan.fea_workers)
     ctx.write("auz.fea", fea)
     log(f"fea: {len(fea):,} bytes; dropped for size: {sum(v for k, v in fst.items() if 'dropped' in k):,}")

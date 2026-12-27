@@ -46,7 +46,7 @@ tree header 12 B: u32 listID_start, u32 listID_end, u32 nodeCount
 node        19 B: char key[5], u32 childIndex, u16 childCount, u32 dataIndex, u32 dataCount
 ```
 
-- Node 0 is `*`, and node 1 a structural root keyed `2` (city trees, 79 road trees) or `1` (all other road trees; meaning unknown). Below that, keys are single characters. An empty key (`''`, always first among siblings) holds the names that end exactly at that prefix.
+- Node 0 is `*`, and node 1 a structural root keyed `2` (city trees, 79 road trees) or `1` (all other road trees). The 79 are the cities without street names, whose list is one placeholder. On MY10 the city trees are keyed `1` ([report 30](30_card_years.md)). Below that, keys are single characters. An empty key (`''`, always first among siblings) holds the names that end exactly at that prefix.
 - `dataIndex/dataCount` give a slice of the list (relative to `listID_start`). Validated: **every node of every tree** covers exactly the names that start with its prefix.
 - Node array: each node's children form one block, and blocks are laid out depth-first. Leaves store childIndex 0. Trees are packed back to back in city order.
 - **The factory trees are sparse.** Not every next character gets a node: under `A`, there are nodes for B, D, E… but none for C, though 13 names start "AC". The rule behind the choice isn't found; it doesn't follow count, position or alphabet. Since the list is sorted, the unit evidently scans the list slice where a node is missing.
