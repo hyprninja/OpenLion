@@ -100,8 +100,9 @@ class Database(unittest.TestCase):
     def alert_rows(self, headings):
         _, con = self.build([], cameras=[{"x": X, "y": Y + 500 * k, "heading": h, "speed": 60, "type": 1, "road": None,
                                           "state": "VIC"} for k, h in enumerate(headings)])
-        return con.execute("select Name, Direction from Poi_BaseAttributes join Poi_AlertAttributes using (Poi_ID) "
-                           "order by Coordinate").fetchall()
+        with contextlib.closing(con):       # Windows can't rebuild a database that's open
+            return con.execute("select Name, Direction from Poi_BaseAttributes join Poi_AlertAttributes using (Poi_ID) "
+                               "order by Coordinate").fetchall()
 
     def test_alerts_are_named_as_on_this_card(self):
         """"Camera" on MY10 and MY12, "CAMERA" from MY13 on."""
