@@ -62,9 +62,9 @@ OpenLion checks your card before it builds anything. If your card isn't supporte
 
 ## What you need
 
-- A **Windows 10 or 11 PC (64-bit)** or a **Mac with Apple silicon (M1 or later) and macOS 12 or later**, with **8 GB of memory or more** and **about 6 GB of free disk space** (about 2 GB more if you add G-NAF house numbers). More memory and cores make the build faster.
+- A **Windows 10 or 11 PC (64-bit)** or a **Mac with Apple silicon (M1 or later) and macOS 12 or later**, with **8 GB of memory or more** and **about 10 GB of free disk space**. More memory and cores make the build faster.
 - Your **factory map card**. OpenLion only reads it. [How to remove the SD card from the iQ](https://www.autoinstruct.com.au/manufacturer/holden/ve-commodore/holden-iq-navigation-upgrade/).
-- A **blank SD card** of 1 to 32 GB, formatted FAT32. A 2 GB card is plenty. Use a full-size card, or a microSD card in a full-size adapter.
+- A **blank SD card** of 2 to 32 GB, formatted FAT32. A 2 GB card is plenty. Use a full-size card, or a microSD card in a full-size adapter.
 - An **internet connection**. The map download is about 1 GB, plus about 1.9 GB for the optional G-NAF house numbers.
 - **About half an hour to 2 hours**, depending on the PC. Most of it is the map build, which runs by itself.
 
