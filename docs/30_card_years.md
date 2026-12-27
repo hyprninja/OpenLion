@@ -101,8 +101,30 @@ No factory card has these, and nothing measured shows harm:
 - An empty suburb tree for a country left off the card.
 - Up to 3,281 features in one background block (factory 444 to 1,519). Its size in bytes stays under the maximum the file declares.
 - About 10,600 road pieces of 2 to 6 ft (MY13 has 241 of them; the other cards' shortest is 7 ft).
+- Places without a state: 138 on an Australian card, 145 with New Zealand. They are offshore, mostly marine parks. Places without a suburb (about 1,450) are on a factory card too: 311 on MY15.
+- House numbers of places given as a range (`12-14`, 1.6%), as OSM has them.
 - The top three bits of a junction's info byte are 0. On factory cards they are leftovers: the same junction has equal bits in `mp0` and `mg1` 35% of the time, which is chance.
 
 ## What agrees
 
 At the junctions matched with the MY12 card (67,055 roads): one-way direction 98.2%, side of the street for house numbers 99.2%, direction the numbers run 95.7%, road order clockwise from north on both. Speed limits agree at 60% with MY12 and 75% with MY17: most of the rest are 50 zones that are 40 today. Of 10,333 places matched by name and position, 89% have the same category; the rest are neighbours such as bank and cash machine.
+
+## Final builds
+
+All five cards were built in full with the finished code. `tests/card_check.py` found 0 problems on each, and each was compared with its own factory card:
+
+| | MY10 | MY12 | MY13 | MY15 | MY17 |
+|---|---|---|---|---|---|
+| Built with | G-NAF | G-NAF, extra voice | New Zealand, G-NAF | defaults | New Zealand |
+| Junctions matched | 20,880 | 21,143 | 21,592 | 22,088 | 23,251 |
+| Turns banned on both | 422 | 464 | 540 | 586 | 659 |
+| Turns banned by the factory only | 493 | 514 | 624 | 693 | 790 |
+| Turns banned by the build only | 468 | 434 | 393 | 375 | 372 |
+| Suburbs matched, in the same state | 12,189 of 12,190 | 12,205 of 12,207 | 13,692 of 13,750 | 12,246 of 12,249 | 13,668 of 13,721 |
+| Same time zone | all but 1 | all but 2 | all but 1 | all but 3 | all but 3 |
+| Road pieces without length | 0 | 0 | 0 | 0 | 0 |
+| Streets with a wrong crossing count | 0 | 0 | 0 | 0 | 0 |
+
+The suburbs in another state are nearly all in New Zealand, where councils cross regional borders. Turns banned on one side only are where OpenStreetMap and the factory's map disagree, or where the bans were added or lifted since.
+
+No factory card from MY11, MY14 or MY16 was available, so those years are not compared. None of these builds has been in a car.
