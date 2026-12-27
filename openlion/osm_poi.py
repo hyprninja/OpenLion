@@ -26,6 +26,7 @@ empty. The factory
 link/entry points (categories 82, 83) and POI relations aren't rebuilt.
 """
 import collections
+import contextlib
 import datetime
 import os
 import re
@@ -334,11 +335,12 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
         os.remove(tmp)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     shutil.copyfile(factory_db, tmp)
+    with contextlib.closing(sqlite3.connect(tmp)) as con:       # refuses a layout it doesn't know
+        n_fixed = factory_strings_max(con)
+        on_card = card_categories(con)
     con = sqlite3.connect(tmp)
     con.execute("PRAGMA journal_mode=DELETE")
     cur = con.cursor()
-    n_fixed = factory_strings_max(con)
-    on_card = card_categories(con)
     card_cat = {c: on_card.get(n) for c, n in CATEGORY_NAMES.items()}
     # MY10 has no Name/PhoneNumber columns in Poi_BaseAttributes (the name is in the strings)
     base_cols = len(con.execute("pragma table_info(Poi_BaseAttributes)").fetchall())
