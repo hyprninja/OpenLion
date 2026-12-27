@@ -12,6 +12,8 @@ public sealed class MainViewModel : ObservableObject
     public int Index => _index;
     public bool HasBack => _index > 0;
     public bool HasNext => _index < Steps.Count - 1;
+    /// <summary>The new card is written: show Quit.</summary>
+    public bool HasQuit => Current.IsFinished;
     /// <summary>Why Next is greyed out, shown beside it.</summary>
     public string NextHint => Current.CanGoNext ? "" : Current.NextHint;
     public ICommand NextCommand { get; }
@@ -46,7 +48,7 @@ public sealed class MainViewModel : ObservableObject
 
     void OnStepChanged(object? sender, PropertyChangedEventArgs e)
     {
-        Raise(nameof(NextHint));
+        Raise(nameof(NextHint)); Raise(nameof(HasQuit));
         Platform.RequeryCommands();
     }
 
@@ -61,7 +63,7 @@ public sealed class MainViewModel : ObservableObject
         OpenLion.Core.AppLog.Write($"state: wizard {from} -> {Current.Title}");
         Current.IsCurrent = true;
         Raise(nameof(Current));
-        Raise(nameof(Index)); Raise(nameof(HasBack)); Raise(nameof(HasNext)); Raise(nameof(NextHint));
+        Raise(nameof(Index)); Raise(nameof(HasBack)); Raise(nameof(HasNext)); Raise(nameof(HasQuit)); Raise(nameof(NextHint));
         Current.OnEnter();
     }
 }

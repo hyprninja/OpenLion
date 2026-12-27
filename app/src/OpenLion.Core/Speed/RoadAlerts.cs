@@ -59,36 +59,10 @@ public static class RoadAlerts
               "are downloaded fresh from the official lists when the build starts. The rest come from OpenStreetMap."
             : "These come from OpenStreetMap.";
 
-    /// <summary>During and after a build: what the engine actually used.</summary>
-    public static string Describe(GovDataReport report)
-    {
-        var lines = new List<string>();
-        foreach (var s in report.Sources.Where(s => s.DownloadFailed))
-            lines.Add(s.Usable
-                ? $"The {s.Name} list couldn't be downloaded this time, so the copy from {Date(s.Fetched!.Value)} is used."
-                : $"The {s.Name} list couldn't be downloaded, so OpenStreetMap's data is used instead. " +
-                  "Build again later to try again.");
-        var nz = report.Sources.Where(s => s.IsNewZealand && s.Usable).ToList();
-        if (nz.Count > 0)
-        {
-            var addr = nz.FirstOrDefault(s => s.Id == "NZ_addresses");
-            var sub = nz.FirstOrDefault(s => s.Id == "NZ_suburbs");
-            var bits = new List<string>();
-            if (addr?.Count is { } a)
-                bits.Add($"{a:N0} addresses");
-            if (sub?.Count is { } b)
-                bits.Add($"{b:N0} suburbs and localities");
-            if (bits.Count > 0)
-                lines.Add($"New Zealand: {SpeedCameras.JoinAnd(bits)} from LINZ " +
-                          $"(downloaded {Date(nz.Max(s => s.Fetched!.Value))}).");
-        }
-        if (report.States.Count > 0)
-        {
-            int zones = report.States.Sum(s => s.Zones), entries = report.States.Sum(s => s.ZoneEntries);
-            int rail = report.States.Sum(s => s.Crossings);
-            lines.Add($"{zones:N0} school zones ({entries:N0} warnings where roads enter them) and {rail:N0} level " +
-                      "crossing warnings on the card (one per direction).");
-        }
-        return string.Join(Environment.NewLine, lines);
-    }
+    /// <summary>During and after a build: the official lists that couldn't be downloaded, and what's used instead.</summary>
+    public static string FailedDownloads(GovDataReport report) =>
+        string.Join(Environment.NewLine, report.Sources.Where(s => s.DownloadFailed).Select(s => s.Usable
+            ? $"The {s.Name} list couldn't be downloaded this time, so the copy from {Date(s.Fetched!.Value)} is used."
+            : $"The {s.Name} list couldn't be downloaded, so OpenStreetMap's data is used instead. " +
+              "Build again later to try again."));
 }

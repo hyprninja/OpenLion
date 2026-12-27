@@ -14,6 +14,8 @@ public partial class MainWindow : Window
             Title += $" ({dev.Describe()})";
     }
 
+    void OnQuit(object sender, RoutedEventArgs e) => Close();
+
     protected override void OnClosing(CancelEventArgs e)
     {
         if (DataContext is MainViewModel { Current.IsWorking: true })

@@ -113,6 +113,7 @@ public sealed class WriteCardStep : StepViewModel
 
     public override bool CanGoNext => false;
     public override bool IsWorking => IsBusy;
+    public override bool IsFinished => IsDone;
 
     void Refresh(IReadOnlyList<DriveSnapshot> drives)
     {

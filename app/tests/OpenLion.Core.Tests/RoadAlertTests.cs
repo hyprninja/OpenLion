@@ -18,7 +18,7 @@ public class RoadAlertTests
         Assert.Equal("These come from OpenStreetMap.", RoadAlerts.Preview([MapCountry.NewZealand]));
 
     [Fact]
-    public void Describe_CountsFailuresAndLinz()
+    public void FailedDownloads_SaysWhatIsUsedInstead()
     {
         var r = new GovDataReport(
             [
@@ -29,11 +29,11 @@ public class RoadAlertTests
                 new("NZ_suburbs", "New Zealand suburbs and localities", "LINZ", "ok", new DateOnly(2026, 11, 8), 5100),
             ],
             [new("NSW", true, 3000, 9000, true, 2000), new("NZ", false, 10, 30, false, 500)]);
-        var t = RoadAlerts.Describe(r);
+        var t = RoadAlerts.FailedDownloads(r);
         Assert.Contains("Western Australia rail crossings list couldn't be downloaded this time, so the copy from 1 November 2026", t);
         Assert.Contains("New South Wales level crossings list couldn't be downloaded, so OpenStreetMap's data", t);
-        Assert.Contains("New Zealand: 2,100,000 addresses and 5,100 suburbs and localities from LINZ (downloaded 8 November 2026)", t);
-        Assert.Contains("3,010 school zones (9,030 warnings where roads enter them) and 2,500 level crossing warnings", t);
+        Assert.Equal(2, t.Split(Environment.NewLine).Length);       // only the lists that failed
+        Assert.Equal("", RoadAlerts.FailedDownloads(r with { Sources = [r.Sources[0]] }));
     }
 
     [Fact]

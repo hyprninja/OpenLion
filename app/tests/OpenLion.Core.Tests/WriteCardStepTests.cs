@@ -92,8 +92,10 @@ public sealed class WriteCardStepTests : IDisposable
     [Fact]
     public async Task GoodWriteIsDoneAndCanBeRepeated()
     {
+        Assert.False(_step.IsFinished);
         await Write();
         Assert.Equal((WriteStepPhase.Done, ""), (_step.Phase, _step.Error));
+        Assert.True(_step.IsFinished);      // the Quit button shows
         await WriteAgainWorks();
     }
 
@@ -153,6 +155,7 @@ public sealed class WriteCardStepTests : IDisposable
         await Write();
         Assert.Equal(WriteStepPhase.Failed, _step.Phase);
         Assert.False(_step.IsWorking);      // Back works again
+        Assert.False(_step.IsFinished);
         Assert.Contains("something nobody planned for", _step.Error);
     }
 

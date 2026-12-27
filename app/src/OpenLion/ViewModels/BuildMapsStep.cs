@@ -39,7 +39,7 @@ public sealed class BuildMapsStep : StepViewModel
     BuildProgress? _progress;
     readonly StateMachine<BuildPhase> _flow = new(Flows.Build);
     double _percent;
-    string _status = "", _detail = "", _elapsed = "", _summary = "", _intro = "", _warning = "", _cameraNote = "", _alertNote = "";
+    string _status = "", _detail = "", _elapsed = "", _summary = "", _intro = "", _warning = "", _failedDownloads = "";
     string? _reportPath;
 
     public BuildMapsStep(Session session) : base("Build Maps")
@@ -100,14 +100,10 @@ public sealed class BuildMapsStep : StepViewModel
     /// <summary>Low memory / disk space, or a test-area build.</summary>
     public string Warning { get => _warning; private set { if (Set(ref _warning, value)) Raise(nameof(HasWarning)); } }
     public bool HasWarning => Warning.Length > 0;
-    /// <summary>During and after a build: which states' speed cameras are official, and which get OSM's guess.</summary>
-    public string CameraNote { get => _cameraNote; private set { if (Set(ref _cameraNote, value)) Raise(nameof(HasCameraNote)); } }
-    public bool HasCameraNote => CameraNote.Length > 0;
-    /// <summary>During and after a build: where school zones, level crossings and New Zealand's addresses came from.</summary>
-    public string AlertNote { get => _alertNote; private set { if (Set(ref _alertNote, value)) Raise(nameof(HasAlertNote)); } }
-    public bool HasAlertNote => AlertNote.Length > 0;
-    /// <summary>With school zones and level crossings left off, only New Zealand's addresses are left to tell about.</summary>
-    public string AlertHeading => _session.RoadAlerts ? "School Zones and Level Crossings" : "New Zealand Addresses";
+    /// <summary>Official lists the build couldn't download, and what it uses instead. Where each list comes from
+    /// is on the Road Warnings step.</summary>
+    public string FailedDownloads { get => _failedDownloads; private set { if (Set(ref _failedDownloads, value)) Raise(nameof(HasFailedDownloads)); } }
+    public bool HasFailedDownloads => FailedDownloads.Length > 0;
     public const string RepairOffer =
         "MY13 cards have a bug in the factory's own map program (not in the maps): when it looks up a road it already " +
         "remembers, it can use up a little of the unit's memory and never give it back. OpenLion can repair that on the " +
@@ -166,14 +162,13 @@ public sealed class BuildMapsStep : StepViewModel
             Status = "Your new maps are ready.";
             Detail = $"Built {build.BuiltUtc.ToLocalTime():d MMMM 'at' h:mm tt}. {build.Files:N0} files, {build.Bytes / 1e6:N0} MB, checked.";
             Warning = build.Partial ? $"This is a TEST build of a small area only, not all of {Places}." : "";
-            CameraNote = build.CameraNote ?? "";
-            AlertNote = build.AlertNote ?? "";
+            FailedDownloads = build.FailedDownloads ?? "";
             Phase = BuildPhase.Done;
             return;
         }
         _session.Build = null;
         Status = Detail = "";
-        CameraNote = AlertNote = "";
+        FailedDownloads = "";
         Phase = BuildPhase.Ready;
         Intro = osm is null ? "" :
             $"This takes {Duration}. You can keep using the {Os.Computer}, " +
@@ -204,6 +199,10 @@ public sealed class BuildMapsStep : StepViewModel
     }
 
     string Places => MapCountry.Describe(_session.Countries);
+
+    static string Failures(IReadOnlyList<CameraState> cameras, GovDataReport? lists) =>
+        string.Join(Environment.NewLine, new[] { SpeedCameras.FailedDownloads(cameras), lists is null ? "" : RoadAlerts.FailedDownloads(lists) }
+            .Where(t => t.Length > 0));
 
     const string OsmOnly = "From OpenStreetMap only";
 
@@ -309,7 +308,7 @@ public sealed class BuildMapsStep : StepViewModel
         Percent = 0;
         Status = "Starting the map engine…";
         Detail = "";
-        CameraNote = AlertNote = "";
+        FailedDownloads = "";
         Warning = CheckResources();
         Phase = BuildPhase.Building;
         _clock.Restart();
@@ -355,19 +354,22 @@ public sealed class BuildMapsStep : StepViewModel
                 AppLog.Write($"build: stage {p.Stage.Id} at {_clock.Elapsed:hh\\:mm\\:ss}");
                 Tick();
             });
+            IReadOnlyList<CameraState> cameraLists = [];
+            GovDataReport? otherLists = null;
             var cameras = new Progress<IReadOnlyList<CameraState>>(states =>
             {
-                CameraNote = SpeedCameras.Describe(states);
+                cameraLists = states;
+                FailedDownloads = Failures(cameraLists, otherLists);
                 AppLog.Write("build: speed cameras " + string.Join(", ", states.Select(s =>
                     $"{s.Code} {s.Source}{(s.Cameras is { } n ? " " + n : "")}{(s.DownloadFailed ? " (download failed)" : "")}")));
             });
             var govData = new Progress<GovDataReport>(r =>
             {
-                var note = RoadAlerts.Describe(r);
-                if (note.Length > 0)
-                    AlertNote = note;
+                otherLists = r;
+                FailedDownloads = Failures(cameraLists, otherLists);
                 AppLog.Write("build: official lists " + string.Join(", ", r.Sources.Select(s =>
-                    $"{s.Id} {s.Download ?? "-"} {s.Fetched?.ToString("yyyy-MM-dd") ?? "none"} {s.Count}")));
+                    $"{s.Id} {s.Download ?? "-"} {s.Fetched?.ToString("yyyy-MM-dd") ?? "none"} {s.Count}")) +
+                    (r.States.Count == 0 ? "" : $"; {r.States.Sum(s => s.Zones)} school zones, {r.States.Sum(s => s.Crossings)} level crossing warnings"));
             });
             result = await MapBuild.RunAsync(engine, req, progress, ct, cameras, govData);
             AppLog.Write($"build: ok={result.Ok}, exit {result.ExitCode}, {result.Files} files, {result.Bytes} bytes, " +
@@ -379,10 +381,8 @@ public sealed class BuildMapsStep : StepViewModel
             }
             var record = new BuildRecord(result.CardPath ?? AppPaths.BuildOutput, _session.FactoryRecord?.VolumeSerial ?? 0,
                 _session.BuildKey()!, osm.Min(e => e.DataDate), result.Files, result.Bytes, DateTime.UtcNow, bbox is not null,
-                result.Cameras.Count > 0 ? SpeedCameras.Describe(result.Cameras) : null,
-                result.GovData is { } gd && RoadAlerts.Describe(gd) is { Length: > 0 } an ? an : null);
-            CameraNote = record.CameraNote ?? "";
-            AlertNote = record.AlertNote ?? AlertNote;
+                Failures(result.Cameras, result.GovData), ErrorReport.AppVersion);
+            FailedDownloads = record.FailedDownloads ?? "";
             _session.State.Build = record;
             _session.State.Save();
             _session.Build = record;

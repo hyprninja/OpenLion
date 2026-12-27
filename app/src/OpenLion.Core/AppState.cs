@@ -62,9 +62,10 @@ public static class AppPaths
 /// <summary>A finished build: which factory card and OSM extracts it came from.</summary>
 /// <param name="OsmFileName">The extract's file name; several countries' names joined by "+"
 /// (see <see cref="OsmKey"/>).</param>
-/// <param name="CameraNote">What the build said about its speed camera sources (SpeedCameras.Describe).</param>
+/// <param name="FailedDownloads">Official lists the build couldn't download, and what it used instead.</param>
+/// <param name="BuiltBy">The OpenLion version that built it; null for 1.7.0 and earlier.</param>
 public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial, string OsmFileName, DateOnly? OsmDate,
-    int Files, long Bytes, DateTime BuiltUtc, bool Partial, string? CameraNote = null, string? AlertNote = null)
+    int Files, long Bytes, DateTime BuiltUtc, bool Partial, string? FailedDownloads = null, string? BuiltBy = null)
 {
     /// <summary>What a build is keyed on: the extracts' file names in country order. One
     /// Australian extract gives its plain file name, as OpenLion 1.0 stored it.</summary>
@@ -95,11 +96,12 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
         return key;
     }
 
-    /// <summary>Still usable: the folder exists and it was built from this card and extract.</summary>
+    /// <summary>Still usable: the folder exists and it was built by this version of OpenLion
+    /// from this card and extract. Another version may make different maps from the same data.</summary>
     public bool Matches(FactoryCardRecord? factory, string? osmFileName) =>
         factory is not null && factory.VolumeSerial == FactoryVolumeSerial &&
         string.Equals(osmFileName, OsmFileName, StringComparison.OrdinalIgnoreCase) &&
-        Directory.Exists(NavigationPath);
+        BuiltBy == Reports.ErrorReport.AppVersion && Directory.Exists(NavigationPath);
 }
 
 /// <summary>Remembered between runs: the factory card that was copied and the cards OpenLion wrote.</summary>

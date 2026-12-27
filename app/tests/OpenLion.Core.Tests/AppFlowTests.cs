@@ -172,6 +172,7 @@ public partial class AppFlowTests
     public void StepsAreNumberedInOrderUnderThreeHeadings()
     {
         var steps = new MainViewModel().Steps;
+        Assert.DoesNotContain(steps, s => s.IsFinished);        // no Quit button before the card is written
         Assert.Equal(Enumerable.Range(1, steps.Count), steps.Select(s => s.Number));
         Assert.Equal(["Factory Card: Your Factory Card", "Maps: What to Include", "Build Maps: Your New Card"],
             steps.Where(s => s.HasSection).Select(s => $"{s.Title}: {s.Section}"));
