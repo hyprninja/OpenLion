@@ -125,6 +125,6 @@ All five cards were built in full with the finished code. `tests/card_check.py` 
 | Road pieces without length | 0 | 0 | 0 | 0 | 0 |
 | Streets with a wrong crossing count | 0 | 0 | 0 | 0 | 0 |
 
-The suburbs in another state are nearly all in New Zealand, where councils cross regional borders. Turns banned on one side only are where OpenStreetMap and the factory's map disagree, or where the bans were added or lifted since.
+The suburbs in another state are nearly all in New Zealand, where councils cross regional borders. Turns banned on one side only are differences between the two sources; whether a ban was missed by one or changed since wasn't checked.
 
 No factory card from MY11, MY14 or MY16 was available, so those years are not compared. None of these builds has been in a car.
