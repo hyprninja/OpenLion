@@ -15,6 +15,19 @@ Builds up to 1.7.0 wrote all 50,084 Australian bans as `turn_res` records with `
 
 Bans now go into the masks. OSM's bans through a link road (`via` way) are still left out, as before.
 
+## U-turns
+
+Builds up to 1.7.0 banned the U-turn at every junction. The factory's masks, counted over every second block of MY10, MY12 and MY17:
+
+| The road driven in on | U-turn banned on |
+|---|---|
+| One-way, towards the junction | all |
+| Two-way, no other ban at the junction | 0.1–1% |
+| Two-way, all but one of three other exits banned (a "straight ahead only" sign) | 69–78% |
+| Two-way and marked `divided`, onto another such road | 39–90% |
+
+Builds now ban it on a one-way road, where OSM has a `no_u_turn` sign, and beside an `only_*` sign. They have no road marked `divided`: OSM draws the two sides as separate one-way roads. What the unit does with an allowed U-turn when it plans a route wasn't tested.
+
 ## Live traffic (`auz.tmc`)
 
 FLAT container, little-endian, the same layout on every card:
@@ -95,7 +108,6 @@ Factory maxima, in shape points per road piece: MY10 449, MY12 478, MY13 484, MY
 
 No factory card has these, and nothing measured shows harm:
 
-- **U-turns.** Builds forbid a U-turn at every junction. The factory forbids one where it would run the wrong way up a one-way road, and at about 1 in 200 other places.
 - Roads that end at a dead end on `mg1`–`mg4` (1,741 on the MY12 build).
 - 4 junctions with 8 roads (factory maximum 7; the format and the library have room for 8).
 - An empty suburb tree for a country left off the card.

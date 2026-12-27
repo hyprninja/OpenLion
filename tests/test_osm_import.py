@@ -106,7 +106,6 @@ class OneWay(unittest.TestCase):
         left, right = g.seg_restr[south]
         mask = left if g.seg_a[south] == centre else right
         self.assertTrue(mask >> EAST & 1)
-        self.assertTrue(mask >> SOUTH & 1)              # no U-turn
         self.assertFalse(mask >> NORTH & 1)
 
 
@@ -153,6 +152,43 @@ class TurnBans(unittest.TestCase):
 
     def test_bans_on_roads_that_are_not_on_the_map_are_ignored(self):
         self.assertEqual(self.banned(("no_left_turn", 102, 1, 999), ("no_left_turn", 102, 77, 103)), [])
+
+
+def u_turns_banned(g, n):
+    """The arms of a junction that can't be left again by the road just driven in on."""
+    return [a for a, s in enumerate(g.node_arms[n]) if (g.seg_restr[s] or (0, 0))[g.seg_b[s] == n] >> a & 1]
+
+
+class UTurns(unittest.TestCase):
+    """The factory allows a U-turn at 99 of 100 ordinary junctions (report 30)."""
+
+    def banned(self, *restrictions, **tags_by_way):
+        g, _, _ = junction(restrictions=restrictions, **tags_by_way)
+        return u_turns_banned(g, node_at(g, CENTRE))
+
+    def test_two_way_roads_allow_them(self):
+        self.assertEqual(self.banned(), [])
+
+    def test_two_way_roads_have_no_mask_at_all(self):
+        g, _, _ = junction()
+        self.assertEqual(set(g.seg_restr), {None})
+
+    def test_never_the_wrong_way_up_a_one_way_street(self):
+        self.assertEqual(self.banned(w101={"oneway": "-1"}), [EAST])        # towards the junction
+        self.assertEqual(self.banned(w101={"oneway": "yes"}), [])           # away from it: nobody arrives here
+
+    def test_a_no_u_turn_sign_bans_it_on_that_road_only(self):
+        self.assertEqual(self.banned(("no_u_turn", 102, 1, 102)), [SOUTH])
+
+    def test_a_sign_allowing_one_direction_bans_it(self):
+        self.assertEqual(self.banned(("only_straight_on", 102, 1, 100)), [SOUTH])
+
+    def test_a_ban_on_another_turn_leaves_it_allowed(self):
+        self.assertEqual(self.banned(("no_right_turn", 102, 1, 101)), [])
+
+    def test_a_split_big_junction_allows_them(self):
+        g, _, _ = junction(arms=9)
+        self.assertEqual([u_turns_banned(g, n) for n in range(g.n_nodes)], [[]] * g.n_nodes)
 
 
 class BigJunctions(unittest.TestCase):

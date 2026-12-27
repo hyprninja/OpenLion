@@ -4,9 +4,8 @@ Needs the `osmium` package (pyosmium). Map data (c) OpenStreetMap contributors, 
 
 Pipeline: read routable ways with node locations -> split at junctions (shared or end
 nodes) -> one segment per piece, oriented from its smaller-(lon, lat) end -> seginfo
-records from tags -> arms ordered clockwise from north -> U-turn / wrong-way exit
-masks -> maxspeed -> turn-restriction relations. Names and address search are a later
-stage (they need the city model).
+records from tags -> arms ordered clockwise from north -> wrong-way exit masks
+-> maxspeed -> turn-restriction relations. Names and address search are a later stage (they need the city model).
 """
 import array
 import collections
@@ -473,7 +472,8 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             stats["junctions split (>8 arms)"] += 1
         n += 1
 
-    # U-turn and wrong-way exit masks at each end
+    # wrong-way exit masks at each end; a U-turn is one only on a one-way road, as on the factory
+    # cards (report 30)
     def can_leave(n, s):
         v = si_records[g.seg_info[s]]
         return bool(v >> 8 & 1) if g.seg_a[s] == n else bool(v >> 9 & 1)
@@ -485,7 +485,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             m = 0
             if len(arms) >= 2:
                 for k, t in enumerate(arms):
-                    if t == s or not can_leave(n, t):
+                    if not can_leave(n, t):
                         m |= 1 << k
             masks.append(m)
         g.seg_restr[s] = shared(tuple(masks)) if any(masks) else None
@@ -510,7 +510,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
         if kind.startswith("no_"):
             banned = [arms.index(ts[0])]
         elif kind.startswith("only_"):
-            banned = [k for k, t in enumerate(arms) if t != ts[0] and t != fs[0]]
+            banned = [k for k, t in enumerate(arms) if t != ts[0]]
         else:
             continue
         for k in banned:

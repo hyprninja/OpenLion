@@ -34,6 +34,7 @@ from openlion.build import POI_DB, REPLACEABLE, sha256
 from osm_names_region import lookup
 
 STATE_COUNTRY = 98      # offset of the country number in an auz.stt record
+MOST_U_TURNS_BANNED = 0.05      # share of two-way road ends; 0.02 on the MY17 factory card, whose divided roads are two-way
 
 ap = argparse.ArgumentParser()
 ap.add_argument("card")
@@ -126,6 +127,8 @@ rd = raw("auz.rd"); road_by_off = {r["offset"]: r for r in roads.iter_roads(rd)}
 numbered = badnum = oddcode = outside = 0
 met = collections.defaultdict(set)      # street record -> the street records sharing a junction with it
 print(f"road records: {len(starts):,}")
+road_info = [mapfile.seginfo_fields(v) for v in mapfile.load_seginfo(raw("auz.si"))]
+two_way_ends = u_turns_banned = 0
 for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
     m = mapfile.MapFile(open(os.path.join(DB, f"auz.{layer}"), "rb").read())
     leaves = []
@@ -165,6 +168,11 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
                 streets = set().union(*(streets_of[s] for s in node["segs"])) if not node.get("continuation") else ()
                 for street in streets:
                     met[street] |= streets
+                for arm, s in enumerate(node["segs"] if len(node["segs"]) > 1 else ()):
+                    info = road_info[mapfile.seginfo_index(S[s])]
+                    if info["drivable_lower"] and info["drivable_upper"]:
+                        two_way_ends += 1
+                        u_turns_banned += (S[s]["restr"] or (0, 0))[node["hands"] >> arm & 1] >> arm & 1
     kd_ok = sorted(leaves) == list(range(m.pcl_cnt))
     blocks = [(raw_bytes, stored) for _, raw_bytes, stored in m.handles]
     # the factory stores each ban from both ends; from one end only, plain turn bans are in the wrong list
@@ -177,6 +185,9 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
           f"({no_length} without length){extra}, "
           f"largest parcel {max(b[0] for b in blocks):,} B")
     problems += show(card_rules.size_problems(layer, blocks, card_rules.FACTORY_ROAD_BLOCK))
+
+print(f"U-turns banned on two-way roads: {u_turns_banned:,} of {two_way_ends:,}")
+problems += u_turns_banned > two_way_ends * MOST_U_TURNS_BANNED
 
 ff = features.FeatureFile(open(os.path.join(DB, "auz.fea"), "rb").read())
 nf = errs = 0

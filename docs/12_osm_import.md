@@ -33,9 +33,9 @@ Date: 2026-11-04. Code: `openlion/osm_import.py`. Test: `tests/osm_region.py`. N
    **Roundabouts.** The factory data marks roundabout segments with `landmark = 2`. Checked over Canberra: of 1,780 factory segments lying along OSM `junction=roundabout` ways, 77% have `landmark = 2`, against 0% of the other 25,112 segments (the rest of the 1,780 are approach roads caught by the loose position match). Before this was set, OpenLion cards had no roundabouts as far as the unit could tell: going straight through one was announced as "turn left, then turn left".
 5. **Length** in feet along the polyline (haversine).
 6. **Arms** at each node: clockwise by the bearing of the first step away, starting nearest north.
-7. **Masks** (`restr_left/right`): at every node with ≥ 2 arms, forbid the U-turn and any exit onto a one-way against its direction. The factory forbids far fewer U-turns ([report 30](30_card_years.md)).
+7. **Masks** (`restr_left/right`): at every node with ≥ 2 arms, forbid any exit onto a one-way against its direction. That includes the U-turn on a one-way road; on a two-way road it's allowed, as on the factory cards ([report 30](30_card_years.md)).
 8. **Speed limits** from `maxspeed` (km/h or mph) into the `adas` list.
-9. **Turn restrictions:** `type=restriction` relations with a via node. `no_*` bans the to-way's arm; `only_*` bans every other arm except the U-turn back. Duplicates are merged. The bans go into the masks of step 7, where the factory keeps them.
+9. **Turn restrictions:** `type=restriction` relations with a via node. `no_*` bans the to-way's arm; `only_*` bans every other arm, the U-turn back included. Duplicates are merged. The bans go into the masks of step 7, where the factory keeps them.
 
 ## Results: inner Melbourne (144.95–145.06°E, 37.86–37.79°S)
 
