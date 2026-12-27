@@ -19,7 +19,7 @@ public sealed class HouseNumbersStep : ActivityStep
     GnafRemote? _remote;
     string _remoteText = "";
 
-    public HouseNumbersStep(Session session) : base("House numbers", "gnaf")
+    public HouseNumbersStep(Session session) : base("House Numbers", "gnaf")
     {
         _session = session;
         _downloader = new GnafDownloader(OsmDownloader.CreateClient(ErrorReport.AppVersion), AppPaths.GnafFolder);
@@ -36,7 +36,7 @@ public sealed class HouseNumbersStep : ActivityStep
 
     /// <summary>G-NAF is Australian; with only New Zealand on the card there's nothing to add.</summary>
     public bool AustraliaOnCard => _session.Countries.Contains(MapCountry.Australia);
-    public bool NoAustralia => !AustraliaOnCard;
+    public bool NewZealandOnCard => _session.Countries.Contains(MapCountry.NewZealand);
 
     /// <summary>The tick box: add house numbers from G-NAF.</summary>
     public bool Wanted
@@ -73,12 +73,13 @@ public sealed class HouseNumbersStep : ActivityStep
     /// <summary>Ticked and needs a download: nothing here yet, or a newer release online.</summary>
     public bool WantsDownload => Wanted && AustraliaOnCard && _remote is not null && !IsLatest;
     public bool ShowDownload => WantsDownload;
-    public string DownloadLabel => HasCached ? "Download the newer release" : $"Download (about {GnafSource.ApproxMb / 1000.0:N1} GB)";
+    public string DownloadLabel => HasCached ? "Download the Newer Release" : $"Download (About {GnafSource.ApproxMb / 1000.0:N1} GB)";
 
     public string Credit => GnafSource.Credit;
 
     /// <summary>Optional: untick to carry on without, but a ticked box needs the file first.</summary>
     public override bool CanGoNext => !IsBusy && (!AustraliaOnCard || !Wanted || HasCached);
+    public override string NextHint => IsBusy ? "" : "Download G-NAF to continue, or untick it.";
 
     protected override void OnActivityChanged() { Raise(nameof(ShowDownload)); Raise(nameof(WantsDownload)); }
 
@@ -91,7 +92,7 @@ public sealed class HouseNumbersStep : ActivityStep
 
     public override void OnEnter()
     {
-        Raise(nameof(AustraliaOnCard)); Raise(nameof(NoAustralia));
+        Raise(nameof(AustraliaOnCard)); Raise(nameof(NewZealandOnCard));
         Cached = _downloader.Cached();
         Publish();
         if (AustraliaOnCard && Wanted && _remote is null)
@@ -122,7 +123,7 @@ public sealed class HouseNumbersStep : ActivityStep
         {
             AppLog.Write("gnaf: check failed: " + e.Message);
             _remote = null;
-            RemoteText = "Couldn't reach data.gov.au. Check your internet connection and press Check again" +
+            RemoteText = "Couldn't reach data.gov.au. Check your internet connection and press Check for Updates" +
                          (HasCached ? ", or carry on with the release you have." : ".");
         }
         finally

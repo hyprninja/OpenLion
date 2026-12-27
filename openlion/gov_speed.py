@@ -39,9 +39,6 @@ polygons (all 100 km/h). The smallest zone holding a point wins. The register ke
 history, so only zones in force now are fetched, and only permanent ones. Zones are
 areas, not lines, so they get their own file type and AreaIndex.
 
-Queensland publishes speed signs (points), not zones: see gov_signs.py. Its prepared file
-is a third type (SignSet), worked out over the whole road graph rather than per piece.
-
 prepare() turns the downloaded GeoJSON into a small binary file once (deduplicated lines,
 integer coordinates); Index loads that file and answers lookup(xy) for a road piece.
 """
@@ -61,7 +58,6 @@ SOURCES = {"VIC": "Victoria Department of Transport and Planning, Speed Zones (C
            "NZ": "NZ Transport Agency Waka Kotahi, National Speed Limit Register (CC BY 4.0)",
            "NSW": "Transport for NSW, Speed Zones (CC BY)",
            "TAS": "Tasmania Department of State Growth, Speed Limits on State Highways and Subsidiary Roads (CC BY 3.0 AU)",
-           "QLD": "Queensland Department of Transport and Main Roads, Speed Limits for state and local roads (CC BY 4.0)",
            "ACT": "ACT Government (Transport Canberra and City Services), Road Network Speed Zones (CC BY 4.0)"}
 NORMAL = "Normal Operation"
 # NSW zone types that always apply. Left out: School, School Bus, Variable, Wet Weather and
@@ -218,11 +214,7 @@ BAD_GEOMETRY = (TypeError, ValueError, IndexError, KeyError)
 
 
 def prepare(geojson, out):
-    """Speed zone GeoJSON (Victoria, WA: lines; NZ: polygons), or Queensland's speed sign CSV,
-    -> compact binary. Returns stats."""
-    if geojson.lower().endswith(".csv"):
-        from openlion import gov_signs
-        return gov_signs.prepare_signs(geojson, out)
+    """Speed zone GeoJSON (Victoria, WA: lines; NZ: polygons) -> compact binary. Returns stats."""
     first = next((pg[1] for pg in map(_parts, _features(geojson)) if pg and pg[1]), None)
     if first and first.get("type") in ("Polygon", "MultiPolygon"):
         return prepare_areas(geojson, out)
@@ -651,21 +643,18 @@ def _add(grid, key, v):
 
 
 def open_index(path):
-    """Index, AreaIndex or gov_signs.SignSet, by the prepared file's type."""
+    """Index or AreaIndex, by the prepared file's type."""
     with open(path, "rb") as fh:
         magic = fh.read(8)
     if magic == MAGIC_AREAS:
         return AreaIndex(path)
-    from openlion import gov_signs
-    if magic == gov_signs.MAGIC_SIGNS:
-        return gov_signs.SignSet(path)
     return Index(path)
 
 
 def load(path, work):
     """An Index from a prepared .bin, or from a .geojson (prepared into work/ once,
     keyed on the file's name, size and time)."""
-    if not path.lower().endswith((".geojson", ".json", ".csv")):
+    if not path.lower().endswith((".geojson", ".json")):
         return open_index(path)
     stat = os.stat(path)
     base = os.path.splitext(os.path.basename(path))[0]
@@ -676,8 +665,7 @@ def load(path, work):
 
 
 def first_of(indexes):
-    """One speed_fill callable over several indexes: the first that answers. (A SignSet never
-    answers here: it fills the finished graph, see sign_fill.)"""
+    """One speed_fill callable over several indexes: the first that answers."""
     def fill(xy, highway=None):
         for ix in indexes:
             if ix.covers(xy):
@@ -685,16 +673,6 @@ def first_of(indexes):
                 if v:
                     return v
         return None
-    return fill
-
-
-def sign_fill(sign_sets):
-    """build_graph's sign_fill over several SignSets: fills pieces still without a limit."""
-    def fill(g, highway, stats):
-        for ss in sign_sets:
-            for s, v in ss.speeds_for(g, highway, stats).items():
-                if g.seg_adas[s] is None:
-                    yield s, v
     return fill
 
 
@@ -917,9 +895,6 @@ if __name__ == "__main__":
         print(*fetch_act(sys.argv[2], lambda n: print(f"progress {n}", flush=True)), sep=chr(10))
     elif len(sys.argv) == 3 and sys.argv[1] == "fetch-tas":
         print(*fetch_tas(sys.argv[2], lambda n: print(f"progress {n}", flush=True)), sep=chr(10))
-    elif len(sys.argv) == 3 and sys.argv[1] == "fetch-qld":
-        from openlion import gov_signs
-        print(*gov_signs.fetch_qld(sys.argv[2], lambda n: print(f"progress {n}", flush=True)), sep=chr(10))
     elif len(sys.argv) == 3 and sys.argv[1] == "fetch-nz":
         print(*fetch_nz(sys.argv[2], lambda n: print(f"progress {n}", flush=True)), sep=chr(10))
     elif len(sys.argv) == 4 and sys.argv[1] == "prepare":
@@ -928,5 +903,5 @@ if __name__ == "__main__":
         except (ValueError, UnicodeDecodeError) as e:
             sys.exit(f"This isn't the speed zone file OpenLion expected: {e}")
     else:
-        sys.exit("usage: python -m openlion.gov_speed fetch-vic | fetch-wa | fetch-act | fetch-qld | fetch-tas | fetch-nz <folder> | "
-                 "prepare <in.geojson|in.csv> <out.bin>")
+        sys.exit("usage: python -m openlion.gov_speed fetch-vic | fetch-wa | fetch-act | fetch-tas | fetch-nz <folder> | "
+                 "prepare <in.geojson> <out.bin>")

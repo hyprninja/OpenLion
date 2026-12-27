@@ -10,17 +10,12 @@ public class RoadAlertTests
     public void Preview_Australia_NamesOfficialLists()
     {
         var t = RoadAlerts.Preview([MapCountry.Australia]);
-        Assert.Contains("School zones for New South Wales and level crossings for New South Wales and Western Australia", t);
-        Assert.DoesNotContain("LINZ", t);
+        Assert.Contains("School zones for New South Wales, and extra level crossings for New South Wales and Western Australia,", t);
     }
 
     [Fact]
-    public void Preview_NewZealand_MentionsLinz()
-    {
-        var t = RoadAlerts.Preview([MapCountry.NewZealand]);
-        Assert.Contains("LINZ", t);
-        Assert.DoesNotContain("School zones for", t);
-    }
+    public void Preview_NewZealand_IsOpenStreetMapOnly() =>
+        Assert.Equal("These come from OpenStreetMap.", RoadAlerts.Preview([MapCountry.NewZealand]));
 
     [Fact]
     public void Describe_CountsFailuresAndLinz()

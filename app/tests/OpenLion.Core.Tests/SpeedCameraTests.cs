@@ -14,8 +14,8 @@ public class SpeedCameraTests
     {
         var t = SpeedCameras.Preview([MapCountry.Australia]);
         Assert.Contains("Speed cameras for Victoria and the ACT are downloaded fresh", t);
-        Assert.Contains("You can't have up-to-date speed cameras for New South Wales, Queensland, South Australia, " +
-                        "Western Australia, Tasmania and the Northern Territory because they don't publish", t);
+        Assert.Contains("New South Wales, Queensland, South Australia, Western Australia, Tasmania and the Northern " +
+                        "Territory don't publish their camera locations", t);
         Assert.Contains("OpenStreetMap's best guess", t);
     }
 
@@ -24,7 +24,7 @@ public class SpeedCameraTests
     {
         var t = SpeedCameras.Preview([MapCountry.NewZealand]);
         Assert.DoesNotContain("downloaded fresh", t);
-        Assert.Contains("for New Zealand because it doesn't publish its camera locations", t);
+        Assert.Contains("New Zealand doesn't publish its camera locations", t);
     }
 
     [Fact]
@@ -36,7 +36,7 @@ public class SpeedCameraTests
         Assert.Contains("up to date from the official lists for Victoria and the ACT.", t);   // two dates: none shown
         Assert.Contains("The ACT's list couldn't be downloaded this time", t);
         Assert.Contains("1 November 2026", t);
-        Assert.Contains("for New South Wales because it doesn't", t);
+        Assert.Contains("New South Wales doesn't publish", t);
         Assert.Contains("730 camera warnings", t);
     }
 
@@ -45,8 +45,8 @@ public class SpeedCameraTests
     {
         var t = SpeedCameras.Describe([S("VIC", "osm", 10, "failed", null), S("QLD", "osm", 5, fetched: null)]);
         Assert.Contains("The official list for Victoria couldn't be downloaded", t);
-        Assert.Contains("for Queensland because", t);
-        Assert.DoesNotContain("for Victoria and Queensland because", t);
+        Assert.Contains("Queensland doesn't publish", t);
+        Assert.DoesNotContain("Victoria and Queensland don't", t);
     }
 
     [Fact]

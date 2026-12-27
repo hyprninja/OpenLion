@@ -71,10 +71,12 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
     public static string OsmKey(IEnumerable<OsmExtract> extracts) => string.Join("+", extracts.Select(e => e.FileName));
 
     /// <summary><see cref="OsmKey"/> plus the speed zone data, G-NAF release and voice pack used, if any
-    /// ("...|speed:VIC=Speed Zones September 2026|gnaf:g-naf_aug26_....zip|voice:elodie-v1"), so a build
-    /// is redone when any changes. Without them it's the plain OSM key, as earlier versions stored it.</summary>
+    /// ("...|speed:VIC=Speed Zones September 2026|gnaf:g-naf_aug26_....zip|voice:elodie-v1"), the map
+    /// program repair and any warnings left out, so a build is redone when any changes. Without them it's
+    /// the plain OSM key, as earlier versions stored it.</summary>
     public static string Key(IEnumerable<OsmExtract> extracts, IEnumerable<Speed.SpeedZoneData>? speedZones,
-        Addresses.GnafData? gnaf = null, string? voicePack = null)
+        Addresses.GnafData? gnaf = null, string? voicePack = null, bool repairMapProgram = false,
+        bool speedCameras = true, bool roadAlerts = true)
     {
         var key = OsmKey(extracts);
         var z = (speedZones ?? []).OrderBy(d => d.Code, StringComparer.Ordinal).ToList();
@@ -84,6 +86,12 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
             key += "|gnaf:" + gnaf.FileName;
         if (voicePack is not null)
             key += "|voice:" + voicePack;
+        if (repairMapProgram)
+            key += "|map-program-repair";
+        if (!speedCameras)
+            key += "|no-speed-cameras";
+        if (!roadAlerts)
+            key += "|no-road-alerts";
         return key;
     }
 
@@ -132,8 +140,14 @@ public sealed class AppState
     public List<string>? SpeedZones { get; set; }
     /// <summary>Add house numbers from G-NAF (Australia); null means yes, the default.</summary>
     public bool? HouseNumbers { get; set; }
+    /// <summary>Put speed cameras on the card; null means yes, the default.</summary>
+    public bool? SpeedCameras { get; set; }
+    /// <summary>Put school zones and level crossings on the card; null means yes, the default.</summary>
+    public bool? RoadAlerts { get; set; }
     /// <summary>The voice pack to install (Voices.VoicePack id); null means the factory voice.</summary>
     public string? VoicePack { get; set; }
+    /// <summary>Repair the map program of a card it's offered for (Cards.MapProgramRepair); off by default.</summary>
+    public bool RepairMapProgram { get; set; }
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

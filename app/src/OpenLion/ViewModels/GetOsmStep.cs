@@ -42,7 +42,7 @@ public sealed class CountryOsm : ObservableObject
         }
     }
     public bool HasCached => Cached is not null;
-    public string CachedText => Cached?.Describe() ?? "Nothing downloaded yet.";
+    public string CachedText => Cached?.Describe() ?? "Not downloaded yet.";
 
     public OsmRemote? Remote
     {
@@ -66,7 +66,7 @@ public sealed class GetOsmStep : ActivityStep
     readonly Dictionary<string, CountryOsm> _all = [];
     CountryChoice _choice;
 
-    public GetOsmStep(Session session) : base("Get OSM data", "osm")
+    public GetOsmStep(Session session) : base("Maps", "osm")
     {
         _session = session;
         _http = OsmDownloader.CreateClient(ErrorReport.AppVersion);
@@ -74,9 +74,9 @@ public sealed class GetOsmStep : ActivityStep
             _all[c.Code] = new CountryOsm(this, c, _http);
         Choices =
         [
-            new("Australia", "about 1 GB to download", [MapCountry.Australia]),
-            new("New Zealand", "about 400 MB to download", [MapCountry.NewZealand]),
-            new("Australia and New Zealand", "both, like the factory card; about 1.4 GB", [MapCountry.Australia, MapCountry.NewZealand]),
+            new("Australia", "About 1 GB to download", [MapCountry.Australia]),
+            new("New Zealand", "About 400 MB to download", [MapCountry.NewZealand]),
+            new("Australia and New Zealand", "Both, like the factory card. About 1.4 GB to download", [MapCountry.Australia, MapCountry.NewZealand]),
         ];
         var saved = MapCountry.FromCodes(session.State.Countries);
         _choice = Choices.FirstOrDefault(ch => ch.Countries.SequenceEqual(saved)) ?? Choices[0];
@@ -119,9 +119,10 @@ public sealed class GetOsmStep : ActivityStep
     public bool ShowDownload => Rows.Any(r => r.WantsDownload);
     public string DownloadLabel => Rows.Where(r => r.WantsDownload).ToList() is var w && w.All(r => !r.HasCached)
         ? "Download"
-        : "Download the newer data";
+        : "Download the Newer Data";
 
     public override bool CanGoNext => AllCached && !IsBusy;
+    public override string NextHint => IsBusy ? "" : "Download the maps to continue.";
 
     /// <summary>Hands the selected extracts to the session and refreshes what depends on them.</summary>
     void Publish()
@@ -168,7 +169,7 @@ public sealed class GetOsmStep : ActivityStep
                 {
                     AppLog.Write($"osm: {row.Country.Code} check failed: " + e.Message);
                     row.Remote = null;
-                    row.RemoteText = "Couldn't reach Geofabrik (download.geofabrik.de). Check your internet connection and press Check again.";
+                    row.RemoteText = "Couldn't reach Geofabrik (download.geofabrik.de). Check your internet connection and press Check for Updates.";
                 }
             }
         }

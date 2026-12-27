@@ -93,10 +93,9 @@ public static class SpeedCameras
     public static string Snark(IReadOnlyList<string> codes)
     {
         bool one = codes.Count == 1;
-        return $"You can't have up-to-date speed cameras for {JoinAnd(codes.Select(Place).ToList())} because " +
-               $"{(one ? "it doesn't" : "they don't")} publish {(one ? "its" : "their")} camera locations in an open format. " +
-               "You'll get OpenStreetMap's best guess instead: crowd-sourced, and only as current as the last " +
-               "mapper who drove past.";
+        return $"{JoinAnd(codes.Select(Place).ToList())} {(one ? "doesn't" : "don't")} publish {(one ? "its" : "their")} " +
+               "camera locations in an open format, so you get OpenStreetMap's best guess there: crowd-sourced, and " +
+               "only as current as the last mapper who drove past.";
     }
 
     /// <summary>During and after a build: what the engine actually used.</summary>

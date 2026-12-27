@@ -56,6 +56,19 @@ jobs:
       - name: App tests
         run: dotnet test app/tests/OpenLion.Core.Tests -c Release --no-build
 
+      - name: Every page of the Windows window
+        run: dotnet test app/tests/OpenLion.Windows.Tests -c Release --no-build
+        env:
+          OPENLION_SCREENSHOTS: ${{ runner.temp }}/screens
+
+      - name: Pictures of the pages
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 14
+
       - name: Engine compiles
         run: python -m compileall -q openlion tests
 

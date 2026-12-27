@@ -27,7 +27,7 @@ public sealed class WriteCardStep : StepViewModel
     string _confirm = "", _status = "", _detail = "", _error = "";
     double _percent;
 
-    public WriteCardStep(Session session) : base("Write new card")
+    public WriteCardStep(Session session) : base("Write Card")
     {
         _session = session;
         _poller = new DrivePoller(session.ReadDrives);
@@ -97,7 +97,7 @@ public sealed class WriteCardStep : StepViewModel
     public bool HasBuild => _session.Build is not null;
     public string BuildText => _session.Build is { } b
         ? $"Ready to write: {b.Files:N0} files, {b.Bytes / 1e6:N0} MB{(b.Partial ? ". This is a TEST build of a small area only." : ".")}"
-        : "There are no built maps yet. Go back to Build maps first.";
+        : "There are no built maps yet. Go back to Build Maps first.";
 
     /// <summary>The factory copy's other root items (config/ ...), or null for a copy made before
     /// OpenLion 1.3, which didn't keep them. The car may not accept a card without them.</summary>
@@ -106,7 +106,7 @@ public sealed class WriteCardStep : StepViewModel
     public string OldCopyText =>
         "Your copy of the factory card was made with an older version of OpenLion, which only kept its " +
         "navigation folder. The car also needs the card's other folders (such as config), so please go back to " +
-        "Copy your card and copy the factory card again. You won't need to build the maps again.";
+        "Factory Card and copy it again. You won't need to build the maps again.";
 
     bool CanWrite => IsChoosing && HasBuild && !OldCopy && Selected is { Allowed: true } s &&
                      string.Equals(ConfirmLetter.Trim().TrimEnd(':'), s.Letter, StringComparison.OrdinalIgnoreCase);

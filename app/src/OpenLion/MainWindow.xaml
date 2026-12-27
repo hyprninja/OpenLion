@@ -2,125 +2,407 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:OpenLion.ViewModels"
-        Title="OpenLion" Width="1040" Height="940" MinWidth="720" MinHeight="500"
+        Title="OpenLion" Width="1100" Height="860" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen" Background="#FAFAF8" FontSize="14"
         Icon="Assets/OpenLion.ico">
+    <!-- The Windows window. The macOS app's MainWindow.axaml follows it step for step; the view models
+         behind both are the same (app/src/OpenLion/ViewModels).
+         Capitals: step names, page titles, headings, option names and buttons are in Title Case;
+         everything else is a sentence. -->
     <Window.Resources>
-        <SolidColorBrush x:Key="Accent" Color="#B5121B"/>
         <SolidColorBrush x:Key="Brand" Color="#0D2644"/>
         <SolidColorBrush x:Key="Muted" Color="#5F5E5A"/>
+        <SolidColorBrush x:Key="Line" Color="#DDDCD6"/>
         <SolidColorBrush x:Key="Good" Color="#1E7A3C"/>
+        <SolidColorBrush x:Key="Bad" Color="#B5121B"/>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
+        <!-- Text -->
         <Style x:Key="H1" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontSize" Value="24"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="0,0,0,12"/>
-        </Style>
-        <Style x:Key="Body" TargetType="TextBlock">
-            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{StaticResource Brand}"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+        <Style x:Key="H2" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource Brand}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,8,0,8"/>
+        </Style>
+        <Style x:Key="Wrap" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="LineHeight" Value="20"/>
         </Style>
-        <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Background" Value="White"/>
-            <Setter Property="BorderBrush" Value="#DDDCD6"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Padding" Value="14"/>
+        <Style x:Key="Body" TargetType="TextBlock" BasedOn="{StaticResource Wrap}">
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
-        <Style TargetType="Button">
-            <Setter Property="Padding" Value="18,6"/>
-            <Setter Property="MinWidth" Value="100"/>
+        <Style x:Key="Cached" TargetType="TextBlock" BasedOn="{StaticResource Wrap}">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasCached}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource Good}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="VoiceStatus" TargetType="TextBlock" BasedOn="{StaticResource Wrap}">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsReady}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource Good}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Verdict" TargetType="TextBlock" BasedOn="{StaticResource Wrap}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource Bad}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Allowed}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource Good}"/>
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
-        <!-- Step 1: welcome + disclaimer -->
+        <!-- Boxes: plain, and coloured for what they say -->
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16,12"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+        <Style x:Key="CardGood" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Background" Value="#F1F8F3"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Good}"/>
+        </Style>
+        <Style x:Key="CardBad" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Background" Value="#FDF4F4"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Bad}"/>
+        </Style>
+        <Style x:Key="CardWarn" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Background" Value="#FFFAEB"/>
+            <Setter Property="BorderBrush" Value="#C9A227"/>
+        </Style>
+        <Style x:Key="CardInfo" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Background" Value="#F2F5FA"/>
+            <Setter Property="BorderBrush" Value="#C5D0E0"/>
+        </Style>
+        <Style x:Key="Pill" TargetType="Border">
+            <Setter Property="Background" Value="#E8ECF3"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="10,2"/>
+            <Setter Property="Margin" Value="12,0,0,10"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- Buttons: white with an outline, and navy for the one that moves you on -->
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="{StaticResource Brand}"/>
+            <Setter Property="BorderBrush" Value="#8995A8"/>
+            <Setter Property="Padding" Value="18,6"/>
+            <Setter Property="MinWidth" Value="100"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#E8ECF3"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource Brand}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#D5DCE8"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="#EFEEEA"/>
+                    <Setter Property="Foreground" Value="#8F8D86"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{StaticResource Brand}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Brand}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#24405F"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#3A5674"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="#EFEEEA"/>
+                    <Setter Property="Foreground" Value="#8F8D86"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- the box or circle lines up with the first line beside it -->
+        <Style TargetType="CheckBox">
+            <Setter Property="Padding" Value="8,-2,0,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+        </Style>
+        <Style TargetType="RadioButton">
+            <Setter Property="Padding" Value="8,-2,0,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+        </Style>
+        <Style TargetType="ProgressBar">
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Foreground" Value="{StaticResource Brand}"/>
+        </Style>
+
+        <!-- Lists of cards (drives): a card is chosen by clicking it, and the chosen one gets a dark border. -->
+        <Style x:Key="CardList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <ContentPresenter/>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CardChoice" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource Brand}"/>
+                    <Setter Property="BorderThickness" Value="2"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CountryList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <RadioButton IsChecked="{Binding IsSelected, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                                 GroupName="Countries" Margin="0,0,0,6">
+                                        <TextBlock TextWrapping="Wrap">
+                                            <Run Text="{Binding Label, Mode=OneWay}" FontWeight="SemiBold"/>
+                                            <Run Text="  "/>
+                                            <Run Text="{Binding Note, Mode=OneWay}" Foreground="{StaticResource Muted}"/>
+                                        </TextBlock>
+                                    </RadioButton>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The list of steps: a numbered circle and a name -->
+        <Style x:Key="Marker" TargetType="Border">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#B9B7AE"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsPassed}" Value="True">
+                    <Setter Property="Background" Value="#DDEBE1"/>
+                    <Setter Property="BorderBrush" Value="#DDEBE1"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource Brand}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource Brand}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="MarkerText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsPassed}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource Good}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter Property="Foreground" Value="White"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="StepTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource Brand}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- A download step's job: progress while it runs, then what went wrong or that it was stopped -->
+        <DataTemplate x:Key="ActivityPanel" DataType="{x:Type vm:ActivityStep}">
+            <StackPanel>
+                <Border Style="{StaticResource CardInfo}"
+                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding Status}"/>
+                        <ProgressBar Value="{Binding Percent, Mode=OneWay}"
+                                     IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" Margin="0,0,0,10"
+                                     AutomationProperties.Name="Download progress"/>
+                        <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                   Text="{Binding Detail}"/>
+                        <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardBad}"
+                        Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Foreground="{StaticResource Bad}"
+                               Text="{Binding Error}"/>
+                </Border>
+                <Border Style="{StaticResource CardInfo}"
+                        Visibility="{Binding HasNotice, Converter={StaticResource BoolToVis}}">
+                    <TextBlock Style="{StaticResource Wrap}" Text="{Binding Notice}"/>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Welcome: what it does, what's needed, and the warning -->
         <DataTemplate DataType="{x:Type vm:WelcomeStep}">
             <DockPanel>
-            <CheckBox DockPanel.Dock="Bottom" IsChecked="{Binding Accepted}" Margin="0,10,0,0">
-                <TextBlock TextWrapping="Wrap" FontWeight="SemiBold"
-                           Text="I have read the warning above, I understand the risks, and I accept that I use OpenLion at my own risk."/>
-            </CheckBox>
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource H1}" Text="New maps for your Holden iQ navigation"/>
-                    <TextBlock Style="{StaticResource Body}">
-                        OpenLion builds an up-to-date map card for the Holden iQ sat-nav (VE Commodore Series II and related models)
-                        from OpenStreetMap. It copies your factory SD card to this PC, replaces the map data with new OpenStreetMap
-                        data, and writes the result to a <Bold>separate, blank SD card</Bold>.
-                    </TextBlock>
-                    <TextBlock Style="{StaticResource Body}">You will need:</TextBlock>
-                    <TextBlock Style="{StaticResource Body}" Margin="16,0,0,10">
-                        • your factory nav SD card<LineBreak/>
-                        • a blank full-size SD card (or microSD in an adapter), 2 to 32 GB<LineBreak/>
-                        • an SD card reader, about 10 GB of free disk space and an internet connection
-                    </TextBlock>
-                    <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Accent}" BorderThickness="2">
-                        <StackPanel>
-                            <TextBlock FontWeight="SemiBold" Foreground="{StaticResource Accent}" Margin="0,0,0,8"
-                                       Text="Read this before you continue"/>
-                            <TextBlock Style="{StaticResource Body}">
-                                Your factory card is the only way back to the original maps, and it can't be replaced. OpenLion only reads
-                                it and refuses to write to any card that looks like a factory card, but no software can rule out every
-                                mistake or hardware fault. Before you start, slide the factory card's lock switch to "locked", and keep
-                                the card safe once it has been copied.
-                            </TextBlock>
-                            <TextBlock Style="{StaticResource Body}">
-                                OpenLion is unofficial, free software, provided "as is" without warranty of any kind. It is not made,
-                                supported or endorsed by Holden, General Motors, Continental, HERE/Navteq or Whereis. You use it entirely
-                                at your own risk. The authors of OpenLion are not responsible for any damage or loss, including an erased
-                                or damaged factory card, a navigation unit that stops working, or wrong directions. Always follow road
-                                signs and drive safely; OpenStreetMap data can be incomplete or wrong.
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
-                    <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" FontSize="12">
-                        Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
-                    </TextBlock>
-                </StackPanel>
-            </ScrollViewer>
+                <CheckBox DockPanel.Dock="Bottom" IsChecked="{Binding Accepted}" Margin="0,12,0,0">
+                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                               Text="I have read the warning above, I understand the risks, and I accept that I use OpenLion at my own risk."/>
+                </CheckBox>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock Style="{StaticResource H1}" Text="New Maps for Your Holden iQ"/>
+                        <TextBlock Style="{StaticResource Body}">
+                            OpenLion makes an up-to-date map card for the Holden iQ sat-nav (VE Commodore Series II and related
+                            models) from OpenStreetMap, the free map built by volunteers.
+                        </TextBlock>
+                        <UniformGrid Columns="3" Margin="0,2,-10,0">
+                            <Border Style="{StaticResource Card}" Margin="0,0,10,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                               Text="1. Copy Your Factory Card"/>
+                                    <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                               Text="OpenLion only reads it, and checks every file."/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="0,0,10,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                               Text="2. Choose What to Include"/>
+                                    <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                               Text="Maps, plus optional extras like house numbers."/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="0,0,10,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                               Text="3. Make Your New Card"/>
+                                    <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                               Text="On a separate, blank SD card."/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                        <TextBlock Style="{StaticResource H2}" Text="What You'll Need"/>
+                        <TextBlock Style="{StaticResource Body}">
+                            • Your factory navigation SD card<LineBreak/>
+                            • A blank full-size SD card (or a microSD card in an adapter), 2 to 32 GB<LineBreak/>
+                            • An SD card reader, about 10 GB of free disk space and an internet connection
+                        </TextBlock>
+                        <Border Style="{StaticResource CardBad}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
+                                           Foreground="{StaticResource Bad}" Text="Read This Before You Continue"/>
+                                <TextBlock Style="{StaticResource Body}">
+                                    Your factory card is the only way back to the original maps, and it can't be replaced. OpenLion only reads
+                                    it and refuses to write to any card that looks like a factory card, but no software can rule out every
+                                    mistake or hardware fault. Before you insert it, slide the factory card's lock switch to "locked", and keep
+                                    the card safe once it has been copied.
+                                </TextBlock>
+                                <TextBlock Style="{StaticResource Wrap}">
+                                    OpenLion is unofficial, free software, provided "as is" without warranty of any kind. It is not made,
+                                    supported or endorsed by Holden, General Motors, Continental, HERE/Navteq or Whereis. You use it entirely
+                                    at your own risk. The authors of OpenLion are not responsible for any damage or loss, including an erased
+                                    or damaged factory card, a navigation unit that stops working, or wrong directions. Always follow road
+                                    signs and drive safely; OpenStreetMap data can be incomplete or wrong.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}"
+                                   Text="Map data © OpenStreetMap contributors, available under the Open Database License (ODbL)."/>
+                    </StackPanel>
+                </ScrollViewer>
             </DockPanel>
         </DataTemplate>
 
-        <!-- Step 2: factory card -->
+        <!-- Factory card -->
         <DataTemplate DataType="{x:Type vm:FactoryCardStep}">
-            <DockPanel>
+            <DockPanel Margin="0,0,16,0">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Style="{StaticResource H1}" Text="Insert your factory card"/>
+                    <TextBlock Style="{StaticResource H1}" Text="Insert Your Factory Card"/>
                     <TextBlock Style="{StaticResource Body}">
-                        Lock the factory card (slide its switch away from the gold contacts), then put it in the card reader.
-                        OpenLion looks for the iQ navigation folder and shows the card here.
+                        Lock the card first: slide its switch away from the gold contacts. Then put it in the card reader, and
+                        it will show up here.
                     </TextBlock>
-                    <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Good}"
+                    <Border Style="{StaticResource CardGood}"
                             Visibility="{Binding HasSavedCopy, Converter={StaticResource BoolToVis}}">
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="Use this copy" Command="{Binding UseSavedCopyCommand}"
-                                    VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <Button Style="{StaticResource Primary}" DockPanel.Dock="Right" Content="Use This Copy"
+                                    Command="{Binding UseSavedCopyCommand}" VerticalAlignment="Center" Margin="16,0,0,0"/>
                             <StackPanel>
-                                <TextBlock FontWeight="SemiBold" Text="Already copied to this PC"/>
-                                <TextBlock Text="{Binding SavedCopyText}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                           Foreground="{StaticResource Muted}"/>
-                                <TextBlock Text="No need to insert the factory card again." TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                <TextBlock FontWeight="SemiBold" Foreground="{StaticResource Good}"
+                                           Text="Already Copied to This PC"/>
+                                <TextBlock Style="{StaticResource Wrap}" Text="{Binding SavedCopyText}" Margin="0,4,0,0"/>
+                                <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                           Text="You don't need to insert the factory card again."/>
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Text="Waiting for a factory card…"
-                               Visibility="{Binding NoneFound, Converter={StaticResource BoolToVis}}"/>
-                    <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Text="{Binding LeftOutNote}"
-                               Visibility="{Binding HasLeftOut, Converter={StaticResource BoolToVis}}"/>
+                    <Border Style="{StaticResource CardInfo}"
+                            Visibility="{Binding NoneFound, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                   Text="Waiting for a factory card…"/>
+                    </Border>
+                    <Border Style="{StaticResource CardWarn}"
+                            Visibility="{Binding HasLeftOut, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Text="{Binding LeftOutNote}"/>
+                    </Border>
                 </StackPanel>
-                <ListBox ItemsSource="{Binding Candidates}" SelectedItem="{Binding Selected}" BorderThickness="0"
-                         Background="Transparent" HorizontalContentAlignment="Stretch"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox Style="{StaticResource CardList}" ItemsSource="{Binding Candidates}"
+                         SelectedItem="{Binding Selected, Mode=TwoWay}">
                     <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Border Style="{StaticResource Card}">
+                        <DataTemplate DataType="{x:Type vm:FactoryCandidate}">
+                            <Border Style="{StaticResource CardChoice}">
                                 <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" Text="{Binding Heading}"/>
-                                    <TextBlock Text="{Binding Version}" Margin="0,4,0,0"/>
-                                    <TextBlock Text="{Binding Databases}" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
-                                    <TextBlock Text="{Binding LockHint}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                               Text="{Binding Heading}"/>
+                                    <TextBlock Style="{StaticResource Wrap}" Text="{Binding Version}"/>
+                                    <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                               Text="{Binding Databases}"/>
+                                    <TextBlock Style="{StaticResource Wrap}" Text="{Binding LockHint}" Margin="0,6,0,0"/>
                                 </StackPanel>
                             </Border>
                         </DataTemplate>
@@ -129,580 +411,582 @@
             </DockPanel>
         </DataTemplate>
 
-        <!-- Step 3: copy + map format check -->
+        <!-- Copy + map format check -->
         <DataTemplate DataType="{x:Type vm:CopyCardStep}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource H1}" Text="Copy your factory card"/>
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource H1}" Text="Copy Your Factory Card"/>
                     <TextBlock Style="{StaticResource Body}">
-                        OpenLion copies your card to this PC, checks every file against the card, then checks that it
-                        understands this card's map format. It only reads the card. This takes a few minutes.
+                        OpenLion copies your card to this PC, checks every file, then checks that it understands this card's map
+                        format. It only reads the card. This takes a few minutes.
                     </TextBlock>
 
-                    <ProgressBar Height="10" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Margin="0,6,0,10"
-                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"
-                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"
-                               Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
-                    <Button Content="Cancel" Command="{Binding CancelCommand}" HorizontalAlignment="Left"
-                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+                    <Border Style="{StaticResource CardInfo}"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent, Mode=OneWay}" Margin="0,0,0,10"
+                                         AutomationProperties.Name="Copy progress"/>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                       Text="{Binding Detail}"/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
 
-                    <!-- Success -->
-                    <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Good}" BorderThickness="2"
+                    <Border Style="{StaticResource CardGood}"
                             Visibility="{Binding IsSuccess, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"
-                                       Foreground="{StaticResource Good}"/>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
                             <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
+                                       Foreground="{StaticResource Good}" Text="{Binding Status}"/>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                       Text="{Binding Detail}"/>
+                            <TextBlock Style="{StaticResource Wrap}"
                                        Text="You can now take the factory card out and put it somewhere safe. OpenLion doesn't need it again."/>
                         </StackPanel>
                     </Border>
 
-                    <!-- Failure -->
-                    <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Accent}" BorderThickness="2"
+                    <Border Style="{StaticResource CardBad}"
                             Visibility="{Binding IsFailed, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"
-                                       Foreground="{StaticResource Accent}"/>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
-                            <TextBlock Style="{StaticResource Body}">
-                                Your factory card has not been changed. Please report this so OpenLion can support your card:
-                            </TextBlock>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
+                                       Foreground="{StaticResource Bad}" Text="{Binding Status}"/>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                       Text="{Binding Detail}"/>
+                            <TextBlock Style="{StaticResource Body}"
+                                       Text="Your factory card has not been changed. Please report this so OpenLion can support your card:"/>
                             <TextBlock Style="{StaticResource Body}" Margin="16,0,0,10">
-                                1. Click <Bold>Open GitHub issue</Bold> (you'll need a free GitHub account).<LineBreak/>
+                                1. Press <Bold>Open GitHub Issue</Bold> (you'll need a free GitHub account).<LineBreak/>
                                 2. Fill in your car and card version.<LineBreak/>
-                                3. Click <Bold>Show report file</Bold> and drag the zip into the issue.
+                                3. Press <Bold>Show Report File</Bold> and drag the zip into the issue.
                             </TextBlock>
-                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" FontSize="12">
+                            <WrapPanel>
+                                <Button Style="{StaticResource Primary}" Content="Open GitHub Issue"
+                                        Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Copy Summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}">
                                 The report contains no map data: only your card's version files, a list of file names and
                                 checksums, and what went wrong. GitHub issues are public, so you can open the zip and check it first.
                             </TextBlock>
-                            <WrapPanel>
-                                <Button Content="Open GitHub issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,6"/>
-                                <Button Content="Show report file" Command="{Binding ShowReportCommand}" Margin="0,0,8,6"/>
-                                <Button Content="Copy summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,6"/>
-                            </WrapPanel>
                         </StackPanel>
                     </Border>
 
                     <TextBlock Style="{StaticResource Body}" Text="{Binding Status}"
                                Visibility="{Binding IsCancelled, Converter={StaticResource BoolToVis}}"/>
-                    <Button Content="Try again" Command="{Binding StartCommand}" HorizontalAlignment="Left"
+                    <Button Content="Try Again" Command="{Binding StartCommand}"
                             Visibility="{Binding CanRetry, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 4: OSM data -->
+        <!-- Maps: which countries, and their OpenStreetMap data -->
         <DataTemplate DataType="{x:Type vm:GetOsmStep}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource H1}" Text="Get the OpenStreetMap data"/>
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource H1}" Text="Choose Your Maps"/>
                     <TextBlock Style="{StaticResource Body}">
-                        The new maps are made from OpenStreetMap, the free map built by volunteers. OpenLion downloads
-                        each country's extract from Geofabrik, which updates them every day.
+                        The new maps are made from OpenStreetMap. OpenLion downloads the latest copy from Geofabrik, which updates
+                        it every day.
                     </TextBlock>
 
-                    <TextBlock FontWeight="SemiBold" Margin="0,4,0,6" Text="Which maps do you want on the card?"/>
-                    <ListBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}" IsEnabled="{Binding IsIdle}"
-                             BorderThickness="0" Background="Transparent" Margin="0,0,0,10"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <RadioButton IsChecked="{Binding IsSelected, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                                                         GroupName="Countries" Margin="0,0,0,6" VerticalContentAlignment="Center">
-                                                <TextBlock TextWrapping="Wrap">
-                                                    <Run Text="{Binding Label, Mode=OneWay}" FontWeight="SemiBold"/>
-                                                    <Run Text="  "/>
-                                                    <Run Text="{Binding Note, Mode=OneWay}" Foreground="{StaticResource Muted}"/>
-                                                </TextBlock>
-                                            </RadioButton>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
-                    </ListBox>
+                    <TextBlock Style="{StaticResource H2}" Text="Which Countries Do You Want on the Card?"/>
+                    <ListBox Style="{StaticResource CountryList}" ItemsSource="{Binding Choices}"
+                             SelectedItem="{Binding Choice, Mode=TwoWay}" IsEnabled="{Binding IsIdle}" Margin="0,0,0,10"/>
 
+                    <TextBlock Style="{StaticResource H2}" Text="Map Data"/>
                     <ItemsControl ItemsSource="{Binding Rows}">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate>
+                            <DataTemplate DataType="{x:Type vm:CountryOsm}">
                                 <Border Style="{StaticResource Card}">
-                                    <StackPanel>
-                                        <TextBlock FontWeight="SemiBold" Margin="0,0,0,4" Text="{Binding Title}"/>
-                                        <TextBlock Text="{Binding CachedText}" TextWrapping="Wrap">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding HasCached}" Value="True">
-                                                            <Setter Property="Foreground" Value="{StaticResource Good}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                        <TextBlock Text="{Binding RemoteText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                                        <Button Content="Use a file I already have…" Command="{Binding ImportCommand}"
-                                                HorizontalAlignment="Left" Margin="0,10,0,0"/>
-                                    </StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Use My Own File…"
+                                                Command="{Binding ImportCommand}" VerticalAlignment="Center"
+                                                Margin="16,0,0,0"/>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                                       Text="{Binding Title}"/>
+                                            <TextBlock Style="{StaticResource Cached}" Text="{Binding CachedText}"/>
+                                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding RemoteText}"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <StackPanel Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" Margin="0,4,0,10">
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"/>
-                        <ProgressBar Height="10" Value="{Binding Percent, Mode=OneWay}" Maximum="100"
-                                     IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" Margin="0,0,0,8"/>
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
-                        <Button Content="Cancel" Command="{Binding CancelCommand}" HorizontalAlignment="Left"/>
-                    </StackPanel>
-
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Error}" Foreground="{StaticResource Accent}"
-                               FontWeight="SemiBold" Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"/>
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Notice}" Foreground="{StaticResource Muted}"
-                               Visibility="{Binding HasNotice, Converter={StaticResource BoolToVis}}"/>
-
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActivityPanel}"/>
                     <WrapPanel Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}">
-                        <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,6"
+                        <Button Style="{StaticResource Primary}" Content="{Binding DownloadLabel}"
+                                Command="{Binding DownloadCommand}" Margin="0,0,8,8"
                                 Visibility="{Binding ShowDownload, Converter={StaticResource BoolToVis}}"/>
-                        <Button Content="Check again" Command="{Binding CheckCommand}" Margin="0,0,8,6"/>
+                        <Button Content="Check for Updates" Command="{Binding CheckCommand}" Margin="0,0,8,8"/>
                     </WrapPanel>
 
-                    <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,10,0,0">
+                    <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}"
+                               Margin="0,8,0,0">
                         Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
-                        Extracts provided by Geofabrik GmbH.
+                        Downloads provided by Geofabrik GmbH.
                     </TextBlock>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 5: optional speed zone data per state -->
+        <!-- Speed limits from governments, per state (optional) -->
         <DataTemplate DataType="{x:Type vm:SpeedDataStep}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource H1}" Text="Add extra speed limits (optional)"/>
+                <StackPanel Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource H1}" Text="Extra Speed Limits"/>
+                        <Border Style="{StaticResource Pill}"><TextBlock FontSize="12" Foreground="{StaticResource Muted}"
+                                                          Text="Optional"/></Border>
+                    </StackPanel>
                     <TextBlock Style="{StaticResource Body}">
-                        OpenStreetMap only has speed limits for about a third of roads. Some governments publish their
-                        official speed limits as open data. Tick one and OpenLion fills in the speed limits OpenStreetMap
-                        is missing there. Where OpenStreetMap already has a limit, it's kept.
-                    </TextBlock>
-                    <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}">
-                        School zones, shopping strips and other part-time limits are left out, because the data doesn't say
-                        when they apply. Always follow the road signs.
+                        OpenStreetMap only has speed limits for about a third of roads. Some governments publish their official
+                        limits, and OpenLion can use them to fill the gaps. OpenStreetMap's own limits are always kept.
                     </TextBlock>
 
-                    <Border Style="{StaticResource Card}" Visibility="{Binding NoChoices, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Style="{StaticResource Body}" Margin="0"
-                                   Text="There's no speed limit data to add for the maps on this card. Press Next to carry on."/>
+                    <Border Style="{StaticResource CardInfo}"
+                            Visibility="{Binding NoChoices, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}"
+                                   Text="There are no extra speed limits for the maps on this card. Press Next to carry on."/>
                     </Border>
 
                     <StackPanel Visibility="{Binding HasChoices, Converter={StaticResource BoolToVis}}">
-                        <TextBlock FontWeight="SemiBold" Margin="0,4,0,4" Text="{Binding ChoiceHeading, Mode=OneWay}"/>
-                        <TextBlock Style="{StaticResource Body}" Margin="0,0,0,8"
-                                   Text="{Binding AvailableNote, Mode=OneWay}"/>
+                        <TextBlock Style="{StaticResource H2}" Text="Where Do You Want Them?"/>
                         <ItemsControl ItemsSource="{Binding AvailableRows}" IsEnabled="{Binding IsIdle}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Style="{StaticResource Card}" Padding="12,5" Margin="0,0,0,4">
-                                        <StackPanel>
-                                            <CheckBox IsChecked="{Binding IsChecked}"
-                                                      VerticalContentAlignment="Center">
-                                                <TextBlock TextWrapping="Wrap">
-                                                    <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold"/>
-                                                    <Run Text="  "/>
-                                                    <Run Text="{Binding Note, Mode=OneWay}" Foreground="{StaticResource Muted}"/>
-                                                </TextBlock>
-                                            </CheckBox>
-                                            <TextBlock Margin="24,4,0,0" TextWrapping="Wrap"
-                                                       Visibility="{Binding ShowDetails, Converter={StaticResource BoolToVis}}">
-                                                <Run Text="{Binding CachedText, Mode=OneWay}">
-                                                    <Run.Style>
-                                                        <Style TargetType="Run">
-                                                            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding HasCached}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{StaticResource Good}"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Run.Style>
-                                                </Run>
-                                                <Run Text="  "/>
-                                                <Run Text="{Binding RemoteText, Mode=OneWay}"/>
-                                            </TextBlock>
-                                        </StackPanel>
+                                <DataTemplate DataType="{x:Type vm:SpeedZoneRow}">
+                                    <Border Style="{StaticResource Card}" Padding="14,6" Margin="0,0,0,6">
+                                        <CheckBox IsChecked="{Binding IsChecked}"
+                                                  AutomationProperties.Name="{Binding Title}">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                                           Text="{Binding Title}"/>
+                                                <TextBlock Style="{StaticResource Wrap}"
+                                                           Foreground="{StaticResource Muted}" Text="{Binding Note}"/>
+                                                <StackPanel Visibility="{Binding ShowDetails, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Style="{StaticResource Cached}" Text="{Binding CachedText}"/>
+                                                    <TextBlock Style="{StaticResource Wrap}" Text="{Binding RemoteText}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </CheckBox>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Border Style="{StaticResource Card}" Padding="12,8"
-                                Visibility="{Binding ShowOtherStates, Converter={StaticResource BoolToVis}}">
-                            <StackPanel>
-                                <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap"
-                                           Text="{Binding NotOpenNote, Mode=OneWay}"/>
-                            </StackPanel>
-                        </Border>
+                        <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Margin="0,4,0,10"
+                                   Text="{Binding NotOpenNote}"
+                                   Visibility="{Binding ShowOtherStates, Converter={StaticResource BoolToVis}}"/>
 
-                        <StackPanel Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" Margin="0,4,0,10">
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"/>
-                            <ProgressBar Height="10" Value="{Binding Percent, Mode=OneWay}" Maximum="100"
-                                         IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" Margin="0,0,0,8"/>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
-                            <Button Content="Cancel" Command="{Binding CancelCommand}" HorizontalAlignment="Left"/>
-                        </StackPanel>
-
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Error}" Foreground="{StaticResource Accent}"
-                                   FontWeight="SemiBold" Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"/>
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Notice}" Foreground="{StaticResource Muted}"
-                                   Visibility="{Binding HasNotice, Converter={StaticResource BoolToVis}}"/>
-
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActivityPanel}"/>
                         <WrapPanel Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}">
-                            <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,6"
+                            <Button Style="{StaticResource Primary}" Content="{Binding DownloadLabel}"
+                                    Command="{Binding DownloadCommand}" Margin="0,0,8,8"
                                     Visibility="{Binding ShowDownload, Converter={StaticResource BoolToVis}}"/>
-                            <Button Content="Check again" Command="{Binding CheckCommand}" Margin="0,0,8,6"/>
+                            <Button Content="Check for Updates" Command="{Binding CheckCommand}" Margin="0,0,8,8"/>
                         </WrapPanel>
 
-                        <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,10,0,0"
+                        <TextBlock Style="{StaticResource Body}" FontSize="12" Foreground="{StaticResource Muted}"
+                                   Margin="0,8,0,6">
+                            School zones, shopping strips and other part-time limits are left out, because the data doesn't say when
+                            they apply. Always follow the road signs.
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}"
                                    Text="{Binding Credits}"/>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 6: house numbers from G-NAF (optional) -->
+        <!-- Speed cameras, school zones and level crossings (optional) -->
+        <DataTemplate DataType="{x:Type vm:RoadWarningsStep}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource H1}" Text="Road Warnings"/>
+                        <Border Style="{StaticResource Pill}"><TextBlock FontSize="12" Foreground="{StaticResource Muted}"
+                                                          Text="Optional"/></Border>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Body}">
+                        Choose what your unit can warn you about. The factory maps had both. There's nothing to download now:
+                        OpenLion gets the latest lists when the build starts.
+                    </TextBlock>
+
+                    <Border Style="{StaticResource Card}">
+                        <CheckBox IsChecked="{Binding SpeedCameras}" AutomationProperties.Name="Speed Cameras">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Text="Speed Cameras"/>
+                                <TextBlock Style="{StaticResource Wrap}"
+                                           Text="Fixed speed, red-light and point-to-point cameras."/>
+                                <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                           Text="{Binding CameraNote}" Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <CheckBox IsChecked="{Binding RoadAlerts}"
+                                  AutomationProperties.Name="School Zones and Level Crossings">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                           Text="School Zones and Level Crossings"/>
+                                <TextBlock Style="{StaticResource Wrap}"
+                                           Text="Where a road enters a school zone or crosses a railway line."/>
+                                <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                           Text="{Binding AlertNote}" Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                    </Border>
+                    <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}"
+                               Text="Some will be missing or out of date, so always follow the road signs."/>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
+        <!-- House numbers from G-NAF (optional) -->
         <DataTemplate DataType="{x:Type vm:HouseNumbersStep}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource H1}" Text="House numbers"/>
-                    <TextBlock Style="{StaticResource Body}">
-                        OpenStreetMap has house numbers on about a third of Australia's streets. The Australian
-                        government's address file, G-NAF, lists every address in the country. OpenLion uses
-                        OpenStreetMap's numbers first and fills the rest from G-NAF, so address search can take you
-                        to a house number on far more streets (about three quarters of them).
-                    </TextBlock>
-
-                    <TextBlock Style="{StaticResource Body}" Visibility="{Binding NoAustralia, Converter={StaticResource BoolToVis}}">
-                        G-NAF only covers Australia, and Australia isn't on this card, so there's nothing to choose here.
-                        New Zealand's house numbers and suburbs come from LINZ automatically when the maps are built.
-                        Press Next.
-                    </TextBlock>
+                <StackPanel Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource H1}" Text="House Numbers"/>
+                        <Border Style="{StaticResource Pill}"><TextBlock FontSize="12" Foreground="{StaticResource Muted}"
+                                                          Text="Optional"/></Border>
+                    </StackPanel>
 
                     <StackPanel Visibility="{Binding AustraliaOnCard, Converter={StaticResource BoolToVis}}">
-                        <CheckBox IsChecked="{Binding Wanted}" IsEnabled="{Binding IsIdle}" Margin="0,4,0,10"
-                                  VerticalContentAlignment="Center">
-                            <TextBlock TextWrapping="Wrap">
-                                <Run Text="Add house numbers from G-NAF" FontWeight="SemiBold"/>
-                                <Run Text="  "/>
-                                <Run Text="About 1.9 GB to download, updated every three months. Adds a few minutes to the build."
-                                     Foreground="{StaticResource Muted}"/>
-                            </TextBlock>
-                        </CheckBox>
-
-                        <Border Style="{StaticResource Card}" Visibility="{Binding Wanted, Converter={StaticResource BoolToVis}}">
-                            <StackPanel>
-                                <TextBlock FontWeight="SemiBold" Margin="0,0,0,4" Text="G-NAF, Australia's national address file"/>
-                                <TextBlock Text="{Binding CachedText}" TextWrapping="Wrap">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding HasCached}" Value="True">
-                                                    <Setter Property="Foreground" Value="{StaticResource Good}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding RemoteText}" TextWrapping="Wrap" Margin="0,8,0,0"/>
-                                <Button Content="Use a file I already have…" Command="{Binding ImportCommand}"
-                                        HorizontalAlignment="Left" Margin="0,10,0,0"/>
-                            </StackPanel>
+                        <TextBlock Style="{StaticResource Body}">
+                            OpenStreetMap has house numbers on about a third of Australia's streets. G-NAF, the Australian
+                            government's address file, brings that to about three quarters, so address search can take you to the
+                            right house far more often. OpenStreetMap's own numbers are always kept.
+                        </TextBlock>
+                        <Border Style="{StaticResource Card}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Use My Own File…"
+                                        Command="{Binding ImportCommand}" VerticalAlignment="Center" Margin="16,0,0,0"
+                                        Visibility="{Binding Wanted, Converter={StaticResource BoolToVis}}"/>
+                                <CheckBox IsChecked="{Binding Wanted}" IsEnabled="{Binding IsIdle}"
+                                          AutomationProperties.Name="Australian House Numbers (G-NAF)">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                                   Text="Australian House Numbers (G-NAF)"/>
+                                        <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                                   Text="About 1.9 GB to download, updated every three months. Adds a few minutes to the build."/>
+                                        <StackPanel Visibility="{Binding Wanted, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Style="{StaticResource Cached}" Text="{Binding CachedText}"/>
+                                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding RemoteText}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </CheckBox>
+                            </DockPanel>
                         </Border>
+                    </StackPanel>
 
-                        <StackPanel Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" Margin="0,4,0,10">
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"/>
-                            <ProgressBar Height="10" Value="{Binding Percent, Mode=OneWay}" Maximum="100"
-                                         IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" Margin="0,0,0,8"/>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
-                            <Button Content="Cancel" Command="{Binding CancelCommand}" HorizontalAlignment="Left"/>
+                    <Border Style="{StaticResource CardInfo}"
+                            Visibility="{Binding NewZealandOnCard, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                       Text="New Zealand House Numbers (LINZ)"/>
+                            <TextBlock Style="{StaticResource Wrap}">
+                                New Zealand's house numbers and suburbs are always included. They come from LINZ, the official address
+                                and suburb lists, when the maps are built. The first time takes a few minutes.
+                            </TextBlock>
                         </StackPanel>
+                    </Border>
 
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Error}" Foreground="{StaticResource Accent}"
-                                   FontWeight="SemiBold" Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"/>
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Notice}" Foreground="{StaticResource Muted}"
-                                   Visibility="{Binding HasNotice, Converter={StaticResource BoolToVis}}"/>
-
+                    <StackPanel Visibility="{Binding AustraliaOnCard, Converter={StaticResource BoolToVis}}">
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActivityPanel}"/>
                         <WrapPanel Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}">
-                            <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,6"
+                            <Button Style="{StaticResource Primary}" Content="{Binding DownloadLabel}"
+                                    Command="{Binding DownloadCommand}" Margin="0,0,8,8"
                                     Visibility="{Binding ShowDownload, Converter={StaticResource BoolToVis}}"/>
-                            <Button Content="Check again" Command="{Binding CheckCommand}" Margin="0,0,8,6"
+                            <Button Content="Check for Updates" Command="{Binding CheckCommand}" Margin="0,0,8,8"
                                     Visibility="{Binding Wanted, Converter={StaticResource BoolToVis}}"/>
                         </WrapPanel>
-
-                        <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,10,0,0"
-                                   Text="{Binding Credit}"/>
+                        <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}"
+                                   Margin="0,8,0,0" Text="{Binding Credit}"/>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 7: voice (optional) -->
+        <!-- Voice (optional) -->
         <DataTemplate DataType="{x:Type vm:VoiceStep}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource H1}" Text="Voice"/>
+                <StackPanel Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource H1}" Text="Voice"/>
+                        <Border Style="{StaticResource Pill}"><TextBlock FontSize="12" Foreground="{StaticResource Muted}"
+                                                          Text="Optional"/></Border>
+                    </StackPanel>
                     <TextBlock Style="{StaticResource Body}">
-                        Keep the voice your unit came with, or give it a new one. Press Play to hear each voice
-                        saying a few instructions, the way the unit would say them.
+                        Keep the voice your unit came with, or give it a new one. Press Play to hear each voice saying a few
+                        instructions, the way the unit would say them.
                     </TextBlock>
 
                     <ItemsControl ItemsSource="{Binding Options}" IsEnabled="{Binding IsIdle}">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Style="{StaticResource Card}" Padding="12,8" Margin="0,0,0,6">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel>
-                                            <RadioButton IsChecked="{Binding IsSelected}" VerticalContentAlignment="Center"
-                                                         AutomationProperties.Name="{Binding Name}">
+                            <DataTemplate DataType="{x:Type vm:VoiceOption}">
+                                <Border Style="{StaticResource Card}" Padding="14,8">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="▶ Play" Command="{Binding PlayCommand}"
+                                                VerticalAlignment="Top" Margin="16,4,0,0"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='Play a sample of {0}'}"/>
+                                        <RadioButton IsChecked="{Binding IsSelected}"
+                                                     AutomationProperties.Name="{Binding Name}">
+                                            <StackPanel>
                                                 <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="Contains swearing" Foreground="{StaticResource Accent}" FontWeight="SemiBold"
-                                                               FontSize="12" Margin="10,1,0,0" VerticalAlignment="Center"
+                                                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                                               Text="{Binding Name}"/>
+                                                    <TextBlock FontWeight="SemiBold" FontSize="12"
+                                                               Foreground="{StaticResource Bad}" Text="Contains Swearing"
+                                                               Margin="10,1,0,0" VerticalAlignment="Center"
                                                                Visibility="{Binding IsExplicit, Converter={StaticResource BoolToVis}}"/>
                                                 </StackPanel>
-                                            </RadioButton>
-                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="20,4,0,0"/>
-                                            <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="20,4,0,0">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsReady}" Value="True">
-                                                                <Setter Property="Foreground" Value="{StaticResource Good}"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding IsStock}" Value="True">
-                                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                            <TextBlock Text="{Binding Credit}" FontSize="12" Foreground="{StaticResource Muted}"
-                                                       TextWrapping="Wrap" Margin="20,4,0,0"
-                                                       Visibility="{Binding HasCredit, Converter={StaticResource BoolToVis}}"/>
-                                        </StackPanel>
-                                        <Button Grid.Column="1" Content="▶ Play" Command="{Binding PlayCommand}"
-                                                VerticalAlignment="Top" Margin="12,0,0,0"
-                                                AutomationProperties.Name="{Binding Name, StringFormat='Play a sample of {0}'}"/>
-                                    </Grid>
+                                                <TextBlock Style="{StaticResource Wrap}" Text="{Binding Description}"/>
+                                                <TextBlock Style="{StaticResource VoiceStatus}"
+                                                           Text="{Binding StatusText}"
+                                                           Visibility="{Binding HasStatus, Converter={StaticResource BoolToVis}}"/>
+                                                <TextBlock Style="{StaticResource Wrap}" FontSize="12"
+                                                           Foreground="{StaticResource Muted}" Text="{Binding Credit}"
+                                                           Visibility="{Binding HasCredit, Converter={StaticResource BoolToVis}}"/>
+                                            </StackPanel>
+                                        </RadioButton>
+                                    </DockPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Content="Stop playing" Command="{Binding StopCommand}" HorizontalAlignment="Left" Margin="0,2,0,10"/>
 
-                    <Border Style="{StaticResource Card}" Visibility="{Binding CustomChosen, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Style="{StaticResource Body}" Margin="0" FontWeight="SemiBold" Text="{Binding LanguageNote}"/>
+                    <Border Style="{StaticResource CardWarn}"
+                            Visibility="{Binding CustomChosen, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Text="{Binding LanguageNote}"/>
                     </Border>
 
-                    <StackPanel Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" Margin="0,4,0,10">
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"/>
-                        <ProgressBar Height="10" Value="{Binding Percent, Mode=OneWay}" Maximum="100"
-                                     IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" Margin="0,0,0,8"/>
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
-                        <Button Content="Cancel" Command="{Binding CancelCommand}" HorizontalAlignment="Left"/>
-                    </StackPanel>
-
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Error}" Foreground="{StaticResource Accent}"
-                               FontWeight="SemiBold" Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}"/>
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Notice}" Foreground="{StaticResource Muted}"
-                               Visibility="{Binding HasNotice, Converter={StaticResource BoolToVis}}"/>
-
-                    <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" HorizontalAlignment="Left"
-                            Visibility="{Binding ShowDownload, Converter={StaticResource BoolToVis}}"/>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActivityPanel}"/>
+                    <WrapPanel>
+                        <Button Style="{StaticResource Primary}" Content="{Binding DownloadLabel}"
+                                Command="{Binding DownloadCommand}" Margin="0,0,8,8"
+                                Visibility="{Binding ShowDownload, Converter={StaticResource BoolToVis}}"/>
+                        <Button Content="Stop Playing" Command="{Binding StopCommand}" Margin="0,0,8,8"
+                                Visibility="{Binding HasPlayed, Converter={StaticResource BoolToVis}}"/>
+                    </WrapPanel>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 8: build -->
+        <!-- Build -->
         <DataTemplate DataType="{x:Type vm:BuildMapsStep}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Style="{StaticResource H1}" Text="Build the new maps"/>
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource H1}" Text="Build Your New Maps"/>
+                    <TextBlock Style="{StaticResource Body}" Text="{Binding Intro}"
+                               Visibility="{Binding CanStart, Converter={StaticResource BoolToVis}}"/>
 
-                    <StackPanel Visibility="{Binding IsReady, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Intro}"/>
-                    </StackPanel>
-
-                    <!-- Speed camera sources: before, during and after the build -->
-                    <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Muted}" BorderThickness="1"
-                            Visibility="{Binding HasCameraNote, Converter={StaticResource BoolToVis}}">
+                    <!-- Running, done, failed or stopped -->
+                    <Border Style="{StaticResource CardInfo}"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="Speed cameras"/>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding CameraNote}" Margin="0"/>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent, Mode=OneWay}" Margin="0,0,0,10"
+                                         AutomationProperties.Name="Build progress"/>
+                            <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}">
+                                <Run Text="{Binding Detail, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding Elapsed, Mode=OneWay}"/>
+                            </TextBlock>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                       Text="The bar moves by the usual time of each stage, so it may pause or jump."/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
                         </StackPanel>
                     </Border>
-
-                    <!-- School zones, level crossings and New Zealand's LINZ data: before, during and after -->
-                    <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Muted}" BorderThickness="1"
-                            Visibility="{Binding HasAlertNote, Converter={StaticResource BoolToVis}}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="School zones and level crossings"/>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding AlertNote}" Margin="0"/>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}" BorderBrush="#C9A227" BorderThickness="2"
-                            Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Warning}" Margin="0"/>
-                    </Border>
-
-                    <!-- Running -->
-                    <StackPanel Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"/>
-                        <ProgressBar Height="10" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Margin="0,0,0,8"/>
-                        <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}">
-                            <Run Text="{Binding Detail, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding Elapsed, Mode=OneWay}"/>
-                        </TextBlock>
-                        <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
-                                   Text="The bar moves by the usual time of each stage, so it may pause or jump."/>
-                        <Button Content="Cancel" Command="{Binding CancelCommand}" HorizontalAlignment="Left"/>
-                    </StackPanel>
-
-                    <!-- Done -->
-                    <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Good}" BorderThickness="2"
+                    <Border Style="{StaticResource CardGood}"
                             Visibility="{Binding IsDone, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"
-                                       Foreground="{StaticResource Good}"/>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}" Margin="0"/>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                       Foreground="{StaticResource Good}" Text="{Binding Status}"/>
+                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding Detail}"/>
                         </StackPanel>
                     </Border>
-
-                    <!-- Failed -->
-                    <Border Style="{StaticResource Card}" BorderBrush="{StaticResource Accent}" BorderThickness="2"
+                    <Border Style="{StaticResource CardBad}"
                             Visibility="{Binding IsFailed, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"
-                                       Foreground="{StaticResource Accent}"/>
-                            <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
+                                       Foreground="{StaticResource Bad}" Text="{Binding Status}"/>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                       Text="{Binding Detail}"/>
                             <TextBlock Style="{StaticResource Body}">
-                                Your factory card has not been changed. If it fails again, please report it: click
-                                <Bold>Open GitHub issue</Bold>, then <Bold>Show report file</Bold> and drag the zip into the issue.
+                                Your factory card has not been changed. If it fails again, please report it: press
+                                <Bold>Open GitHub Issue</Bold>, then <Bold>Show Report File</Bold> and drag the zip into the issue.
                                 The report contains no map data.
                             </TextBlock>
                             <WrapPanel>
-                                <Button Content="Open GitHub issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,6"/>
-                                <Button Content="Show report file" Command="{Binding ShowReportCommand}" Margin="0,0,8,6"/>
-                                <Button Content="Copy summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,6"/>
+                                <Button Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Copy Summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,8"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>
+                    <Border Style="{StaticResource CardInfo}"
+                            Visibility="{Binding IsCancelled, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Text="{Binding Status}"/>
+                    </Border>
+                    <Border Style="{StaticResource CardWarn}"
+                            Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Text="{Binding Warning}"/>
+                    </Border>
 
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Status}"
-                               Visibility="{Binding IsCancelled, Converter={StaticResource BoolToVis}}"/>
-                    <Button Content="{Binding StartLabel}" Command="{Binding StartCommand}" HorizontalAlignment="Left"
-                            Visibility="{Binding IsIdleOrFailed, Converter={StaticResource BoolToVis}}"/>
+                    <!-- Every choice from the steps before -->
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H2}" Margin="0,0,0,6" Text="What's Going on the Card"/>
+                            <ItemsControl ItemsSource="{Binding Summary}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:SummaryRow}">
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock Foreground="{StaticResource Muted}" DockPanel.Dock="Left"
+                                                       Width="250" LineHeight="20" Text="{Binding Label}"/>
+                                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding Value}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- What the build really used -->
+                    <Border Style="{StaticResource Card}"
+                            Visibility="{Binding HasCameraNote, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Text="Speed Cameras"/>
+                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding CameraNote}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}"
+                            Visibility="{Binding HasAlertNote, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Text="{Binding AlertHeading}"/>
+                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding AlertNote}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- MY13 cards only: the optional, experimental map program repair -->
+                    <Border Style="{StaticResource CardWarn}"
+                            Visibility="{Binding ShowRepair, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
+                                       Text="Repair the Map Program (Optional, Experimental)"/>
+                            <TextBlock Style="{StaticResource Body}" Text="{x:Static vm:BuildMapsStep.RepairOffer}"/>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
+                                       Text="{x:Static vm:BuildMapsStep.RepairDisclaimer}"/>
+                            <CheckBox IsChecked="{Binding WantsRepair}">
+                                <TextBlock Style="{StaticResource Wrap}"
+                                           Text="Repair the map program on my new card. I understand the risks."/>
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
+
+                    <Button Style="{StaticResource Primary}" Content="{Binding StartLabel}"
+                            Command="{Binding StartCommand}"
+                            Visibility="{Binding CanStart, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="Build Again" Command="{Binding StartCommand}"
+                            Visibility="{Binding CanRebuild, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 9: write card -->
+        <!-- Write card -->
         <DataTemplate DataType="{x:Type vm:WriteCardStep}">
-            <DockPanel>
+            <DockPanel Margin="0,0,16,0">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Style="{StaticResource H1}" Text="Write the new card"/>
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding BuildText}" FontWeight="SemiBold"/>
-                    <Border Style="{StaticResource Card}" Visibility="{Binding OldCopy, Converter={StaticResource BoolToVis}}">
-                        <TextBlock Style="{StaticResource Body}" Margin="0" Foreground="{StaticResource Accent}"
-                                   Text="{Binding OldCopyText}"/>
+                    <TextBlock Style="{StaticResource H1}" Text="Write Your New Card"/>
+                    <Border Style="{StaticResource CardBad}"
+                            Visibility="{Binding OldCopy, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Text="{Binding OldCopyText}"/>
                     </Border>
                     <StackPanel Visibility="{Binding IsChoosing, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding BuildText}"/>
                         <TextBlock Style="{StaticResource Body}">
-                            Remove the factory card and put it somewhere safe. Then insert a blank FAT32 SD card.
-                            OpenLion checks every drive and only writes to one that is clearly a spare card. Click the card to choose it.
+                            1. Remove the factory card and put it somewhere safe.<LineBreak/>
+                            2. Insert a blank SD card, formatted as FAT32.<LineBreak/>
+                            3. Choose the card below. OpenLion checks every drive and only writes to one that is clearly a spare card.
                         </TextBlock>
-                        <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Text="Waiting for a blank card…"
-                                   Visibility="{Binding NoneFound, Converter={StaticResource BoolToVis}}"/>
+                        <Border Style="{StaticResource CardInfo}"
+                                Visibility="{Binding NoneFound, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
+                                       Text="Waiting for a blank card…"/>
+                        </Border>
                     </StackPanel>
+
+                    <Border Style="{StaticResource CardInfo}"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent, Mode=OneWay}" Margin="0,0,0,10"
+                                         AutomationProperties.Name="Write progress"/>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                       Text="{Binding Detail}"/>
+                            <TextBlock Style="{StaticResource Body}" Text="Don't remove the card until this finishes."/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardGood}"
+                            Visibility="{Binding IsDone, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                       Foreground="{StaticResource Good}" Text="{Binding Status}"/>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                       Text="{Binding Detail}"/>
+                            <TextBlock Style="{StaticResource H2}" Text="What to Do Next"/>
+                            <TextBlock Style="{StaticResource Body}">
+                                1. Eject the card in File Explorer (right-click it, Eject) before you take it out.<LineBreak/>
+                                2. With the car switched off, put the new card in the navigation slot. Then start the car and wait for the map.<LineBreak/>
+                                3. Check a street built after 2010, plan a route and try an address search.<LineBreak/>
+                                4. If anything is wrong, put the factory card back: it's unchanged.
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBad}"
+                            Visibility="{Binding IsFailed, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
+                                       Foreground="{StaticResource Bad}" Text="{Binding Error}"/>
+                            <Button Content="Try Again" Command="{Binding AgainCommand}"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <!-- Confirm and write -->
-                <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding IsChoosing, Converter={StaticResource BoolToVis}}">
-                    <StackPanel Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}}" Margin="0,6,0,0">
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding ConfirmPrompt}" FontWeight="SemiBold"/>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBox Text="{Binding ConfirmLetter, UpdateSourceTrigger=PropertyChanged}" Width="60"
-                                     FontSize="16" Padding="4,2" MaxLength="2" VerticalContentAlignment="Center"/>
-                            <Button Content="Write card" Command="{Binding WriteCommand}" Margin="10,0,0,0"/>
+                <StackPanel DockPanel.Dock="Bottom"
+                            Visibility="{Binding IsChoosing, Converter={StaticResource BoolToVis}}">
+                    <Border Style="{StaticResource CardWarn}" Margin="0,10,0,0"
+                            Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding ConfirmPrompt}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox Text="{Binding ConfirmLetter, UpdateSourceTrigger=PropertyChanged}" Width="60"
+                                         FontSize="16" VerticalContentAlignment="Center"
+                                         AutomationProperties.Name="Type the drive letter to confirm" MaxLength="2"
+                                         Padding="4,2"/>
+                                <Button Style="{StaticResource Primary}" Content="Write Card"
+                                        Command="{Binding WriteCommand}" Margin="10,0,0,0"/>
+                            </StackPanel>
                         </StackPanel>
-                    </StackPanel>
+                    </Border>
                 </StackPanel>
 
-                <!-- Writing / done / failed -->
-                <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold"/>
-                    <ProgressBar Height="10" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Margin="0,0,0,8"/>
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
-                    <TextBlock Style="{StaticResource Body}" Text="Don't remove the card until this finishes."/>
-                    <Button Content="Cancel" Command="{Binding CancelCommand}" HorizontalAlignment="Left"/>
-                </StackPanel>
-                <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" BorderBrush="{StaticResource Good}" BorderThickness="2"
-                        Visibility="{Binding IsDone, Converter={StaticResource BoolToVis}}">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" FontWeight="SemiBold" Foreground="{StaticResource Good}"/>
-                        <TextBlock Style="{StaticResource Body}" Text="{Binding Detail}" Foreground="{StaticResource Muted}"/>
-                        <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="Next:"/>
-                        <TextBlock Style="{StaticResource Body}" Margin="16,0,0,0">
-                            1. Eject the card in File Explorer (right-click it, Eject) before pulling it out.<LineBreak/>
-                            2. With the car switched off, put the new card in the nav slot. Then start the car and wait for the map.<LineBreak/>
-                            3. Check a street built after 2010, plan a route and try an address search.<LineBreak/>
-                            4. If anything is wrong, put the factory card back: it's unchanged.
-                        </TextBlock>
-                    </StackPanel>
-                </Border>
-                <StackPanel DockPanel.Dock="Bottom" Visibility="{Binding IsFailed, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Style="{StaticResource Body}" Text="{Binding Error}" FontWeight="SemiBold" Foreground="{StaticResource Accent}"/>
-                    <Button Content="Try again" Command="{Binding AgainCommand}" HorizontalAlignment="Left"/>
-                </StackPanel>
-
-                <ListBox ItemsSource="{Binding Targets}" SelectedItem="{Binding Selected}" BorderThickness="0"
-                         Background="Transparent" HorizontalContentAlignment="Stretch"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         IsEnabled="{Binding IsChoosing}"
+                <ListBox Style="{StaticResource CardList}" ItemsSource="{Binding Targets}"
+                         SelectedItem="{Binding Selected, Mode=TwoWay}"
                          Visibility="{Binding IsChoosing, Converter={StaticResource BoolToVis}}">
                     <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Border Style="{StaticResource Card}">
+                        <DataTemplate DataType="{x:Type vm:TargetCandidate}">
+                            <Border Style="{StaticResource CardChoice}">
                                 <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" Text="{Binding Heading}"/>
-                                    <TextBlock Text="{Binding Verdict}" Margin="0,4,0,4" FontWeight="SemiBold">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Allowed}" Value="True">
-                                                        <Setter Property="Foreground" Value="{StaticResource Good}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                               Text="{Binding Heading}"/>
+                                    <TextBlock Style="{StaticResource Verdict}" Text="{Binding Verdict}"/>
                                     <ItemsControl ItemsSource="{Binding Reasons}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <TextBlock Text="{Binding StringFormat='• {0}'}" TextWrapping="Wrap"/>
+                                                <TextBlock Style="{StaticResource Wrap}"
+                                                           Text="{Binding StringFormat='• {0}'}"/>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -716,45 +1000,55 @@
     </Window.Resources>
 
     <DockPanel>
-        <!-- Step list -->
-        <Border DockPanel.Dock="Left" Width="200" Background="#F1EFE8" BorderBrush="#DDDCD6" BorderThickness="0,0,1,0">
-            <StackPanel Margin="16,20">
-                <StackPanel Margin="0,0,0,24">
-                    <Image Source="Assets/logo-256.png" Width="120" Height="120" HorizontalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="HighQuality"/>
-                    <TextBlock Text="OpenLion" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Brand}"
-                               HorizontalAlignment="Center" Margin="0,10,0,0"/>
+        <!-- List of steps -->
+        <Border DockPanel.Dock="Left" Width="236" Background="#F1EFE8" BorderBrush="{StaticResource Line}"
+                BorderThickness="0,0,1,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="20,20,16,20">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
+                        <Image Source="Assets/logo-256.png" Width="52" Height="52"
+                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <TextBlock Text="OpenLion" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Brand}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Steps}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:StepViewModel}">
+                                <StackPanel>
+                                    <TextBlock FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource Muted}"
+                                               Text="{Binding Section}"
+                                               Visibility="{Binding HasSection, Converter={StaticResource BoolToVis}}"
+                                               Margin="0,16,0,4"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,5">
+                                        <Border Style="{StaticResource Marker}">
+                                            <TextBlock Style="{StaticResource MarkerText}" Text="{Binding Marker}"/>
+                                        </Border>
+                                        <TextBlock Style="{StaticResource StepTitle}" Text="{Binding Title}"
+                                                   VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
-                <ItemsControl x:Name="StepList" ItemsSource="{Binding Steps}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Title}" Margin="0,6">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                                <Setter Property="Foreground" Value="Black"/>
-                                                <Setter Property="FontWeight" Value="SemiBold"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
+            </ScrollViewer>
         </Border>
 
-        <!-- Buttons -->
-        <Border DockPanel.Dock="Bottom" BorderBrush="#DDDCD6" BorderThickness="0,1,0,0" Padding="24,12">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="Back" Command="{Binding BackCommand}" Margin="0,0,10,0"/>
-                <Button Content="Next" Command="{Binding NextCommand}" IsDefault="True"/>
-            </StackPanel>
+        <!-- Back and Next, and why Next is greyed out -->
+        <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="Back" Command="{Binding BackCommand}"
+                            Visibility="{Binding HasBack, Converter={StaticResource BoolToVis}}"/>
+                    <Button Style="{StaticResource Primary}" Content="Next" Command="{Binding NextCommand}"
+                            IsDefault="True" Margin="10,0,0,0"
+                            Visibility="{Binding HasNext, Converter={StaticResource BoolToVis}}"/>
+                </StackPanel>
+                <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}" Text="{Binding NextHint}"
+                           VerticalAlignment="Center" Margin="0,0,16,0"/>
+            </DockPanel>
         </Border>
 
-        <ContentControl Content="{Binding Current}" Margin="28,24,28,12"/>
+        <ContentControl Content="{Binding Current}" Margin="28,24,12,12"/>
     </DockPanel>
 </Window>

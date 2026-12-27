@@ -52,20 +52,12 @@ public static class RoadAlerts
 
     static string Date(DateOnly d) => d.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
 
-    /// <summary>Before a build: where the warnings and New Zealand's addresses will come from.</summary>
-    public static string Preview(IEnumerable<MapCountry> countries)
-    {
-        var list = countries.ToList();
-        var parts = new List<string>();
-        if (list.Any(c => c.Code == "AU"))
-            parts.Add($"School zones for {Places(OfficialSchoolZones)} and level crossings for {Places(OfficialCrossings)} " +
-                      "are downloaded fresh from the official lists when the build starts. Everywhere else they come " +
-                      "from OpenStreetMap, and OpenStreetMap's level crossings are used everywhere too.");
-        if (list.Any(c => c.Code == "NZ"))
-            parts.Add("New Zealand's house numbers and suburbs come from LINZ, the official address and suburb " +
-                      "lists (downloaded once a month: the first time takes a few minutes).");
-        return string.Join(" ", parts);
-    }
+    /// <summary>Before a build: where the warnings will come from.</summary>
+    public static string Preview(IEnumerable<MapCountry> countries) =>
+        countries.Any(c => c.Code == "AU")
+            ? $"School zones for {Places(OfficialSchoolZones)}, and extra level crossings for {Places(OfficialCrossings)}, " +
+              "are downloaded fresh from the official lists when the build starts. The rest come from OpenStreetMap."
+            : "These come from OpenStreetMap.";
 
     /// <summary>During and after a build: what the engine actually used.</summary>
     public static string Describe(GovDataReport report)

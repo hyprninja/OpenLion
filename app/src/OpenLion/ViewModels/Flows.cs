@@ -10,7 +10,7 @@ namespace OpenLion.ViewModels;
 public static class Flows
 {
     public static readonly StateFlow<ActivityState> Activity = new("activity",
-        "The foreground job on a download step (Get OSM data, Speed data, House numbers, Voice): a download, " +
+        "The foreground job on a download step (Maps, Speed Limits, House Numbers, Voice): a download, " +
         "an import, or an immediate problem such as a missing engine. Checking what's online runs alongside it " +
         "(IsChecking) and is not part of this machine. A stop is not a failure: it shows a neutral notice.",
         ActivityState.Idle,
@@ -20,7 +20,7 @@ public static class Flows
         (ActivityState.Stopped, [ActivityState.Idle, ActivityState.Working, ActivityState.Failed]));
 
     public static readonly StateFlow<CopyPhase> Copy = new("copy",
-        "Copy card: copy the factory card and check every file, then check OpenLion can re-create its map " +
+        "Copy Card: copy the factory card and check every file, then check OpenLion can re-create its map " +
         "tables byte for byte. Only Verified lets the wizard go on.",
         CopyPhase.Waiting,
         (CopyPhase.Waiting, [CopyPhase.Copying]),
@@ -31,7 +31,7 @@ public static class Flows
         (CopyPhase.Cancelled, [CopyPhase.Copying]));
 
     public static readonly StateFlow<BuildPhase> Build = new("build",
-        "Build maps: run the engine. Entering the step lands on Done (an earlier build still matches), " +
+        "Build Maps: run the engine. Entering the step lands on Done (an earlier build still matches), " +
         "Ready, or Blocked (the copy or the OSM data is missing). Only Done lets the wizard go on.",
         BuildPhase.Ready,
         (BuildPhase.Ready, [BuildPhase.Building, BuildPhase.Done, BuildPhase.Blocked]),
@@ -42,7 +42,7 @@ public static class Flows
         (BuildPhase.Cancelled, [BuildPhase.Ready, BuildPhase.Done, BuildPhase.Building]));
 
     public static readonly StateFlow<WriteStepPhase> Write = new("write",
-        "Write new card: choose a card CardGuard allows, then write, read back and check. The guard runs " +
+        "Write Card: choose a card CardGuard allows, then write, read back and check. The guard runs " +
         "again on a fresh drive list right before Writing.",
         WriteStepPhase.Choosing,
         (WriteStepPhase.Choosing, [WriteStepPhase.Writing]),

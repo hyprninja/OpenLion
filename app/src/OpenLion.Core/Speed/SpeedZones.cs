@@ -11,7 +11,7 @@ namespace OpenLion.Core.Speed;
 /// <param name="Code">Short code, also the folder name ("VIC").</param>
 /// <param name="PackageApi">CKAN package_show URL that lists the dataset's files.</param>
 /// <param name="AllowedHosts">Hosts a data file may come from (the catalogue's links are only followed to these).</param>
-/// <param name="Credit">Attribution the licence asks for ("© holder, licence"; the page puts "Speed data" before them).</param>
+/// <param name="Credit">Attribution the licence asks for ("© holder, licence"; the page puts "Speed limits" before them).</param>
 /// <param name="Blurb">What the data covers, shown beside the checkbox.</param>
 /// <param name="EngineFetch">The engine command that downloads the data (gov_speed.py "fetch-wa"),
 /// for data served in pages by a map server rather than as one file; null when the app downloads
@@ -23,10 +23,9 @@ namespace OpenLion.Core.Speed;
 /// <param name="YearlyService">For data published as one ArcGIS service per year: a pattern for the
 /// service name with the year as its first group. <see cref="PackageApi"/> is then the service list,
 /// and the newest year is the version.</param>
-/// <param name="ProgressUnit">What the engine counts while it downloads ("road sections", "signs").</param>
 public sealed record SpeedZoneSource(string Code, string Title, Uri PackageApi, IReadOnlyList<string> AllowedHosts,
     string Credit, int ApproxMb, string Blurb = "", string? EngineFetch = null, string CountryCode = "AU",
-    string? DataName = null, string? YearlyService = null, string ProgressUnit = "road sections")
+    string? DataName = null, string? YearlyService = null)
 {
     public static readonly SpeedZoneSource Victoria = new("VIC", "Victoria",
         new Uri("https://discover.data.vic.gov.au/api/3/action/package_show?id=speed-zones"),
@@ -68,15 +67,6 @@ public sealed record SpeedZoneSource(string Code, string Title, Uri PackageApi, 
         "fetch-act", DataName: "Road Network Speed Zones",
         YearlyService: @"^ACTGOV_Road_Network_(\d{4})_Speed_Zones_view$");
 
-    /// <summary>Queensland has no zone data, only a 2019–20 survey of its speed signs (never updated):
-    /// the engine walks each sign's limit along its road (gov_signs.py).</summary>
-    public static readonly SpeedZoneSource Queensland = new("QLD", "Queensland",
-        new Uri("https://www.data.qld.gov.au/api/3/action/package_show?id=speed-limits-for-state-and-local-roads"),
-        ["www.data.qld.gov.au"],
-        "© State of Queensland (Department of Transport and Main Roads), CC BY 4.0", 22,
-        "Signposted limits from a 2019–20 survey of the state's speed signs, not updated since.",
-        "fetch-qld", DataName: "Speed limit signs", ProgressUnit: "signs");
-
     /// <summary>Tasmania's state road limits (Department of State Growth). The layer has no edit date, so
     /// <see cref="PackageApi"/> asks it for its newest LAST_UPDATED, which is the version.</summary>
     public static readonly SpeedZoneSource Tasmania = new("TAS", "Tasmania",
@@ -89,21 +79,20 @@ public sealed record SpeedZoneSource(string Code, string Title, Uri PackageApi, 
         "fetch-tas", DataName: "State Road Speed Limits");
 
     /// <summary>The states and territories that publish usable open data, then New Zealand; offered only
-    /// for the countries on the card. South Australia and the Northern Territory are left off: they don't
-    /// publish their speed limits in an open format (see <see cref="NotOpen"/>).</summary>
+    /// for the countries on the card. Queensland, South Australia and the Northern Territory are left off:
+    /// they don't publish their speed limits in an open format (see <see cref="NotOpen"/>).</summary>
     public static readonly IReadOnlyList<SpeedZoneSource> All =
     [
         Victoria,
         WesternAustralia,
         NewSouthWales,
-        Queensland,
         Tasmania,
         AustralianCapitalTerritory,
         NewZealand,
     ];
 
     /// <summary>States and territories with no open speed limit data, named in a note on the page.</summary>
-    public static readonly IReadOnlyList<string> NotOpen = ["South Australia", "the Northern Territory"];
+    public static readonly IReadOnlyList<string> NotOpen = ["Queensland", "South Australia", "the Northern Territory"];
 
     /// <summary>The map country this data is for.</summary>
     public MapCountry Country => MapCountry.ByCode(CountryCode) ?? MapCountry.Australia;

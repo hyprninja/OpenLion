@@ -75,6 +75,10 @@ The factory MY12 card had 6,687 zones, 24,586 entries and 2,775 crossing warning
 
 New Zealand: 4,295 LINZ suburbs and localities on the card, 2,263 of them listed under a town or city (Auckland 180, Dunedin 82, Hamilton 57, Lower Hutt 37, ...). 4,791 OSM level crossings were left out because they aren't on a road the card has (paths, cycleways, service roads); 112 NSW and 28 WA list crossings had no such road within 40 m.
 
+## In the app
+
+School zones and level crossings share one tick box on the **Road Warnings** step, on unless you untick it (`state.json` `RoadAlerts`). Unticked, the app passes `--no-road-alerts`: their lists aren't downloaded and the three categories stay empty. New Zealand's LINZ addresses and suburbs aren't affected.
+
 ## Checks
 
 `tests/card_check.py` now expects "school zone" rows with a speed and no heading, "school point" rows with a speed, "railway" rows with no speed, all three with a time stamp and no camera type; "blackspot" and "check speed" stay empty. `tests/test_alerts.py` covers the tag rules, the list parsers, crossing headings on two-way and one-way roads, OSM-first crossing merging, OSM and polygon zone entries (including a road passing straight through a zone), and the LINZ readers.
