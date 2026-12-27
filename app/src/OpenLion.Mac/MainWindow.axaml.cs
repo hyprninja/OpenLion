@@ -28,6 +28,8 @@ public partial class MainWindow : Window
         requery.Start();
     }
 
+    void OnQuit(object? sender, RoutedEventArgs e) => Close();
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         if (!_closeConfirmed && DataContext is MainViewModel { Current.IsWorking: true })

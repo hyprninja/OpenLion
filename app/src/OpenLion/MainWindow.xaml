@@ -832,6 +832,10 @@
                             Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}">
                         <TextBlock Style="{StaticResource Wrap}" Text="{Binding Warning}"/>
                     </Border>
+                    <Border Style="{StaticResource CardWarn}"
+                            Visibility="{Binding HasFailedDownloads, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Text="{Binding FailedDownloads}"/>
+                    </Border>
 
                     <!-- Every choice from the steps before -->
                     <Border Style="{StaticResource Card}">
@@ -848,22 +852,6 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- What the build really used -->
-                    <Border Style="{StaticResource Card}"
-                            Visibility="{Binding HasCameraNote, Converter={StaticResource BoolToVis}}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Text="Speed Cameras"/>
-                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding CameraNote}"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Card}"
-                            Visibility="{Binding HasAlertNote, Converter={StaticResource BoolToVis}}">
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Text="{Binding AlertHeading}"/>
-                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding AlertNote}"/>
                         </StackPanel>
                     </Border>
 
@@ -1034,7 +1022,7 @@
             </ScrollViewer>
         </Border>
 
-        <!-- Back and Next, and why Next is greyed out -->
+        <!-- Back and Next (Quit at the very end), and why Next is greyed out -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -1043,6 +1031,8 @@
                     <Button Style="{StaticResource Primary}" Content="Next" Command="{Binding NextCommand}"
                             IsDefault="True" Margin="10,0,0,0"
                             Visibility="{Binding HasNext, Converter={StaticResource BoolToVis}}"/>
+                    <Button Style="{StaticResource Primary}" Content="Quit" Click="OnQuit" Margin="10,0,0,0"
+                            Visibility="{Binding HasQuit, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
                 <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}" Text="{Binding NextHint}"
                            VerticalAlignment="Center" Margin="0,0,16,0"/>

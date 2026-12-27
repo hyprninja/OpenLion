@@ -140,4 +140,4 @@ All five cards were built in full with the finished code. `tests/card_check.py` 
 
 The suburbs in another state are nearly all in New Zealand, where councils cross regional borders. Turns banned on one side only are differences between the two sources; whether a ban was missed by one or changed since wasn't checked.
 
-No factory card from MY11, MY14 or MY16 was available, so those years are not compared. None of these builds has been in a car.
+No factory card from MY11, MY14 or MY16 was available, so those years are not compared. An MY12 card built by OpenLion 2.0.0 works in a car (28 December 2026). The other years' builds haven't been in one.

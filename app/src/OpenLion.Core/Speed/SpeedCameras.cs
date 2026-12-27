@@ -98,32 +98,17 @@ public static class SpeedCameras
                "only as current as the last mapper who drove past.";
     }
 
-    /// <summary>During and after a build: what the engine actually used.</summary>
-    public static string Describe(IReadOnlyList<CameraState> states)
+    /// <summary>During and after a build: the official lists that couldn't be downloaded, and what's used instead.</summary>
+    public static string FailedDownloads(IReadOnlyList<CameraState> states)
     {
-        if (states.Count == 0)
-            return "";
-        var lines = new List<string>();
-        var official = states.Where(s => s.Official).ToList();
-        if (official.Count > 0)
-        {
-            var dates = official.Where(s => s.Fetched is not null).Select(s => s.Fetched!.Value).Distinct().ToList();
-            var when = dates.Count == 1 ? $" (downloaded {dates[0].ToString("d MMMM yyyy", CultureInfo.InvariantCulture)})" : "";
-            lines.Add($"Speed cameras up to date from the official lists for {JoinAnd(official.Select(s => Place(s.Code)).ToList())}{when}.");
-        }
-        foreach (var s in official.Where(s => s.DownloadFailed))
-            lines.Add($"{Possessive(s.Code)} list couldn't be downloaded this time, so its cameras come from the copy " +
-                      $"downloaded on {s.Fetched?.ToString("d MMMM yyyy", CultureInfo.InvariantCulture) ?? "an earlier day"}.");
+        var lines = states.Where(s => s.Official && s.DownloadFailed)
+            .Select(s => $"{Possessive(s.Code)} list couldn't be downloaded this time, so its cameras come from the copy " +
+                         $"downloaded on {s.Fetched?.ToString("d MMMM yyyy", CultureInfo.InvariantCulture) ?? "an earlier day"}.")
+            .ToList();
         var lost = states.Where(s => !s.Official && OfficialStates.Contains(s.Code)).ToList();
         if (lost.Count > 0)
             lines.Add($"The official list for {JoinAnd(lost.Select(s => Place(s.Code)).ToList())} couldn't be downloaded, " +
                       "so it gets OpenStreetMap's cameras this time. Build again later to try again.");
-        var guess = states.Where(s => !s.Official && !OfficialStates.Contains(s.Code)).Select(s => s.Code).ToList();
-        if (guess.Count > 0)
-            lines.Add(Snark(guess));
-        int total = states.Sum(s => s.Cameras ?? 0);
-        if (states.Any(s => s.Cameras is not null))
-            lines.Add($"{total:N0} camera warnings on the card (one per direction a camera checks).");
         return string.Join(Environment.NewLine, lines);
     }
 }

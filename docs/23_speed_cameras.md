@@ -77,7 +77,7 @@ The official lists replaced 324 OSM cameras in Victoria and 35 in the ACT. 3 cam
 
 The **Road Warnings** step has a tick box for speed cameras, on unless you untick it (`state.json` `SpeedCameras`), and one for [school zones and level crossings](27_alerts_linz.md). Under it, the page says which states get official lists and which don't (those get OpenStreetMap's cameras). Changing a tick rebuilds the card, because it's part of the build's key.
 
-The Build Maps step shows whether cameras are going on the card. During and after the build a **Speed Cameras** box gives the sources used, any list that failed to download (with the date of the copy used instead) and, at the end, the number of camera warnings on the card. It's saved with the build record.
+The Build Maps step only shows whether cameras are going on the card. If an official list can't be downloaded, an amber note says so, with the date of the copy used instead; it's saved with the build record (`FailedDownloads`). The number of cameras used per state is in the app's log.
 
 Unticked, the app passes `--no-speed-cameras`: no camera lists are downloaded and the card's camera category is empty, as it was on every card up to 1.2.0.
 

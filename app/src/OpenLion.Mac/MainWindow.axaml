@@ -690,6 +690,9 @@
                     <Border Classes="card warn" IsVisible="{Binding HasWarning}">
                         <TextBlock Classes="wrap" Text="{Binding Warning}"/>
                     </Border>
+                    <Border Classes="card warn" IsVisible="{Binding HasFailedDownloads}">
+                        <TextBlock Classes="wrap" Text="{Binding FailedDownloads}"/>
+                    </Border>
 
                     <!-- Every choice from the steps before -->
                     <Border Classes="card">
@@ -705,20 +708,6 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- What the build really used -->
-                    <Border Classes="card" IsVisible="{Binding HasCameraNote}">
-                        <StackPanel>
-                            <TextBlock Classes="wrap strong" Text="Speed Cameras"/>
-                            <TextBlock Classes="wrap" Text="{Binding CameraNote}"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Classes="card" IsVisible="{Binding HasAlertNote}">
-                        <StackPanel>
-                            <TextBlock Classes="wrap strong" Text="{Binding AlertHeading}"/>
-                            <TextBlock Classes="wrap" Text="{Binding AlertNote}"/>
                         </StackPanel>
                     </Border>
 
@@ -863,13 +852,14 @@
             </ScrollViewer>
         </Border>
 
-        <!-- Back and Next, and why Next is greyed out -->
+        <!-- Back and Next (Quit at the very end), and why Next is greyed out -->
         <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button Content="Back" Command="{Binding BackCommand}" IsVisible="{Binding HasBack}"/>
                     <Button Classes="accent" Content="Next" Command="{Binding NextCommand}" IsDefault="True" Margin="10,0,0,0"
                             IsVisible="{Binding HasNext}"/>
+                    <Button Classes="accent" Content="Quit" Click="OnQuit" Margin="10,0,0,0" IsVisible="{Binding HasQuit}"/>
                 </StackPanel>
                 <TextBlock Classes="wrap muted" Text="{Binding NextHint}" VerticalAlignment="Center" Margin="0,0,16,0"/>
             </DockPanel>

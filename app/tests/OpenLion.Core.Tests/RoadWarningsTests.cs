@@ -1,6 +1,8 @@
+using System.Text.Json;
 using OpenLion.Core.Drives;
 using OpenLion.Core.Engine;
 using OpenLion.Core.Osm;
+using OpenLion.Core.Reports;
 using OpenLion.ViewModels;
 
 namespace OpenLion.Core.Tests;
@@ -66,7 +68,8 @@ public sealed class RoadWarningsTests : IDisposable
         session.State.Factory = new FactoryCardRecord { Label = "", VolumeSerial = FactorySerial, CopyVerified = true };
         session.UseSavedFactoryCopy();
         // the key of a build made before the choice existed
-        session.State.Build = new BuildRecord(_t.Sub("build"), FactorySerial, Extract.FileName, null, 1, 1, DateTime.UtcNow, false);
+        session.State.Build = new BuildRecord(_t.Sub("build"), FactorySerial, Extract.FileName, null, 1, 1, DateTime.UtcNow, false,
+            BuiltBy: ErrorReport.AppVersion);
         var warnings = new RoadWarningsStep(session);
         var build = new BuildMapsStep(session);
         build.OnEnter();
@@ -83,6 +86,47 @@ public sealed class RoadWarningsTests : IDisposable
         warnings.SpeedCameras = true;
         build.OnEnter();
         Assert.Equal(BuildPhase.Done, build.Phase);
+    }
+
+    [Theory]
+    [InlineData("""{}""", "")]
+    [InlineData("""{"FailedDownloads": "The ACT's list couldn't be downloaded."}""", "The ACT's list couldn't be downloaded.")]
+    public void AFinishedBuildOnlyTellsAboutListsThatFailed(string saved, string shown)
+    {
+        var session = new Session(() => []) { Osm = [Extract] };
+        session.State.FactoryCopyPath = _t.Sub("copy");
+        session.State.Factory = new FactoryCardRecord { Label = "", VolumeSerial = FactorySerial, CopyVerified = true };
+        session.UseSavedFactoryCopy();
+        session.State.Build = JsonSerializer.Deserialize<BuildRecord>(saved)! with
+        {
+            NavigationPath = _t.Sub("build"),
+            FactoryVolumeSerial = FactorySerial,
+            OsmFileName = Extract.FileName,
+            BuiltBy = ErrorReport.AppVersion,
+        };
+        var build = new BuildMapsStep(session);
+        build.OnEnter();
+        Assert.Equal(BuildPhase.Done, build.Phase);
+        Assert.Equal((shown, shown != ""), (build.FailedDownloads, build.HasFailedDownloads));
+    }
+
+    [Fact]
+    public void MapsBuiltByAnOlderVersionAreNotOffered()
+    {
+        var session = new Session(() => []) { Osm = [Extract] };
+        session.State.FactoryCopyPath = _t.Sub("copy");
+        session.State.Factory = new FactoryCardRecord { Label = "", VolumeSerial = FactorySerial, CopyVerified = true };
+        session.UseSavedFactoryCopy();
+        // as 1.7.0 saved it: same card, data and choices, but no version
+        session.State.Build = JsonSerializer.Deserialize<BuildRecord>($$"""
+            {"NavigationPath": {{JsonSerializer.Serialize(_t.Sub("build"))}}, "FactoryVolumeSerial": {{FactorySerial}},
+             "OsmFileName": "{{Extract.FileName}}", "Files": 1, "Bytes": 1, "CameraNote": "Speed cameras up to date."}
+            """);
+        var build = new BuildMapsStep(session);
+        build.OnEnter();
+        Assert.Equal(BuildPhase.Ready, build.Phase);
+        Assert.False(build.CanGoNext);      // so it can't be written
+        Assert.Null(session.Build);
     }
 
     [Fact]

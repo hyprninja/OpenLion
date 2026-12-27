@@ -2,6 +2,7 @@ using OpenLion.Core.Cards;
 using OpenLion.Core.Drives;
 using OpenLion.Core.Engine;
 using OpenLion.Core.Osm;
+using OpenLion.Core.Reports;
 using OpenLion.ViewModels;
 
 namespace OpenLion.Core.Tests;
@@ -99,7 +100,7 @@ public sealed class MapProgramRepairTests : IDisposable
     public void ChoosingItIsRememberedAndNeedsANewBuild()
     {
         var (step, session) = Enter(V8, V9);
-        session.State.Build = new BuildRecord(_t.Sub("build"), FactorySerial, session.BuildKey()!, null, 1, 1, DateTime.UtcNow, false);
+        session.State.Build = new BuildRecord(_t.Sub("build"), FactorySerial, session.BuildKey()!, null, 1, 1, DateTime.UtcNow, false, BuiltBy: ErrorReport.AppVersion);
         step.OnEnter();
         Assert.Equal(BuildPhase.Done, step.Phase);
 

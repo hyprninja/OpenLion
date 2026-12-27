@@ -111,6 +111,8 @@ public abstract class StepViewModel(string title) : ObservableObject
     public virtual string NextHint => "";
     /// <summary>True while the step runs something that must not be left half-done (Back is disabled).</summary>
     public virtual bool IsWorking => false;
+    /// <summary>There's nothing left to do in the app: Quit is shown where Next was.</summary>
+    public virtual bool IsFinished => false;
     public virtual void OnEnter() { }
     public virtual void OnLeave() { }
 }
