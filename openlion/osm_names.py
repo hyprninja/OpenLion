@@ -7,6 +7,7 @@ Model (matches the factory conventions, report 10 / 13 / 18):
            factory state list by name). One search catalog per country (countries.py).
 - road record = one per (normalised street name, city), bbox over its segments, plus
            one nameless record per city for unnamed segments (factory: roadInfo 0).
+           Nameless and catch-all-city roads are split by place (road_groups).
 - names  = base + rotations of the leading words (WARNER GLEN MILL ROAD ->
            GLEN MILL ROAD;WARNER, MILL ROAD;WARNER GLEN); city names likewise
            (NORTH MELBOURNE -> MELBOURNE;NORTH) plus "POSTCODE, NAME" when known.
@@ -33,6 +34,7 @@ TYPE_WORDS = {
 }
 DIRECTIONS = {"N", "S", "E", "W", "NORTH", "SOUTH", "EAST", "WEST", "NE", "NW", "SE", "SW"}
 MAXLEN = 35
+ROAD_SPREAD = 20000     # 0.2 degrees, about 20 km: nameless roads wider than this are split
 # Cities the factory models as one municipality: its suburbs are named "SUBURB, CITY",
 # point at it (cityIdMunicipality), and the city's own street list covers all of them
 # (factory: CANBERRA with 123 suburbs; every NZ town with suburbs). Per country in
@@ -415,6 +417,50 @@ def segment_point(g, s):
     return ((x1 + x2) // 2, (y1 + y2) // 2)
 
 
+def road_groups(g, city_of_seg, names):
+    """Segments of each road record: {(city, name, part): [segments]}.
+
+    A road is a name within a city. Nameless segments, and names in a catch-all city, can lie
+    anywhere in the country, and the unit reads every map block a road touches. So those are
+    split on a ROAD_SPREAD grid: nameless ones by cell, named ones (listed in the search) only
+    where empty cells separate them."""
+    whole = collections.defaultdict(list)
+    for s in range(g.n_segs):
+        whole[(city_of_seg[s], names[s])].append(s)
+    groups = {}
+    for (city, name), segs in whole.items():
+        parts = [segs]
+        if not name or isinstance(city, tuple):
+            parts = _split_by_place(g, segs, join_neighbours=bool(name))
+        for part, members in enumerate(parts):
+            groups[(city, name, part)] = members
+    return groups
+
+
+def _split_by_place(g, segs, join_neighbours):
+    points = [segment_point(g, s) for s in segs]
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    if max(xs) - min(xs) < ROAD_SPREAD and max(ys) - min(ys) < ROAD_SPREAD:
+        return [segs]
+    cells = collections.defaultdict(list)
+    for s, (x, y) in zip(segs, points):
+        cells[(x // ROAD_SPREAD, y // ROAD_SPREAD)].append(s)
+    if not join_neighbours:
+        return list(cells.values())
+    parts = []
+    while cells:
+        cell, members = cells.popitem()
+        todo = [cell]
+        while todo:
+            cx, cy = todo.pop()
+            for near in [(cx + dx, cy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]:
+                if near in cells:
+                    members += cells.pop(near)
+                    todo.append(near)
+        parts.append(sorted(members))
+    return parts
+
+
 def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None):
     """Build road records, cities and search tables for graph g.
 
@@ -644,13 +690,12 @@ def build(g, seg_labels, areas, factory, catalog_id=0, places=(), addresses=None
                            "centre": ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2),
                            "cityIdMunicipality": 0, "variants": ["UNKNOWN LOCALITY"]})
 
-    # road records grouped by (city, name), in city-table order
-    groups = collections.defaultdict(list)
-    for s in range(g.n_segs):
-        name, ref = seg_labels[s]
-        nm = normalise(name) or normalise(ref)
-        groups[(city_of_seg[s], nm)].append(s)
-        stats["named segments" if nm else "unnamed segments"] += 1
+    # road records grouped by (city, name, part), in city-table order
+    names = [normalise(name) or normalise(ref) for name, ref in seg_labels]
+    stats["named segments"] = sum(1 for nm in names if nm)
+    stats["unnamed segments"] = len(names) - stats["named segments"]
+    groups = road_groups(g, city_of_seg, names)
+    names = None
     road_keys = sorted(groups, key=lambda k: (city_rec[k[0]], search.collate_key(k[1])))
     hn_ranges, hn_numbers = osm_addr.assign(g, groups, addresses, stats)
     records, rec_names = [], []

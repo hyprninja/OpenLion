@@ -267,7 +267,7 @@ def outliers(addr):
 
 
 def assign(g, groups, addr, stats=None):
-    """groups: {(city, name): [segments]} (osm_names). ->
+    """groups: {(city, name, part): [segments]} (osm_names). ->
     ranges {seg: [(code, base, delta)]}, numbers {key: (min, max)}.
     Works one street name at a time, so only that street's grids are in memory."""
     stats = stats if stats is not None else collections.Counter()
