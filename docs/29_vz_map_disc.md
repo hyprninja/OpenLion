@@ -117,7 +117,7 @@ Levels nest: a level-1 tile lists its level-2 children (s8), level 2 lists level
 
 All 3,648 stored and zlib road tiles round-trip byte for byte through `carin_tile.parse()` / `write()`. The layout is in the module docstring. Coordinates inside a tile are u16, one step = 64 database units (about 1.3 m), measured from the bbox minimum. A detail tile of 0x180000 units spans 0..0x6000, a level 1-3 tile of 0x300000 spans 0..0xC000.
 
-Header after the bbox: `0x54 u32` the tile's house-number unit (0x04, detail only), `0x58 u32` parent tile, `0x5C u32` child slot size (overview levels: the shortest side of any finer tile under this one; 0 on detail), then three u32 (`0x0020C49B` on overview levels, per-tile values on detail), `0x6C u32` (`0x0167000A` on detail), `0x70 u32` (`0x00010000` / `0x01010000`).
+Header after the bbox: `0x54 u32` the tile's house-number unit (0x04, detail only), `0x58 u32` parent tile, `0x5C u32` child slot size (overview levels: the shortest side of any finer tile under this one; 0 on detail), then three u32 (`0x0020C49B` on overview levels, per-tile values on detail), `0x6C` two u16 on detail: the magnetic declination in whole degrees (359 in Perth, 12 in Melbourne), then 10 ([34](34_review_from_first_principles.md)), `0x70 u32` (`0x00010000` / `0x01010000`).
 
 | Section | Record | Fields |
 |---|---|---|

@@ -13,6 +13,7 @@ Codes follow the factory disc (calibrated against OSM, report 29):
          everything
 """
 import collections
+import itertools
 import math
 import unicodedata
 
@@ -25,6 +26,18 @@ EDGE_GRID = 0x6000                              # every tile edge is a multiple 
                                                 # smallest tile is 0xC000 x 0x6000)
 
 SKIP = {"track", "busway", "service"}
+LANE_GROUP = 5          # off the disc, unless carin_connect needs the road to join up streets
+
+
+UNIT_DEGREES = 1.8e-7
+METRES_PER_DEGREE = 111195
+
+
+def line_metres(pts):
+    """Length of a line of database points in metres."""
+    squash = math.cos(math.radians(pts[0][1] * UNIT_DEGREES))
+    units = sum(math.hypot((q[0] - p[0]) * squash, q[1] - p[1]) for p, q in zip(pts, pts[1:]))
+    return units * UNIT_DEGREES * METRES_PER_DEGREE
 
 
 def to_carin(x5, y5):
@@ -72,7 +85,12 @@ def route_refs(ref):
     return tuple(out)
 
 
+FERRY = "ferry"         # stands in for the highway tag of a car ferry
+
+
 def road_group(tags):
+    if tags["highway"] == FERRY:
+        return 4
     return 4 - osm_import.road_rank(tags)
 
 
@@ -87,11 +105,18 @@ def is_urban(tags, dense):
     return dense
 
 
+# road +0x11, low 4 bits: roundabouts. The factory's rings change type at about 66 m round
+# (type 5: 7,316 of 7,814 at or under it; type 6: 3,046 of 3,174 over it; doc 34)
+SMALL_ROUNDABOUT, ROUNDABOUT = 5, 6
+SMALL_ROUNDABOUT_METRES = 66
+MINOR = {"residential", "unclassified", "living_street", "road", "service", "track"}
 SLIP_TYPE = {0x1: 1, 0x8: 1, 0x2: 2, 0x9: 2, 0x3: 3, 0xA: 3}
 
 
 def class_code(tags, direction, urban, slip_form=None):
     hw = tags["highway"]
+    if hw == FERRY:
+        return 0x830E if urban else 0x030E
     sp = osm_import.parse_speed(tags.get("maxspeed"))
     link = hw.endswith("_link")
     if urban:
@@ -99,18 +124,24 @@ def class_code(tags, direction, urban, slip_form=None):
             "secondary", "tertiary") or link else 0x06)
         if hw == "motorway" and sp and sp < 90:
             speed = 0x16
+    elif hw == "tertiary":              # the factory rates minor country roads 0x0B (99%) or
+        speed = 0x11                    # 0x11 whatever the sign says, so routes prefer highways
+    elif hw in MINOR:
+        speed = 0x0B
     else:
         if sp is None:
             sp = {"motorway": 110, "trunk": 100, "primary": 100, "secondary": 90}.get(hw, 80 if link else 70)
         speed = 0x20 if sp >= 110 else 0x1B if sp >= 100 else 0x16 if sp >= 80 else 0x11 if sp >= 60 else 0x0B
-    if hw == "motorway":
+    if tags.get("junction") == "roundabout":
+        form = 0xC if urban else 0xB
+    elif hw == "motorway":
         form = 0x0
     elif link:
         form = slip_form if slip_form is not None else (0xC if urban else 0xB)
     elif direction and hw in ("trunk", "primary", "secondary"):
         form = 0x4
     else:
-        form = 0xC if urban else 0xB
+        form = 0xC if urban or hw in MINOR else 0xB
     dbits = 0x10 if direction > 0 else 0x20 if direction < 0 else 0
     return factory_class(((0x80 if urban else 0) | speed) << 8 | dbits | form)
 
@@ -175,6 +206,8 @@ class Net:
         self.a, self.b, self.shape = [], [], []
         self.group, self.cls, self.name, self.refs, self.urban = [], [], [], [], []
         self.hw, self.x24 = [], []
+        self.junction = []          # 0, SMALL_ROUNDABOUT or ROUNDABOUT
+        self.stranded = set()       # streets that can't be both reached and left (carin_connect)
 
     def add_node(self, x, y):
         self.x.append(x)
@@ -194,12 +227,12 @@ class Net:
     def finish(self):
         """Urban or rural from junction density, then the class codes."""
         dens = collections.Counter()
-        deg = collections.Counter(self.a)
-        deg.update(self.b)
+        deg = collections.Counter(n for s, hw in enumerate(self.hw) if hw not in SKIP for n in (self.a[s], self.b[s]))
         for n, d in deg.items():
             if d >= 3:
                 dens[((self.x[n] - OX) // DENSITY_CELL, (self.y[n] - OY) // DENSITY_CELL)] += 1
         forms = self.slip_forms()
+        self.junction = self.roundabouts()
         for s, (tags, direction) in enumerate(self.cls):
             n = self.a[s]
             dense = dens[((self.x[n] - OX) // DENSITY_CELL, (self.y[n] - OY) // DENSITY_CELL)] >= URBAN_NODES
@@ -210,10 +243,38 @@ class Net:
             # (2) from level 2, urban secondary roads (3) from level 3, tertiary and local
             # streets (4) on the street level only
             g = self.group[s]
-            self.group[s] = 3 if (g == 2 and urban) else 4 if g >= 3 else g
+            self.group[s] = LANE_GROUP if self.hw[s] in SKIP else 3 if (g == 2 and urban) else 4 if g >= 3 else g
             self.cls[s] = class_code(tags, direction, urban, forms.get(s))
             # word +24, bits 8-9: the slip-road type, 100% of the factory's slip roads
             self.x24.append(SLIP_TYPE.get(self.cls[s] & 0xF, 0) << 8)
+
+    def roundabouts(self):
+        """Junction type of every road: the roads of one roundabout share a type, set by how
+        far it is round."""
+        ends = collections.defaultdict(list)
+        rings = [s for s, (tags, _d) in enumerate(self.cls) if tags.get("junction") == "roundabout"]
+        for s in rings:
+            ends[self.a[s]].append(s)
+            ends[self.b[s]].append(s)
+        out = [0] * len(self.a)
+        for first in rings:
+            if out[first]:
+                continue
+            ring, stack = {first}, [first]
+            while stack:
+                s = stack.pop()
+                near = [o for n in (self.a[s], self.b[s]) for o in ends[n] if o not in ring]
+                ring.update(near)
+                stack += near
+            metres = sum(line_metres(self.points(s)) for s in ring)
+            for s in ring:
+                out[s] = SMALL_ROUNDABOUT if metres <= SMALL_ROUNDABOUT_METRES else ROUNDABOUT
+        return out
+
+    def points(self, s):
+        """The road's whole line, junction to junction."""
+        a, b = self.a[s], self.b[s]
+        return [(self.x[a], self.y[a])] + self.shape[s] + [(self.x[b], self.y[b])]
 
     def slip_forms(self):
         """OSM *_link roads -> the factory's slip-road form from where they lead (doc 32):
@@ -270,18 +331,43 @@ WORLD_5 = (round((OX * 1.8e-7 - 30) * 1e5) + 1, round(OY * 1.8e-7 * 1e5) + 1,
 
 
 MAX_SEG_SHAPE = 400     # longer OSM roads get pass-through nodes (factory: 588 at most)
+LONGEST_ROAD = 65000    # metres; the length field holds 65,535 and the factory's longest is 65,496
+LONGEST_STRETCH = 30000     # metres between the pass-through nodes of a long road or ferry
+MOORING = 5000 / (UNIT_DEGREES * METRES_PER_DEGREE)     # a ferry's end to the nearest road
+
+SCRAP_ROADS = 2         # a terminal's own lanes, cut off from the town's streets
 
 
-def build_net(ways, bbox=None, progress=None, coverage=None):
+def stretches(pts):
+    """A road's points in runs short enough for one record, each starting where the last ends."""
+    ends_apart = max(abs(pts[0][0] - pts[-1][0]), abs(pts[0][1] - pts[-1][1])) * UNIT_DEGREES * METRES_PER_DEGREE
+    if len(pts) <= 20 and ends_apart < LONGEST_STRETCH / 2:
+        return [pts]
+    if len(pts) <= MAX_SEG_SHAPE and line_metres(pts) <= LONGEST_STRETCH:
+        return [pts]
+    runs, metres = [[pts[0]]], 0
+    for p, q in zip(pts, pts[1:]):
+        step = line_metres([p, q])
+        if len(runs[-1]) > 1 and (metres + step > LONGEST_STRETCH or len(runs[-1]) > MAX_SEG_SHAPE):
+            runs.append([p])
+            metres = 0
+        runs[-1].append(q)
+        metres += step
+    return runs
+
+
+def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=()):
     """ways: [(wid, tags, WayPoints)] from the roads cache. bbox in deg*1e5 (x0,y0,x1,y1).
     Ways reaching outside the database's world box are left out, and so are ways entirely
     outside `coverage` (deg*1e5 box: where the factory has street-level data; it has none
-    on Christmas, Norfolk or Lord Howe Island)."""
+    on Christmas, Norfolk or Lord Howe Island). ferries: car ferries, as ways
+    (tools/carin_research/extract_ferries.py). lanes: service lanes and tracks, kept off the
+    disc (LANE_GROUP) until carin_connect.join_streets takes the few it needs."""
     keep = []
-    for w in ways:
+    boats = [(w[0], {"highway": FERRY}, w[2]) for w in ferries]
+    streets = (w for w in ways if w[1].get("highway") not in SKIP and osm_import.way_ok(w[1]))
+    for w in itertools.chain(streets, (w for w in lanes if osm_import.way_ok(w[1])), boats):
         tags, pts = w[1], w[2]
-        if tags.get("highway") in SKIP or not osm_import.way_ok(tags):
-            continue
         xy = pts.xy
         xs, ys = xy[0::2], xy[1::2]
         if min(xs) < WORLD_5[0] or max(xs) > WORLD_5[2] or min(ys) < WORLD_5[1] or max(ys) > WORLD_5[3]:
@@ -303,7 +389,9 @@ def build_net(ways, bbox=None, progress=None, coverage=None):
             k = nid[osm_id] = net.add_node(*to_carin(x5, y5))
         return k
 
+    crossings = []              # the segments of each ferry
     for i, (_wid, tags, pts) in enumerate(keep):
+        first_seg = net.n_segs
         direction = osm_import.oneway_dir(tags)
         ids, xy = pts.ids, pts.xy
         n = len(ids)
@@ -322,18 +410,74 @@ def build_net(ways, bbox=None, progress=None, coverage=None):
                     net.add_seg(a, mid, shape[:m], tags, direction)
                     net.add_seg(mid, b, shape[m + 1:], tags, direction)
                 else:
-                    while len(shape) > MAX_SEG_SHAPE:
-                        m = MAX_SEG_SHAPE // 2
-                        mid = net.add_node(*shape[m])
-                        net.add_seg(a, mid, shape[:m], tags, direction)
-                        a, shape = mid, shape[m + 1:]
-                    net.add_seg(a, b, shape, tags, direction)
+                    runs = stretches([(net.x[a], net.y[a])] + shape + [(net.x[b], net.y[b])])
+                    for run in runs[:-1]:
+                        mid = net.add_node(*run[-1])
+                        net.add_seg(a, mid, run[1:-1], tags, direction)
+                        a = mid
+                    net.add_seg(a, b, runs[-1][1:-1], tags, direction)
                 start = k
+        if tags["highway"] == FERRY:
+            crossings.append(range(first_seg, net.n_segs))
         if progress and i % 200000 == 0:
             progress(f"net: {i:,}/{len(keep):,} ways")
+    moor_ferries(net, crossings)
     drop_zero_length(net)
+    part_shared_points(net)
     net.finish()
     return net
+
+
+def joined_junctions(net, roads, scrap):
+    """Junctions of these roads, without those in a connected piece of up to `scrap` roads."""
+    parent = {}
+
+    def find(n):
+        parent.setdefault(n, n)
+        while parent[n] != n:
+            parent[n] = parent[parent[n]]
+            n = parent[n]
+        return n
+    for s in roads:
+        parent[find(net.a[s])] = find(net.b[s])
+    size = collections.Counter(find(net.a[s]) for s in roads)
+    return {n for n in list(parent) if size[find(n)] > scrap}
+
+
+def moor_ferries(net, crossings):
+    """Join each ferry to the roads. Many end at a jetty whose service road isn't on the
+    disc, or on a boarding lane that joins nothing else: a last ferry leg runs to the nearest
+    junction of a real road network. A ferry that reaches none within MOORING is left out."""
+    if not crossings:
+        return
+    roads = joined_junctions(net, [s for s in range(net.n_segs) if net.hw[s] != FERRY], SCRAP_ROADS)
+    calls = collections.Counter(n for c in crossings if c for n in {net.a[c[0]], net.b[c[-1]]})
+    loose = {n for n in calls if n not in roads and calls[n] == 1}
+    near = {n: (MOORING, None) for n in loose}
+    cell = lambda n: (net.x[n] // MOORING, net.y[n] // MOORING)
+    around = collections.defaultdict(list)
+    for n in loose:
+        cx, cy = cell(n)
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                around[(cx + i, cy + j)].append(n)
+    for r in roads:
+        for n in around.get(cell(r), ()):
+            near[n] = min(near[n], (math.hypot(net.x[r] - net.x[n], net.y[r] - net.y[n]), r))
+    gone = set()
+    for c in crossings:
+        ends = {net.a[c[0]], net.b[c[-1]]} & loose if c else ()
+        if any(near[n][1] is None for n in ends):
+            gone.update(c)
+            continue
+        for n in ends:
+            net.add_seg(n, near[n][1], [], {"highway": FERRY}, 0)
+    remove_segs(net, gone)
+
+
+def remove_segs(net, gone):
+    for name in ("a", "b", "shape", "group", "cls", "name", "refs", "hw"):
+        setattr(net, name, [v for s, v in enumerate(getattr(net, name)) if s not in gone])
 
 
 def drop_zero_length(net):
@@ -349,7 +493,7 @@ def drop_zero_length(net):
     zero = set()
     for s in range(len(net.a)):
         a, b = net.a[s], net.b[s]
-        if not net.shape[s] and (net.x[a], net.y[a]) == (net.x[b], net.y[b]):
+        if len(set(net.points(s))) == 1:
             zero.add(s)
             ra, rb = find(a), find(b)
             if ra != rb:
@@ -381,9 +525,23 @@ def drop_zero_length(net):
                 for name in ("group", "cls", "name", "refs", "hw"):
                     getattr(net, name).append(getattr(net, name)[s])
     if drop:
-        for name in ("a", "b", "shape", "group", "cls", "name", "refs", "hw"):
-            col = getattr(net, name)
-            setattr(net, name, [v for s, v in enumerate(col) if s not in drop])
+        remove_segs(net, drop)
+
+
+def part_shared_points(net):
+    """Two junctions that aren't joined but snap to one point (a bridge over a crossroads)
+    need a marker on the factory disc that isn't fully decoded. Moving one of them by a grid
+    step or two (1-3 m) avoids needing it. About 30 nationwide."""
+    taken = set()
+    steps = [(i, j) for r in (1, 2, 3) for i in range(-r, r + 1) for j in range(-r, r + 1) if max(abs(i), abs(j)) == r]
+    every = {(net.x[n], net.y[n]) for ends in (net.a, net.b) for n in ends}
+    for n in sorted(set(net.a) | set(net.b)):
+        here = (net.x[n], net.y[n])
+        if here in taken:
+            here = next(p for p in ((here[0] + i * Q, here[1] + j * Q) for i, j in steps) if p not in every)
+            every.add(here)
+            net.x[n], net.y[n] = here
+        taken.add(here)
 
 
 # ---- quadtree tiles ------------------------------------------------------------
@@ -453,8 +611,13 @@ def can_split(rect, min_size):
 # The factory's largest counts per tile (tools/carin_envelope.py): shape points 1,532 on
 # the street level, 494-702 on levels 1-3; places (suburb records) 12 including the blank
 # and the fence, so 10 real ones.
-SHAPE_CAP = {6: 1500, 3: 690, 2: 690, 1: 490}
+SHAPE_CAP = {6: 1500, 3: 690, 2: 690, 1: 450}
 PLACE_CAP = 10
+# roads and neighbouring tiles of a coarse tile. The factory's most: 510, 562, 632 roads and
+# 6, 7, 8 neighbours. A coarse tile can't be split below the finer tile inside it, so level 2
+# keeps to level 1's limit and level 3 nearly does
+ROAD_CAP = {1: 505, 2: 505, 3: 540}
+NEIGHBOUR_CAP = {1: 6, 2: 7, 3: 8}
 # A coarse tile's child list (s8) is a slot grid: (w / slot) x (h / slot) slots, slot =
 # the shortest side of any finer tile under it (header 0x5C). The factory never has more
 # than 256 slots on level 3 or 128 on levels 1 and 2, so a coarse tile also splits when
@@ -462,11 +625,11 @@ PLACE_CAP = 10
 SLOT_CAP = {3: 256, 2: 128, 1: 128}
 
 
-def make_tiles(lines, lv, cover=(), places=None, finer_min=None, finer=None):
+def make_tiles(lines, lv, cover=(), places=None, finer_min=None, finer=None, too_big=frozenset()):
     """KD-tree leaves for a level from the weight of each polyline's points.
     cover: extra points that must fall inside some leaf even with no roads there (the
     centres of the finer level's tiles, so every finer tile has a parent, as on the
-    factory disc)."""
+    factory disc). too_big: tiles to split whatever they hold."""
     pts = collections.defaultdict(float)     # (x // m, y // m) -> weight
     shp = collections.Counter()              # shape points per cell
     plc = collections.defaultdict(set)       # place ids per cell (street level)
@@ -476,6 +639,8 @@ def make_tiles(lines, lv, cover=(), places=None, finer_min=None, finer=None):
     # calibrated on the Victoria build: about 50 bytes a road on the street level
     # (record, node, name entries), 38 on overview levels, 6 a shape point
     base = 52 if lv.detail else 38
+    road_cap = ROAD_CAP.get(lv.num)
+    roads_in = collections.defaultdict(set)     # roads touching each cell (coarse levels)
     lines = list(lines)
     for li, allp in enumerate(lines):
         w = (base + 6 * (len(allp) - 2)) / len(allp)
@@ -490,6 +655,8 @@ def make_tiles(lines, lv, cover=(), places=None, finer_min=None, finer=None):
         for (x1, y1), (x2, y2) in zip(allp, allp[1:]):
             for cell in cells_on_line(x1 - OX, y1 - OY, x2 - OX, y2 - OY, m):
                 pts[cell] += 0.001
+                if road_cap:
+                    roads_in[cell].add(li)
 
     by_top = collections.defaultdict(dict)
     k = lv.max_size // m
@@ -516,6 +683,10 @@ def make_tiles(lines, lv, cover=(), places=None, finer_min=None, finer=None):
     slot_cap = SLOT_CAP.get(lv.num)
 
     def fits(cellpts, rect):
+        if rect in too_big:
+            return False
+        if road_cap and len(set().union(*(roads_in.get(c, ()) for c in cellpts))) > road_cap:
+            return False
         if sum(cellpts.values()) > lv.budget:
             return False
         if finer_min and slot_cap:

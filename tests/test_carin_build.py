@@ -13,7 +13,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openlion import carin, carin_build as cb, carin_iso, carin_net as cn  # noqa: E402
-from openlion import carin_search as cs, carin_tile as ct, carin_write as cw  # noqa: E402
+from openlion import carin_connect, carin_poi, carin_search as cs, carin_tile as ct  # noqa: E402
+from openlion import carin_write as cw  # noqa: E402
 import test_carin  # noqa: E402
 
 T = 0xC000          # one minimum detail tile
@@ -324,6 +325,394 @@ class Chains(unittest.TestCase):
                 self.assertNotEqual(net.a[v[0]], net.b[v[-1]])   # no self-loops
 
 
+class Network(unittest.TestCase):
+    """build_net on made-up OSM ways, 1e-5 degrees (about 1 m) a step near Melbourne."""
+    X, Y = 14500000, -3780000
+
+    class Points:
+        def __init__(self, ids, xy):
+            self.ids, self.xy = ids, xy
+
+    def way(self, number, *points, **tags):
+        ids = [p[0] for p in points]
+        xy = [v for p in points for v in (self.X + p[1], self.Y + p[2])]
+        tags = dict({"highway": "residential", "name": "test street"}, **tags)
+        return number, {k: v for k, v in tags.items() if v}, self.Points(ids, xy)
+
+    def test_road_of_no_length_is_dropped_even_with_shape_points(self):
+        # three different OSM points on one spot (factory: no road repeats a point)
+        net = cn.build_net([self.way(1, (1, 0, 0), (2, 500, 0)),
+                            self.way(2, (2, 500, 0), (3, 500, 0), (4, 500, 0)),
+                            self.way(3, (4, 500, 0), (5, 500, 500)),
+                            self.way(4, (2, 500, 0), (6, 900, 0)), self.way(5, (4, 500, 0), (7, 500, -400))])
+        self.assertEqual(net.n_segs, 4)
+        self.assertEqual(len({n for n in net.a + net.b if (net.x[n], net.y[n]) == cn.to_carin(self.X + 500, self.Y)}), 1)
+
+    def test_separate_junctions_never_share_a_point(self):
+        # two roads crossing on a bridge, each with its own junction at the same spot
+        over = [self.way(1, (1, -500, 0), (2, 0, 0)), self.way(2, (2, 0, 0), (3, 500, 0)), self.way(5, (2, 0, 0), (9, 500, 300))]
+        under = [self.way(3, (4, 0, -500), (5, 0, 0)), self.way(4, (5, 0, 0), (6, 0, 500)), self.way(6, (5, 0, 0), (8, -500, 300))]
+        net = cn.build_net(over + under)
+        used = set(net.a) | set(net.b)
+        self.assertEqual(net.n_segs, 6)
+        self.assertEqual(len({(net.x[n], net.y[n]) for n in used}), len(used))
+        self.assertTrue(all((net.x[n] - cn.OX) % 64 == 0 for n in used))
+
+    def test_roundabouts_carry_the_factory_junction_type(self):
+        # 6 a roundabout, 5 a small one (a ring up to 66 m round), 0 any other road
+        def ring(first, size):
+            pts = [(first, 0, 0), (first + 1, size, 0), (first + 2, size, size), (first + 3, 0, size)]
+            return [self.way(first + k, pts[k], pts[(k + 1) % 4], junction="roundabout") for k in range(4)]
+        for size, due in ((40, 6), (12, 5)):
+            net = cn.build_net(ring(100, size) + [self.way(1, (100, 0, 0), (50, -500, 0)),
+                                                  self.way(2, (102, size, size), (51, 900, 900))])
+            self.assertEqual(collections.Counter(net.junction), {due: 4, 0: 2})
+
+    def test_roundabouts_are_ordinary_roads_not_divided_ones(self):
+        # none of the factory's 48,009 roundabout roads has the divided-road form 4
+        square = [(0, 0), (40, 0), (40, 40), (0, 40)]
+        ring = [self.way(k, (k, *square[k]), ((k + 1) % 4, *square[(k + 1) % 4]), junction="roundabout",
+                         highway=("primary", "primary_link")[k % 2], oneway="yes") for k in range(4)]
+        net = cn.build_net(ring + [self.way(9, (0, 0, 0), (50, -500, 0)), self.way(8, (2, 40, 40), (51, 900, 900))])
+        forms = {net.cls[s] & 0xF for s in range(net.n_segs) if net.junction[s]}
+        self.assertTrue(forms <= {0xB, 0xC}, forms)
+
+    def test_no_road_is_longer_than_its_length_field_holds(self):
+        # 150 km without a junction (factory: 65,496 m at most, the field holds 65,535)
+        far = [(k, 1000 * k, 0) for k in range(171)]
+        net = cn.build_net([self.way(1, *far, highway="primary")])
+        lines = [net.points(s) for s in range(net.n_segs)]
+        self.assertTrue(all(cn.line_metres(p) <= cn.LONGEST_ROAD for p in lines))
+        chains = cb.cut_long(net, cb.merge_chains(net, range(net.n_segs)), 1)
+        for ch in chains.values():
+            self.assertLessEqual(cn.line_metres(cb.chain_points(net, ch)), cn.LONGEST_ROAD)
+        self.assertAlmostEqual(sum(map(cn.line_metres, lines)), 170 * 879, delta=300)
+
+    def ferry(self, *points):
+        return self.way(900, *points, highway=None, route="ferry")
+
+    def test_ferry_joins_two_shores(self):
+        mainland = self.way(1, (1, -900, 0), (5, -600, 0), (6, -300, 0), (2, 0, 0), highway="primary")
+        island = self.way(2, (3, 60000, 0), (4, 60900, 0), highway="primary")
+        lanes = [self.way(k, (n, x, 0), (k * 10, x, 400)) for k, (n, x) in
+                 enumerate([(5, -600), (6, -300), (3, 60000), (4, 60900)], 3)]
+        # one end on a road's own point, the other at a jetty 300 m short of the road
+        net = cn.build_net([mainland, island] + lanes, ferries=[self.ferry((2, 0, 0), (7, 30000, 9000), (8, 59700, 0))])
+        boats = [s for s in range(net.n_segs) if net.hw[s] == cn.FERRY]
+        self.assertTrue(boats)
+        self.assertEqual({net.cls[s] for s in boats}, {0x030E})
+        self.assertEqual({net.name[s] for s in boats}, {""})
+        self.assertEqual(len(self.pieces(net, 4)), 1)
+
+    def test_ferry_skips_a_terminal_road_cut_off_from_the_town(self):
+        # Devonport: the ferry ends on a boarding lane that joins no other road on the disc
+        town = [self.way(k, (k, 60000 + 100 * k, 300), (k + 1, 60100 + 100 * k, 300)) for k in range(20, 25)]
+        net = cn.build_net([self.way(1, (1, -900, 0), (2, 0, 0)), self.way(2, (2, 0, 0), (3, 0, 500)),
+                            self.way(3, (3, 0, 500), (4, 0, 900)),
+                            self.way(9, (8, 60000, 0), (9, 60050, 0), name="boarding lane")] + town,
+                           ferries=[self.ferry((2, 0, 0), (8, 60000, 0))])
+        self.assertEqual(len(self.pieces(net, 4)), 1)
+
+    def test_ferry_to_nowhere_is_left_out(self):
+        road = self.way(1, (1, -900, 0), (2, 0, 0))
+        net = cn.build_net([road], ferries=[self.ferry((2, 0, 0), (8, 60000, 0))])
+        self.assertNotIn(cn.FERRY, net.hw)
+
+    @staticmethod
+    def pieces(net, top):
+        """The connected pieces of the network a level holds, as sets of junctions."""
+        out = []
+        for s in range(net.n_segs):
+            if net.group[s] > top:
+                continue
+            joined = [p for p in out if net.a[s] in p or net.b[s] in p]
+            out = [p for p in out if p not in joined] + [{net.a[s], net.b[s]}.union(*joined)]
+        return out
+
+    def test_main_roads_join_up_through_the_shortest_gap(self):
+        # factory: each zoomed-out level is one connected network
+        ways = [self.way(1, (1, -9000, 0), (2, 0, 0), highway="primary"),
+                self.way(2, (3, 500, 0), (4, 9000, 0), highway="primary"),
+                self.way(3, (2, 0, 0), (3, 500, 0), name="short street"),
+                self.way(4, (2, 0, 0), (9, 200, 3000), (3, 500, 0), name="long street")]
+        net = cn.build_net(ways)
+        carin_connect.join_levels(net)
+        for top in (1, 2, 3):
+            self.assertEqual(len(self.pieces(net, top)), 1)
+        self.assertEqual({net.name[s] for s in range(net.n_segs) if net.group[s] > 1}, {"long street"})
+
+    def test_joining_respects_one_way_streets(self):
+        # the short way across only runs west, so eastbound needs the longer street too
+        ways = [self.way(1, (1, -9000, 0), (2, 0, 0), highway="primary"),
+                self.way(2, (3, 500, 0), (4, 5000, 0), highway="primary"),
+                self.way(3, (2, 0, 0), (3, 500, 0), name="westbound", oneway="-1"),
+                self.way(4, (2, 0, 0), (9, 200, 300), (3, 500, 0), name="eastbound", oneway="yes")]
+        net = cn.build_net(ways)
+        carin_connect.join_levels(net)
+        self.assertEqual({net.name[s] for s in range(net.n_segs) if net.group[s] <= 1},
+                         {"test street", "westbound", "eastbound"})
+
+    def test_main_road_with_no_way_to_the_rest_stays_off_the_zoomed_out_levels(self):
+        ways = [self.way(1, (1, -9000, 0), (2, 0, 0), highway="primary"),
+                self.way(2, (3, 5000, 0), (4, 5900, 0), highway="primary", name="island road")]
+        net = cn.build_net(ways)
+        carin_connect.join_levels(net)
+        self.assertEqual([net.group[s] for s in range(net.n_segs) if net.name[s] == "island road"], [4])
+
+    def test_a_real_highway_is_joined_even_by_a_long_detour(self):
+        # Mitchell Freeway: each junction's own way back added up to more than the road itself
+        out = [self.way(k, (k, 3000 * k, 0), (k + 1, 3000 * k + 3000, 0), highway="motorway", name="freeway")
+               for k in range(1, 9)]
+        exits = [self.way(20 + k, (k, 3000 * k, 0), (k + 100, 3000 * k, 1500), name="exit") for k in range(1, 10)]
+        back = [self.way(40 + k, (k + 101, 3000 * k + 3000, 1500), (k + 100, 3000 * k, 1500), name="back")
+                for k in range(1, 9)]
+        town = [self.way(60, (1, 3000, 0), (200, 2000, 0), highway="motorway", oneway="no"),
+                self.way(61, (200, 2000, 0), (201, -40000, 0), highway="motorway", oneway="no")]
+        net = cn.build_net(out + exits + back + town)
+        carin_connect.join_levels(net)
+        self.assertEqual({net.group[s] for s in range(net.n_segs) if net.name[s] == "freeway"}, {0})
+        # one way back from the far end is enough: the exits in between stay streets
+        self.assertEqual(sum(net.group[s] <= 1 for s in range(net.n_segs) if net.name[s] == "exit"), 2)
+
+    def test_short_gap_at_a_dead_end_is_closed(self):
+        # a highway loop broken by 500 m of street: already one network, but a route would
+        # have to go back the whole way round
+        loop = [(1, 0, 0), (2, 9000, 0), (3, 9000, 9000), (4, 0, 9000), (5, 0, 500)]
+        ways = [self.way(k, loop[k], loop[k + 1], highway="primary") for k in range(4)]
+        net = cn.build_net(ways + [self.way(9, (5, 0, 500), (1, 0, 0), name="gap"),
+                                   self.way(8, (2, 9000, 0), (7, 9400, 0), highway="primary", name="stub"),
+                                   self.way(10, (7, 9400, 0), (2, 9000, 0), name="back street"),
+                                   self.way(11, (1, 0, 0), (12, -500, 0), highway="primary")])
+        carin_connect.join_levels(net)
+        moved = {net.name[s] for s in range(net.n_segs) if net.group[s] <= 1}
+        self.assertIn("gap", moved)
+        self.assertNotIn("back street", moved)      # that end is 400 m from the loop already
+
+    def test_highway_in_pieces_is_joined_piece_by_piece(self):
+        # Peninsula Developmental Road: 30 km of highway, 10 km of lesser road, and again. The
+        # far piece is 50 km from the network, but only 20 km of that is missing
+        at = [(1, -100000), (2, 0), (3, 10000), (4, 40000), (5, 50000), (6, 80000)]
+        ways = [self.way(k, (at[k][0], at[k][1], 0), (at[k + 1][0], at[k + 1][1], 0), name="highway" if k % 2 == 0 else "gap",
+                         highway="primary" if k % 2 == 0 else "tertiary") for k in range(5)]
+        net = cn.build_net(ways)
+        carin_connect.join_levels(net)
+        self.assertLessEqual(max(net.group), 1)
+
+    def test_outback_tracks_stay_on_the_street_level(self):
+        ways = [self.way(1, (1, -9000, 0), (2, 0, 0), highway="primary"),
+                self.way(2, (2, 0, 0), *((k, 40000 * (k - 9), 0) for k in range(10, 18)), name="track")]
+        net = cn.build_net(ways)
+        carin_connect.join_levels(net)
+        self.assertEqual({net.group[s] for s in range(net.n_segs) if net.name[s] == "track"}, {4})
+
+    def test_outback_square_without_a_main_road_gets_its_best_road(self):
+        # the only road for 300 km is a secondary one: it is that country's main road
+        ways = [self.way(1, (1, -9000, 0), (2, 0, 0), highway="primary"),
+                self.way(2, (2, 0, 0), *((k, 40000 * (k - 9), 0) for k in range(10, 18)), highway="secondary",
+                         maxspeed="100", name="outback road")]
+        net = cn.build_net(ways)
+        carin_connect.join_levels(net)
+        self.assertLessEqual(max(net.group), 1)
+
+    def test_minor_country_roads_keep_the_factory_speeds(self):
+        # rural group 4 on the factory: 0x0B (99%) or 0x11, never faster than 0x16
+        net = cn.build_net([self.way(1, (1, 0, 0), (2, 9000, 0), maxspeed="100"),
+                            self.way(2, (2, 9000, 0), (3, 9000, 9000), highway="tertiary", maxspeed="100")])
+        self.assertEqual([c >> 8 for c in net.cls], [0x0B, 0x11])
+
+
+    def town(self):
+        """A joined-up main street and side street, far from everything else in the test."""
+        return [self.way(100 + k, (k, 1000 * k, 0), (k + 1, 1000 * k + 1000, 0), highway="primary", name="main street")
+                for k in range(8)]
+
+    def test_cut_off_street_is_joined_by_the_service_lane_that_leads_to_it(self):
+        lanes = [self.way(1, (1, 1000, 0), (30, 1000, 200), highway="service", name=None),
+                 self.way(2, (2, 2000, 0), (31, 2000, 200), highway="service", name=None)]
+        net = cn.build_net(self.town() + [self.way(3, (30, 1000, 200), (40, 1000, 900), name="hidden street")], lanes=lanes)
+        carin_connect.join_streets(net)
+        lane = [net.group[s] for s in range(net.n_segs) if net.hw[s] == "service"]
+        self.assertEqual(sorted(lane), [4, cn.LANE_GROUP])
+        self.assertEqual(len(self.pieces(net, 4)), 1)
+
+    def test_one_way_street_gets_its_way_out(self):
+        # drivable in, but the only way out is a lane
+        ways = [self.way(3, (1, 1000, 0), (40, 1000, 900), name="ramp", oneway="yes")]
+        net = cn.build_net(self.town() + ways, lanes=[self.way(4, (40, 1000, 900), (2, 2000, 0), highway="service")])
+        carin_connect.join_streets(net)
+        self.assertEqual({net.group[s] for s in range(net.n_segs) if net.hw[s] == "service"}, {4})
+
+    def test_streets_nothing_leads_to(self):
+        # a gated estate: named streets stay on the map, unnamed scraps are left out
+        ways = [self.way(3, (50, 3000, 500), (51, 3000, 900), name="estate street"),
+                self.way(4, (51, 3000, 900), (52, 3300, 900), name=None),
+                self.way(5, (60, 5000, 500), (61, 5000, 900), name=None)]
+        net = cn.build_net(self.town() + ways)
+        carin_connect.join_streets(net)
+        self.assertEqual({net.name[s]: net.group[s] for s in range(net.n_segs) if net.hw[s] == "residential"
+                          and net.name[s]}, {"estate street": 4})
+        self.assertEqual(sorted(net.group[s] for s in range(net.n_segs) if not net.name[s]), [4, cn.LANE_GROUP])
+
+    def test_state_disc_keeps_the_neighbouring_states_street_it_needs(self):
+        # a border street that is only reached through the other state
+        ways = [self.way(3, (1, 1000, 0), (40, 1000, 900), name="across"),
+                self.way(4, (40, 1000, 900), (41, 1000, 1500), name="border street"),
+                self.way(5, (2, 2000, 0), (42, 2000, 900), name="elsewhere")]
+        net = cn.build_net(self.town() + ways)
+        carin_connect.join_streets(net, lambda s: net.name[s] == "border street")
+        self.assertEqual({net.name[s]: net.group[s] for s in range(net.n_segs) if net.group[s] >= 4},
+                         {"across": 4, "border street": 4, "elsewhere": cn.LANE_GROUP})
+
+    def test_a_poi_belongs_to_a_road_that_can_be_reached(self):
+        # Melbourne Airport: roadworks cut off the drop-off road, the terminal's nearest
+        ways = [self.way(3, (50, 3000, 60), (51, 3400, 60), name="drop off"),
+                self.way(4, (60, 3000, 9000), (61, 3400, 9000), name="island road")]
+        net = cn.build_net(self.town() + ways)
+        carin_connect.join_streets(net)
+        index = carin_poi.RoadIndex(net)
+        self.assertEqual(net.name[index.nearest(*cn.to_carin(self.X + 3200, self.Y + 70))], "main street")
+        # nothing better near: its own road will do
+        self.assertEqual(net.name[index.nearest(*cn.to_carin(self.X + 3200, self.Y + 9010))], "island road")
+
+    def test_lanes_off_the_disc_change_nothing_else(self):
+        # 120 driveways along 2.4 km of country road don't make it a town
+        road = [self.way(1, *((k, 20 * k, 0) for k in range(120)), highway="primary", name="main street")]
+        lanes = [self.way(200 + k, (k, 20 * k, 0), (300 + k, 20 * k, 200), highway="service") for k in range(1, 119)]
+        bare, laned = cn.build_net(road), cn.build_net(road, lanes=lanes)
+        on_disc = [s for s in range(laned.n_segs) if laned.group[s] < cn.LANE_GROUP]
+        self.assertEqual({laned.cls[s] for s in on_disc}, set(bare.cls))
+        index = carin_poi.RoadIndex(laned)
+        x, y = cn.to_carin(self.X + 1000, self.Y + 100)
+        self.assertEqual(laned.name[index.nearest(x, y)], "main street")
+
+    def test_short_changes_of_road_type_are_evened_out(self):
+        # 400 m of town speed on a country highway shouldn't cut it into three roads
+        speeds, x = [(5000, "100"), (400, "60"), (5000, "100"), (3000, "60")], 0
+        ways = []
+        for k, (size, speed) in enumerate(speeds):
+            ways.append(self.way(k, (k, x, 0), (k + 1, x + size, 0), highway="primary", maxspeed=speed))
+            x += size
+        net = cn.build_net(ways)
+        net.group = [1] * 4
+        before = list(net.cls)
+        cb.even_out_classes(net)
+        self.assertEqual(net.cls, [before[0]] * 3 + [before[3]])
+        self.assertNotEqual(before[0], before[3])
+
+    def test_a_road_drawn_in_opposite_directions_is_still_one_road(self):
+        ways = [self.way(1, (1, 0, 0), (2, 5000, 0), highway="primary"),
+                self.way(2, (3, 9000, 0), (5, 7000, 10), (7, 6000, 900), (2, 5000, 0), highway="primary"),
+                self.way(3, (3, 9000, 0), (4, 12000, 0), highway="primary"),
+                self.way(4, (6, 15000, 0), (4, 12000, 0), highway="primary", oneway="yes")]
+        net = cn.build_net(ways)
+        net.group = [1] * 4
+        lines = [round(cn.line_metres(net.points(s))) for s in range(4)]
+        cb.face_one_way(net)
+        chains = cb.merge_chains(net, range(4))
+        self.assertEqual(sorted(len(c) for c in chains.values()), [1, 3])
+        self.assertEqual([round(cn.line_metres(net.points(s))) for s in range(4)], lines)
+        self.assertEqual(net.points(3)[-1], cn.to_carin(self.X + 12000, self.Y))      # one-way: untouched
+
+    def test_a_one_way_main_road_gets_a_way_back(self):
+        # a one-way highway whose only way back is a minor road: both belong on the level
+        ways = [self.way(1, (1, 0, 0), (2, 5000, 0), highway="trunk", name="circuit"),
+                self.way(2, (2, 5000, 0), (3, 10000, 0), highway="trunk", name="out", oneway="yes"),
+                self.way(3, (3, 10000, 0), (2, 5000, 0), highway="tertiary", name="back"),
+                self.way(4, (3, 10000, 0), (4, 10000, 900), highway="residential", name="side street")]
+        net = cn.build_net(ways)
+        carin_connect.join_levels(net)
+        level = [s for s in range(net.n_segs) if net.group[s] <= 1]
+        self.assertEqual({net.name[s] for s in level}, {"circuit", "out", "back"})
+        leaving, _entering = carin_connect._directed(net, set(level).__contains__)
+        self.assertEqual(carin_connect._largest_loop(net, level, leaving), {n for s in level for n in (net.a[s], net.b[s])})
+
+    def test_a_finer_level_leaves_a_highways_type_alone(self):
+        # a side road 400 m in cuts the highway in two on level 2, but it is one 5 km run
+        ways = [self.way(1, (1, 0, 0), (2, 400, 0), highway="primary", maxspeed="100"),
+                self.way(2, (2, 400, 0), (3, 5000, 0), highway="primary", maxspeed="100"),
+                self.way(3, (0, -3000, 0), (1, 0, 0), highway="primary", maxspeed="60"),
+                self.way(4, (2, 400, 0), (9, 400, 5000), highway="secondary")]
+        net = cn.build_net(ways)
+        net.group = [1, 1, 1, 2]
+        before = list(net.cls)
+        cb.even_out_classes(net)
+        self.assertEqual(net.cls, before)
+
+    def test_thinning_never_cuts_off_a_named_street_that_is_already_hard_to_reach(self):
+        # "dead street" has a way in but no way out: an unnamed one-way street off an unnamed one
+        ways = self.town() + [self.way(3, (1, 1000, 0), (40, 1000, 900), name=None),
+                              self.way(4, (40, 1000, 900), (41, 1000, 1500), name=None, oneway="yes"),
+                              self.way(5, (41, 1000, 1500), (42, 1400, 1500), name="dead street"),
+                              self.way(6, (2, 2000, 0), (43, 2000, 900), name=None)]
+        net = cn.build_net(ways)
+        carin_connect.join_streets(net)
+        unnamed = {s for s in range(net.n_segs) if net.group[s] == 4 and not net.name[s]}
+        self.assertEqual(len(unnamed), 3)
+        carin_connect.thin_unnamed(net, unnamed)
+        x, y = cn.to_carin(self.X + 2000, self.Y + 900)
+        self.assertEqual([net.points(s)[-1] for s in unnamed if net.group[s] == cn.LANE_GROUP], [(x, y)])
+
+    def test_evening_out_keeps_one_way_and_ramp_types(self):
+        ways = [self.way(1, (1, 0, 0), (2, 5000, 0), highway="tertiary"),
+                self.way(2, (2, 5000, 0), (3, 5300, 0), highway="tertiary", oneway="yes"),
+                self.way(3, (3, 5300, 0), (4, 9000, 0), highway="tertiary")]
+        net = cn.build_net(ways)
+        net.group = [1] * 3
+        before = list(net.cls)
+        cb.even_out_classes(net)
+        self.assertEqual(net.cls, before)
+
+
+class TileLimits(unittest.TestCase):
+    """Tiles never hold more than the factory's busiest (doc 34)."""
+
+    def test_roads_per_tile(self):
+        lv = cn.Level(1, 1, 1, 0xC00000, 0x300000, 0x60000, False, 10 ** 9)
+        lines = [[P(100 + 60 * i, 100 + 700 * j), P(130 + 60 * i, 100 + 700 * j)] for i in range(40) for j in range(40)]
+        leaves = cn.make_tiles(lines, lv)
+        loc = cn.Locator(leaves, lv.max_size, lv.min_size)
+        held = collections.Counter(rect for line in lines for rect, _pp in cn.clip(line, loc))
+        self.assertLessEqual(max(held.values()), cn.ROAD_CAP[1])
+
+    def test_a_tile_with_too_many_neighbours_is_split(self):
+        # one long tile above nine small ones, each joined to it by a road
+        size = 0x300000
+        wide, below = (cn.OX, cn.OY + size, 2 * size, size), []
+        links = {wide: {(cn.OX + k * size // 8, cn.OY, size // 8, size) for k in range(9)}}
+        self.assertEqual(cb.crowded(links, 8), [wide])
+        self.assertEqual(cb.crowded(links, 9), below)
+
+
+    def test_a_street_tile_over_the_factorys_largest_is_split(self):
+        # long street names: the tile's real size is far past what its road count suggests
+        net = cn.Net()
+        for i in range(20):
+            for j in range(20):
+                a, b = net.add_node(*P(20 + 60 * i, 20 + 30 * j)), net.add_node(*P(50 + 60 * i, 20 + 30 * j))
+                net.add_seg(a, b, [], {"highway": "residential", "name": f"{i} {j} the long street name road"}, 0)
+        net.finish()
+        labels = lambda s: ("testville", "test state")
+        _levels, tiles, node_levels = cb.build_levels(net, labels, FakeFactory())
+        sizes = []
+        for rec in tiles.values():
+            rec.prepare(net, labels, node_levels)
+            sizes.append(rec.size_bytes)
+        self.assertLessEqual(max(sizes), 24576)
+        self.assertGreaterEqual(sum(len(r.pieces) for k, r in tiles.items() if k[0] == 6), 400)
+
+
+class HeaderWords(unittest.TestCase):
+    def test_distance_to_a_far_main_road(self):
+        near = cb.NearIndex([(0, 0)])
+        far = 30_000_000                                   # about 600 km
+        self.assertAlmostEqual(near.dist(0, far), far * 1.8e-7 * 110574, delta=5)
+
+    def test_compass_correction_comes_from_the_nearest_factory_tile(self):
+        field = cb.CompassField([((0, 0), 12), ((1000, 0), 359)])
+        self.assertEqual(field.at(400, 10), 12)
+        self.assertEqual(field.at(700, 10), 359)
+
+
 class Grid(unittest.TestCase):
     def test_cell_unit(self):
         cell = 0x180000
@@ -353,6 +742,110 @@ class Search(unittest.TestCase):
         self.assertTrue(all(a[1] == b[0] for a, b in zip(spans, spans[1:])))
         self.assertTrue(all(hi - lo <= cs.MAX_LEAF for lo, hi in spans))
         self.assertEqual(tr[0][1], 0)                    # 'a' has 600 names: a sub-trie
+
+
+class CrowdedCell(unittest.TestCase):
+    def test_thinning_keeps_named_streets_and_the_lanes_that_lead_to_them(self):
+        # a full grid cell loses unnamed streets, but not the one a named street depends on
+        tags = lambda name: {"highway": "residential", "name": name}
+        net = cn.Net()
+        at = {n: net.add_node(*P(100 + 40 * n[0], 100 + 40 * n[1])) for n in [(i, j) for i in range(30) for j in range(4)]}
+        for i in range(29):
+            net.add_seg(at[i, 0], at[i + 1, 0], [], tags("high street"), 0)
+        for i in range(30):
+            net.add_seg(at[i, 0], at[i, 1], [], tags(""), 0)
+        net.add_seg(at[7, 1], at[7, 2], [], tags("hidden court"), 0)
+        net.finish()
+        kept = carin_connect.thin_unnamed(net, set(range(29, 59)))
+        self.assertEqual(kept, {29 + 7})
+        self.assertEqual([s for s in range(net.n_segs) if net.group[s] == cn.LANE_GROUP],
+                         [s for s in range(29, 59) if s != 29 + 7])
+
+
+class PlaceSearch(unittest.TestCase):
+    def test_place_index_units_stay_the_factory_size(self):
+        # the factory's place index is one unit of 1,536 bytes: 127 entries at most
+        names = sorted(a + b + c for a in "abcdefghij" for b in "abcdefghij" for c in "abcdefghij" for _ in range(9))
+        writer = cs.TrieWriter(0x0D, "t0d")
+        writer.add(cs.make_trie(names, 0, len(names), max_leaf=50), lambda run: (("t0c", 0), run[0], run[1] - run[0]))
+        self.assertGreater(len(writer.units), 1)
+        self.assertLessEqual(max(u.size_bytes() for u in writer.units), 1536)
+
+
+class NationwideList(unittest.TestCase):
+    """The factory's country record lists airports nationwide, beside each suburb's own POIs."""
+
+    def test_airports_are_listed_a_second_time_for_the_whole_country(self):
+        airport = carin_poi.Poi(cat=0x34, name="perth airport", place="perth airport", state="western australia",
+                                national=True)
+        cafe = carin_poi.Poi(cat=0x16, name="cafe", place="perth", state="western australia")
+        airstrip = carin_poi.Poi(cat=0x34, name="cobra station airstrip", place="mount augustus")
+        listed = carin_poi.nationwide([cafe, airstrip, airport])
+        self.assertEqual([(p.cat, p.name, p.place) for p in listed], [(0x34, "perth airport", "perth airport")])
+        self.assertIsNot(listed[0], airport)        # its own record: a list is one unbroken run
+
+    X, Y = 14480000, -3767000
+    Points = Network.Points
+
+    def airports(self, terminals, pois=None):
+        """Melbourne Airport: the only road is 1.7 km from the middle of its grounds."""
+        net = cn.build_net([Network.way(self, 1, (1, 1700, 0), (2, 1700, 500), highway="trunk", name="terminal drive")])
+        pois = pois or [(26, self.X, self.Y, {"name": "Melbourne Airport"})]
+        found, dropped = carin_poi.select(pois, net, lambda s: True, lambda x, y: ("", ""), None,
+                                          airports=({"melbourne airport"}, terminals))
+        return [(p.name, p.x, p.national) for p in found], dropped
+
+    def test_a_major_airport_is_at_its_largest_terminal(self):
+        x, _y = cn.to_carin(self.X + 1650, self.Y + 100)
+        small, large = (self.X + 1690, self.Y + 400, 10), (self.X + 1650, self.Y + 100, 90)
+        elsewhere = (self.X + 90000, self.Y, 900)
+        found, _dropped = self.airports([small, large, elsewhere])
+        self.assertEqual(found, [("melbourne airport", x, True)])
+
+    def test_an_airport_mapped_twice_is_listed_once(self):
+        twice = [(26, self.X + k, self.Y, {"name": "Melbourne Airport"}) for k in (0, 800)]
+        self.assertEqual(len(self.airports([(self.X + 1650, self.Y, 90)], twice)[0]), 1)
+
+    def test_an_airport_terminal_set_back_from_the_road(self):
+        # car parks and ramps: the factory ties a place to a road up to about 600 m away
+        self.assertEqual(len(self.airports([(self.X + 1200, self.Y, 90)])[0]), 1)
+        self.assertEqual(len(self.airports([(self.X + 900, self.Y, 90)])[0]), 0)
+
+    def test_a_major_airport_with_no_mapped_terminal(self):
+        # Moorabbin: kept where OSM has it, but not one of the country's main airports
+        field = [(26, self.X + 1300, self.Y, {"name": "Melbourne Airport"})]
+        x, _y = cn.to_carin(self.X + 1300, self.Y)
+        self.assertEqual(self.airports([], field)[0], [("melbourne airport", x, False)])
+
+    def test_an_airstrip_stays_where_it_is(self):
+        strip = [(26, self.X + 1690, self.Y, {"name": "Tooradin Airstrip"})]
+        x, _y = cn.to_carin(self.X + 1690, self.Y)
+        self.assertEqual(self.airports([(self.X + 1650, self.Y, 90)], strip)[0], [("tooradin airstrip", x, False)])
+
+    def test_country_record_layout(self):
+        # as on the factory: count and offset twice, then 12 bytes a list, 0x98 = "australia"
+        record = bytearray(b"\xff" * 0x98) + b"australia\0"
+        cs.write_country_lists(record, [(0x34, ("unit", 24, 8))], lambda key: 0x01DB2812)
+        self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0x5C, 1))
+        self.assertEqual(struct.unpack_from(">HH", record, 0x48), (0x5C, 1))
+        self.assertEqual(record[0x5C:0x68].hex(), "01db28120018000800340098")
+        self.assertEqual(record[0x68:0x8C], bytes(36))
+        cs.write_country_lists(record, [], None)
+        self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0, 0))
+        self.assertEqual(record[0x5C:0x8C], bytes(48))
+
+
+class DiscOrder(unittest.TestCase):
+    def test_tables_follow_the_factory_order(self):
+        def unit(table, layer=None):
+            u = type("U", (), {})()
+            u.table, u.key = table, ("cell", layer, 0) if layer else ("x", table)
+            return u
+        mixed = [unit(0x01), unit(0x09, 6), unit(0x00), unit(0x0E), unit(0x06), unit(0x10), unit(0x09, "poi"),
+                 unit(0x0D), unit(0x03), unit(0x09, 1), unit(0x0F), unit(0x02), unit(0x0C), unit(0x11), unit(0x09, 3)]
+        order = [(u.table, u.key[1]) if u.table == 9 else u.table for u in sorted(mixed, key=cb.disc_order)]
+        self.assertEqual(order, [0x0D, 0x0C, 0x0F, 0x0E, 0x11, 0x10, (9, "poi"), 0x06, (9, 6), 0x00,
+                                 (9, 3), 0x03, 0x02, (9, 1), 0x01])
 
 
 class Iso(unittest.TestCase):

@@ -12,6 +12,7 @@ only written if the road it actually sits on is on the disc:
     state disc carries nationwide (a servo on the highway, not a cafe one street back).
 """
 import collections
+import copy
 import math
 import struct
 
@@ -30,7 +31,10 @@ CATEGORY = {
 # name for a POI OSM left unnamed, where the factory has the same habit ("petrol station 7")
 DEFAULT_NAME = {0x0C: "petrol station", 0x0E: "car park", 0x17: "atm"}
 
+AIRPORT = 0x34
 MAX_LINK = 150 / 0.02          # 150 m in CARiN units (1 unit is about 2 cm)
+AIRPORT_LINK = 600 / 0.02      # a terminal is set back behind its car parks (factory: up to 603 m)
+AIRPORT_GROUNDS = 4000         # a terminal this near (about 4 km, 1e-5 degrees) is the airport's
 CELL = 8192                    # road index cell (~165 m)
 POI_RECORDS_PER_TILE = 850     # the factory's largest POI tile (24 KB at 28 B a record)
 UNIT_BYTES = 24000
@@ -42,7 +46,7 @@ PRIORITY = (0x0C, 0x29, 0x2A, 0x2E, 0x34, 0x33, 0x35, 0x15, 0x1F, 0x0E, 0x0D, 0x
 
 class Poi:
     __slots__ = ("cat", "x", "y", "name", "brand", "street", "house", "phone", "postcode",
-                 "city", "place", "state", "seg", "link", "s0_unit", "s0_off")
+                 "city", "place", "state", "seg", "link", "s0_unit", "s0_off", "national")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -67,13 +71,16 @@ def _phone(tags):
 
 
 class RoadIndex:
-    """Nearest drivable road to a point, over the whole network."""
+    """Nearest drivable road to a point, over the whole network: one that can be reached, if
+    there is any."""
 
     def __init__(self, net):
         self.net = net
         self.grid = collections.defaultdict(list)
         for s in range(net.n_segs):
-            pts = self.points(s)
+            if net.hw[s] == cn.FERRY or (net.hw[s] in cn.SKIP and net.group[s] == cn.LANE_GROUP):
+                continue
+            pts = net.points(s)
             seen = set()
             for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
                 n = int(max(abs(x2 - x1), abs(y2 - y1)) // (CELL // 2)) + 1
@@ -83,20 +90,19 @@ class RoadIndex:
                         seen.add(c)
                         self.grid[c].append(s)
 
-    def points(self, s):
-        n = self.net
-        return [(n.x[n.a[s]], n.y[n.a[s]])] + n.shape[s] + [(n.x[n.b[s]], n.y[n.b[s]])]
-
-    def nearest(self, x, y):
+    def nearest(self, x, y, reach=MAX_LINK, usable=lambda s: True):
         cx, cy = x // CELL, y // CELL
-        best = (MAX_LINK, None)
-        for dx in (-1, 0, 1):
-            for dy in (-1, 0, 1):
-                for s in self.grid.get((cx + dx, cy + dy), ()):
-                    d = dist_to_line(x, y, self.points(s))
-                    if d < best[0]:
+        around = range(-math.ceil(reach / CELL), math.ceil(reach / CELL) + 1)
+        best = far = (reach, None)          # among roads that can be driven to, and any others
+        for dx in around:
+            for dy in around:
+                for s in filter(usable, self.grid.get((cx + dx, cy + dy), ())):
+                    d = dist_to_line(x, y, self.net.points(s))
+                    if s in self.net.stranded:
+                        far = min(far, (d, s), key=lambda found: found[0])
+                    elif d < best[0]:
                         best = (d, s)
-        return best[1]
+        return far[1] if best[1] is None else best[1]
 
 
 def dist_to_line(x, y, pts):
@@ -111,9 +117,19 @@ def dist_to_line(x, y, pts):
     return best
 
 
-def select(pois, net, on_disc, point_labels, states, progress=None):
+def terminal_of(airport, terminals):
+    """The airport's largest terminal, or None. OSM puts the airport itself in the middle of
+    its grounds, out among the runways."""
+    near = [t for t in terminals if math.dist(airport, t[:2]) < AIRPORT_GROUNDS]
+    return max(near, key=lambda t: t[2])[:2] if near else None
+
+
+def select(pois, net, on_disc, point_labels, states, progress=None, airports=(frozenset(), ())):
     """pois: the read cache. on_disc(seg) -> True if the road is in the street level.
-    point_labels(x5, y5) -> (suburb, state). Returns [Poi]."""
+    point_labels(x5, y5) -> (suburb, state). airports: (names of the major ones, terminals as
+    (x5, y5, size)) from tools/carin_research/extract_airports.py. Returns [Poi]."""
+    major, terminals = airports
+    placed = set()                  # major airports already on the disc (some are mapped twice)
     idx = RoadIndex(net)
     if progress:
         progress(f"POIs: road index over {net.n_segs:,} roads")
@@ -130,9 +146,17 @@ def select(pois, net, on_disc, point_labels, states, progress=None):
         if not name:
             dropped["no name"] += 1
             continue
+        big_airport = cat == AIRPORT and name in major
+        terminal = terminal_of((x5, y5), terminals) if big_airport else None
+        if terminal:
+            if (name, terminal) in placed:
+                dropped["airport mapped twice"] += 1
+                continue
+            placed.add((name, terminal))
+            x5, y5 = terminal
         place, state = point_labels(x5, y5)
         x, y = cn.to_carin(x5, y5)
-        seg = idx.nearest(x, y)
+        seg = idx.nearest(x, y, AIRPORT_LINK, on_disc) if big_airport else idx.nearest(x, y)
         if seg is None:
             dropped["no road within 150 m"] += 1
             continue
@@ -143,7 +167,7 @@ def select(pois, net, on_disc, point_labels, states, progress=None):
         out.append(Poi(cat=cat, x=x, y=y, name=name, brand=_clean(tags.get("brand")),
                        street=_clean(tags.get("addr:street")), house=_clean(tags.get("addr:housenumber"))[:10],
                        phone=_phone(tags), postcode="", city=_clean(tags.get("addr:city")) or place,
-                       place=place, state=state, seg=seg))
+                       place=place, state=state, seg=seg, national=terminal is not None))
         if not home:
             dropped["kept: interstate, on a road the disc carries"] += 1
         if progress and k % 50000 == 0:
@@ -245,11 +269,16 @@ def pack_units(leaves):
     return units
 
 
-def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, progress=None):
+def nationwide(pois):
+    """Second records for the major airports, listed for the whole country as on the factory."""
+    return [copy.copy(p) for p in pois if p.national]
+
+
+def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airports, progress=None):
     """-> (units, POI tile keys, {(place, state): [(category, (trie unit, offset, count))]},
     report). The POI grid is made by the caller from the tile keys."""
     from . import carin_search as cs
-    pois, report = select(cache, net, on_disc, point_labels, states, progress)
+    pois, report = select(cache, net, on_disc, point_labels, states, progress, airports)
     missing = link(pois, tiles, chain_of)
     pois = [p for p in pois if p.link]
     report["no street-level piece found"] += missing
@@ -263,6 +292,8 @@ def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, prog
     groups = collections.defaultdict(list)
     for p in pois:
         groups[(p.cat, p.place, p.state)].append(p)
+    for p in nationwide(pois):
+        groups[(p.cat, *cs.COUNTRY)].append(p)
     trie = cs.TrieWriter(0x11, "t11")
     ordered = []                 # (group key, names, trie, leaves as poi lists)
     for gk in sorted(groups):
@@ -273,7 +304,7 @@ def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, prog
     units = pack_units([leaf for _gk, _g, _tr, lv in ordered for leaf in lv])
     links = collections.defaultdict(list)
     for (cat, place, state), grp, tr, _lv in ordered:
-        if not place:
+        if not place and (place, state) != cs.COUNTRY:
             continue
         spans = {}
         for lo, hi in cs.leaves(tr):

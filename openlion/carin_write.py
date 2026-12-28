@@ -18,9 +18,9 @@ LEVELS = (
     # 24 KB street level; nothing written may pass 32 KB)
     # each finer level adds one group, as on the factory: level 1 groups 0-1, level 2
     # 0-2, level 3 0-3 (doc 32); a road keeps its group on every level it is on
-    (1, 0x01, 1, 0x300000, 0x60000, False, 20000),
+    (1, 0x01, 1, 0x300000, 0x60000, False, 22000),
     (2, 0x02, 2, 0x300000, 0x30000, False, 20000),
-    (3, 0x03, 3, 0x300000, 0x18000, False, 20000),
+    (3, 0x03, 3, 0x300000, 0x18000, False, 21000),
     (6, 0x00, 4, 0x180000, 0x0C000, True, 23000),
 )
 COARSER = {6: (3, 2, 1), 3: (2, 1), 2: (1,), 1: ()}
@@ -36,24 +36,19 @@ def level_of_group(g):
 MAX_GROUP = {1: 1, 2: 2, 3: 3, 6: 4}
 # node flags, bits 14-15: the coarsest level the node reaches (doc 32)
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 6: 0xC000}
-HEAD_6C = 0x0167000A     # the factory's commonest value (meaning not decoded)
 EDGE_NODE_FLAGS = 0x2500  # tile-edge node where one road is cut in two (98% of the factory's)
-UNIT_DEGREES = 1.8e-7
-METRES_PER_DEGREE = 111195
 
 
 def bearing(pts):
     """The way a road leaves pts[0], clockwise from north in 1/256 turns, rounded down."""
     x, y = pts[0]
     qx, qy = next((q for q in pts[1:] if q != pts[0]), pts[-1])
-    east = (qx - x) * math.cos(math.radians(y * UNIT_DEGREES))
+    east = (qx - x) * math.cos(math.radians(y * cn.UNIT_DEGREES))
     return int(math.degrees(math.atan2(east, qy - y)) % 360 * 256 / 360) & 0xFF
 
 
 def length_metres(pts):
-    squash = math.cos(math.radians(pts[0][1] * UNIT_DEGREES))
-    units = sum(math.hypot((q[0] - p[0]) * squash, q[1] - p[1]) for p, q in zip(pts, pts[1:]))
-    return min(0xFFFF, max(1, round(units * UNIT_DEGREES * METRES_PER_DEGREE)))
+    return min(0xFFFF, max(1, round(cn.line_metres(pts))))
 
 
 def in_level(g, lv):
@@ -97,6 +92,7 @@ class TileRec:
         self.parent = None
         self.hn_key = None        # house-number unit key (detail)
         self.head_words = (0, 0, 0)   # detail: header 0x60, 0x64, 0x68 (set by the builder)
+        self.declination = 0          # detail: header 0x6C, compass correction in degrees (same)
         self.finest_child = None  # overview: smallest finer-level tile under this one
         self._layout = None
 
@@ -297,7 +293,8 @@ class TileRec:
         for i, p in enumerate(self.pieces):
             s = p.seg
             g = net.group[s]
-            flags = 0x20 | (g << 8)
+            kinds = {net.junction[m] for m in self.members.get(s, (s,))}
+            flags = 0x20 | (g << 8) | (kinds.pop() if len(kinds) == 1 else 0)
             struct.pack_into(">HHHHHHHBBHHHHH", roads, rs * i,
                              node_off[p.ka], node_off[p.kb], O[7] + 6 * sp,
                              nxt[(i, 0)], nxt[(i, 1)], p.cls(net), p.length, p.bearing_a, p.bearing_b, flags,
@@ -369,7 +366,7 @@ class TileRec:
         if detail:
             # 0x60-0x68: distances to the level 1/2/3 network (builder); 0x70 = 0x01010000
             # only with a house-number unit (all 4,149 on the factory), else 0x00010000
-            extra = struct.pack(">IIIII", *self.head_words, HEAD_6C, 0x01010000 if self.hn_key else 0x00010000)
+            extra = struct.pack(">IIIII", *self.head_words, self.declination << 16 | 10, 0x01010000 if self.hn_key else 0x00010000)
             head = struct.pack(">II", addr(self.hn_key) if self.hn_key else 0, parent) + struct.pack(">I", 0) + extra
         else:
             # 0x5C: the smallest tile of the next finer level under this one (the factory's

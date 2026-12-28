@@ -20,6 +20,7 @@ import time
 import zlib
 
 from . import carin
+from . import carin_connect
 from . import carin_net as cn
 from . import carin_tile as ct
 from . import carin_write as cw
@@ -30,6 +31,7 @@ PAGE = carin.PAGE
 WITH_HOUSE_NUMBERS = False
 # no unit on the factory disc unpacks to more than 32 KB (search units reach it exactly)
 MAX_LOGICAL = 32768
+MAX_STREET_TILE = 24576         # the factory's largest street-level tile
 # store street-level tiles uncompressed, as the factory does with every one it doesn't
 # 0x0E-encode (502 stored, 2 zlib); off by default because it roughly triples their size
 STORED_TILES = False
@@ -281,15 +283,12 @@ class LevelInfo:
 STATES = {"VIC": "victoria", "NSW": "new south wales", "QLD": "queensland", "SA": "south australia",
           "WA": "western australia", "TAS": "tasmania", "NT": "northern territory",
           "ACT": "australian capital territory", "JBT": "jervis bay territory"}
-# on a state disc, roads of this group or more important keep street detail nationwide;
-# 2 = everything level 3 carries, so every coarse tile has street-level tiles under it
-# (the factory has no coarse tile without them)
-STATE_DISC_NATIONAL_GROUP = 3
-
-
+BORDER = 20000          # 0.2 degrees beyond the state, in degrees * 1e5
 # the factory's longest road per level, in shape points (doc 31); chains are cut below it
 ROAD_SHAPE_CAP = {1: 380, 2: 300, 3: 190, 6: 550}
-TOL = {1: 24, 2: 12, 3: 6}
+# how far a zoomed-out road's drawn line may stray, in tile steps (about 83, 42 and 26 m).
+# The factory's lines are plainer still: 0.64, 0.51 and 0.43 shape points a road
+TOL = {1: 64, 2: 32, 3: 20}
 ROAD_SHAPE_LIMIT = {1: 402, 2: 324, 3: 204}     # the factory's longest road per level
 
 
@@ -301,22 +300,42 @@ def simplify_to(pts, tol, limit):
     return out
 
 
-def level_segs(net, labels, lv, states, excl=frozenset()):
-    segs = [s for s in range(net.n_segs) if net.group[s] <= lv.max_group and s not in excl]
-    if states is not None:
-        # a state disc: everything inside the states, and nationwide only the roads every
-        # level carries, so every coarse road also exists at street level (doc 31, 2.10)
-        segs = [s for s in segs if net.group[s] <= STATE_DISC_NATIONAL_GROUP or labels(s)[1] in states]
-    return segs
+def lanes_near(ways, boundaries, states):
+    """The service lanes and tracks that might be needed to join up a disc's streets: on a
+    state disc, those around the state."""
+    lanes = [w for w in ways if w[1].get("highway") in ("service", "track")]
+    if states is None:
+        return lanes
+    boxes = [area.bbox for area in boundaries if area.level == 4 and cn.ascii_name(area.name) in states]
+    x0, y0 = min(b[0] for b in boxes) - BORDER, min(b[1] for b in boxes) - BORDER
+    x1, y1 = max(b[2] for b in boxes) + BORDER, max(b[3] for b in boxes) + BORDER
+    return [w for w in lanes if x0 <= w[2].xy[0] <= x1 and y0 <= w[2].xy[1] <= y1]
+
+
+def join_up(net, labels, states):
+    """Make every level one network, as on the factory disc (doc 34)."""
+    carin_connect.join_levels(net, log)
+    if states is None:
+        carin_connect.join_streets(net, log=log)
+    else:
+        log(f"state disc: every street of {', '.join(sorted(states))}, main roads nationwide")
+        carin_connect.join_streets(net, lambda s: labels(s)[1] in states, log)
+    face_one_way(net)
+    even_out_classes(net)
+
+
+def level_segs(net, lv, excl=frozenset()):
+    return [s for s in range(net.n_segs) if net.group[s] <= lv.max_group and s not in excl]
 
 
 def cut_long(net, chains, num):
-    """Split chains whose simplified shape would pass the factory's longest road."""
+    """Split chains whose simplified shape or length would pass the factory's longest road."""
     cap, tol = ROAD_SHAPE_CAP[num], (TOL.get(num, DETAIL_SHAPE_TOL)) * cn.Q
     out, todo = {}, list(chains.values())
     while todo:
         ch = todo.pop()
-        if len(ch) > 1 and len(simplify(chain_points(net, ch), tol)) - 2 > cap:
+        pts = chain_points(net, ch)
+        if len(ch) > 1 and (cn.line_metres(pts) > cn.LONGEST_ROAD or len(simplify(pts, tol)) - 2 > cap):
             m = len(ch) // 2
             todo += [ch[:m], ch[m:]]
         else:
@@ -324,11 +343,8 @@ def cut_long(net, chains, num):
     return out
 
 
-def build_levels(net, labels, factory, states=None, excl=None):
-    """states: set of state names (as in STATES' values) whose every road gets street
-    detail; None for all of Australia.
-
-    Chains are made coarsest first, each level breaking its roads wherever a coarser level
+def build_levels(net, labels, factory, excl=None):
+    """Chains are made coarsest first, each level breaking its roads wherever a coarser level
     has a road end, so every coarse node is a node of every finer level. Tiles are made
     finest first (each coarser level covers and nests the finer tiles), and the coarse
     levels are clipped from the street level's own geometry, so their tile-edge nodes sit
@@ -343,13 +359,14 @@ def build_levels(net, labels, factory, states=None, excl=None):
     chains_of, breaks = {}, set()
     for num in (1, 2, 3, 6):
         lv = levels[num]
-        segs = level_segs(net, labels, lv, states, (excl or {}).get(num, frozenset()))
+        segs = level_segs(net, lv, (excl or {}).get(num, frozenset()))
         if lv.detail:
             # street level: merge only where nothing a driver or the search would see
             # changes (name, route numbers, class, suburb, urban/rural)
             same = lambda o, s: (net.cls[o] == net.cls[s] and net.group[o] == net.group[s]
                                  and net.name[o] == net.name[s] and net.refs[o] == net.refs[s]
-                                 and net.urban[o] == net.urban[s] and labels(o) == labels(s))
+                                 and net.urban[o] == net.urban[s] and net.junction[o] == net.junction[s]
+                                 and labels(o) == labels(s))
         else:
             same = None
         chains = cut_long(net, merge_chains(net, segs, same, breaks), num)
@@ -408,36 +425,27 @@ def build_levels(net, labels, factory, states=None, excl=None):
                         if finer_min.get((ci, cj), 1 << 40) > short:
                             finer_min[(ci, cj)] = short
         weigh = lines.values() if lv.detail else [simplify(p, TOL[num] * cn.Q) for p in lines.values()]
-        leaves = cn.make_tiles(weigh, clv, cover, place_ids, finer_min, finer_leaves)
-        if lv.detail:
-            leaves, segs = fit_cells(net, chains, segs, lines, leaves, clv, labels, lv)
-            place_ids = None
-            for s in segs:
-                street_line[s] = lines[s]
-                for m in chains[s]:
-                    street_chain[m] = s
+        too_big = set()
+        while True:
+            leaves = cn.make_tiles(weigh, clv, cover, place_ids, finer_min, finer_leaves, too_big)
+            if lv.detail:
+                leaves = fit_cells(net, chains, segs, lines, leaves, clv, labels, lv, too_big)
+                if leaves is None:
+                    return build_levels(net, labels, factory, excl)
+                for s in segs:
+                    street_line[s] = lines[s]
+                    for m in chains[s]:
+                        street_chain[m] = s
+            loc = cn.Locator(leaves, lv.max_size, lv.min_size)
+            recs = cut_into_tiles(net, lv, chains, segs, lines, leaves, loc)
+            busy = set(oversized(recs, net, labels, node_levels) if lv.detail else crowded(
+                {r: {v[2] for v in rec.bnodes.values()} for r, rec in recs.items()}, cn.NEIGHBOUR_CAP[num]))
+            if busy <= too_big:         # none left, or none that can be split
+                break
+            too_big |= busy
         cover = [(x0 + w // 2, y0 + h // 2) for x0, y0, w, h in leaves]
         finer_leaves = leaves
-        loc = cn.Locator(leaves, lv.max_size, lv.min_size)
         locs[num] = loc
-        recs = {r: cw.TileRec(lv, r) for r in leaves}
-        for s in segs:
-            pcs = cn.clip(lines.pop(s), loc)
-            full = [pp for _rect, pp in pcs]
-            if not lv.detail:
-                # simplify each piece on its own: the ends (tile-edge nodes) stay put; a piece
-                # still longer than the factory's longest road on this level is simplified harder
-                pcs = [(rect, simplify_to(pp, TOL[num] * cn.Q, ROAD_SHAPE_LIMIT[num])) for rect, pp in pcs]
-            na, nb = chain_ends(net, chains[s])
-            for i, (rect, pp) in enumerate(pcs):
-                ka = ("n", na) if i == 0 else ("b", s, i - 1, 1)
-                kb = ("n", nb) if i == len(pcs) - 1 else ("b", s, i, 0)
-                recs[rect].pieces.append(cw.Piece(s, pp, ka, kb, full[i]))
-                recs[rect].members[s] = chains[s]
-                if i > 0:
-                    recs[rect].bnodes[ka] = (pp[0][0], pp[0][1], pcs[i - 1][0], ("b", s, i - 1, 0), net.group[s])
-                if i < len(pcs) - 1:
-                    recs[rect].bnodes[kb] = (pp[-1][0], pp[-1][1], pcs[i + 1][0], ("b", s, i, 1), net.group[s])
         for r, rec in recs.items():
             tiles[(num, r)] = rec
         big = max(((sum(len(p.pts) for p in r.pieces) * 6 + len(r.pieces) * 40, k) for k, r in recs.items()),
@@ -468,49 +476,90 @@ def build_levels(net, labels, factory, states=None, excl=None):
     return levels, tiles, node_levels
 
 
+def cut_into_tiles(net, lv, chains, segs, lines, leaves, loc):
+    """Clip a level's roads to its tiles: {tile: record}."""
+    recs = {r: cw.TileRec(lv, r) for r in leaves}
+    for s in segs:
+        pcs = cn.clip(lines[s], loc)
+        full = [pp for _rect, pp in pcs]
+        if not lv.detail:
+            # simplify each piece on its own: the ends (tile-edge nodes) stay put; a piece
+            # still longer than the factory's longest road on this level is simplified harder
+            pcs = [(rect, simplify_to(pp, TOL[lv.num] * cn.Q, ROAD_SHAPE_LIMIT[lv.num])) for rect, pp in pcs]
+        na, nb = chain_ends(net, chains[s])
+        for i, (rect, pp) in enumerate(pcs):
+            ka = ("n", na) if i == 0 else ("b", s, i - 1, 1)
+            kb = ("n", nb) if i == len(pcs) - 1 else ("b", s, i, 0)
+            recs[rect].pieces.append(cw.Piece(s, pp, ka, kb, full[i]))
+            recs[rect].members[s] = chains[s]
+            if i > 0:
+                recs[rect].bnodes[ka] = (pp[0][0], pp[0][1], pcs[i - 1][0], ("b", s, i - 1, 0), net.group[s])
+            if i < len(pcs) - 1:
+                recs[rect].bnodes[kb] = (pp[-1][0], pp[-1][1], pcs[i + 1][0], ("b", s, i, 1), net.group[s])
+    return recs
+
+
+def crowded(neighbours, cap):
+    """Tiles whose roads lead to more than cap other tiles. neighbours: {tile: set of tiles}."""
+    return [tile for tile, others in neighbours.items() if len(others) > cap]
+
+
+def oversized(recs, net, labels, node_levels):
+    """Street tiles that come out larger than the factory's largest: make_tiles only estimates."""
+    for rec in recs.values():
+        rec.prepare(net, labels, node_levels)
+    return [tile for tile, rec in recs.items() if rec.size_bytes > MAX_STREET_TILE]
+
+
 CELL_TILE_CAP = 267      # the factory's busiest street-level grid cell (Melbourne CBD)
-# thinning steps for a grid cell that still needs more tiles: harder shape simplification
-# (tile steps of about 1.3 m), then no unnamed local roads in that cell
-THIN_STEPS = ((2, False), (4, False), (4, True))
+# a grid cell that needs more tiles gets fuller ones, then plainer shapes (tolerance in tile
+# steps of about 1.3 m)
+FULL_TILE_BUDGET = 25000
+THIN_STEPS = (DETAIL_SHAPE_TOL, 2, 4)
 
 
-def fit_cells(net, chains, segs, lines, leaves, clv, labels, lv):
-    """Street level: a grid cell may not need more tiles than the factory's busiest.
-    Cells over CELL_TILE_CAP are thinned in steps (THIN_STEPS) and re-tiled; the rest of
-    the map is left exactly as it was. Returns (leaves, segs)."""
+def fit_cells(net, chains, segs, lines, leaves, clv, labels, lv, too_big):
+    """Street level: a grid cell may not need more tiles than the factory's busiest. Cells
+    over CELL_TILE_CAP are thinned in steps and tiled again; the rest of the map is left
+    exactly as it was. Returns the leaves, or None if that wasn't enough and unnamed local
+    streets nothing else depends on have been taken off the disc: the streets they met can
+    now be merged, so the level has to be made again."""
     cell = lv.max_size
+    full = cn.Level(clv.num, clv.table, clv.max_group, clv.cell, clv.max_size, clv.min_size, clv.detail,
+                    FULL_TILE_BUDGET)
 
     def cell_of(xy):
         return ((xy[0] - cn.OX) // cell, (xy[1] - cn.OY) // cell)
 
-    def counts(lvs):
+    def too_many(lvs):
         c = collections.Counter(cell_of(r) for r in lvs)
         return {k for k, v in c.items() if v > CELL_TILE_CAP}
 
-    over = counts(leaves)
-    for tol, drop_unnamed in THIN_STEPS:
-        if not over:
-            break
-        log(f"street level: {len(over)} grid cell(s) over {CELL_TILE_CAP} tiles; thinning "
-            f"(shapes {tol * 1.3:.1f} m{', no unnamed local roads' if drop_unnamed else ''})")
-        for sg in list(segs):
-            if sg not in lines or cell_of(lines[sg][len(lines[sg]) // 2]) not in over:
-                continue
-            ch = chains[sg]
-            if drop_unnamed and net.group[sg] >= 4 and not net.name[sg] and not net.refs[sg]:
-                del lines[sg]
-                for m in ch:
-                    lv.on_disc.discard(m)
-                continue
-            lines[sg] = simplify(chain_points(net, ch), tol * cn.Q)
-        segs = [sg for sg in segs if sg in lines]
+    def tile_again(over):
         ids = {}
         place_ids = [ids.setdefault(labels(sg), len(ids)) for sg in lines]
-        leaves = cn.make_tiles(lines.values(), clv, (), place_ids)
-        over = counts(leaves)
+        fuller = cn.make_tiles(lines.values(), full, (), place_ids, too_big=too_big)
+        return [r for r in leaves if cell_of(r) not in over] + [r for r in fuller if cell_of(r) in over]
+
+    over = too_many(leaves)
+    inside = lambda sg: cell_of(lines[sg][len(lines[sg]) // 2]) in over
+    for tol in THIN_STEPS:
+        if not over:
+            return leaves
+        log(f"street level: {len(over)} grid cell(s) over {CELL_TILE_CAP} tiles; thinning (shapes {tol * 1.3:.1f} m)")
+        for sg in filter(inside, segs):
+            lines[sg] = simplify(chain_points(net, chains[sg]), tol * cn.Q)
+        leaves = tile_again(over)
+        over = too_many(leaves)
     if over:
+        unnamed = {m for sg in filter(inside, segs) for m in chains[sg]
+                   if net.group[sg] >= 4 and not net.name[sg] and not net.refs[sg]}
+        gone = unnamed - carin_connect.thin_unnamed(net, unnamed)
+        if gone:
+            log(f"street level: {len(gone):,} unnamed local streets left out there")
+            return None
         log(f"street level: {len(over)} grid cell(s) still over {CELL_TILE_CAP} tiles")
-    return leaves, segs
+    return leaves
 
 
 def merge_chains(net, segs, same=None, breaks=frozenset()):
@@ -573,6 +622,76 @@ def merge_chains(net, segs, same=None, breaks=frozenset()):
         while s not in used:
             grow(next(m for m in seen if m not in used))
     return out
+
+
+SHORT_RUN = 1000        # metres
+
+
+def even_out_classes(net):
+    """Speed limits and the town/country estimate change for a few hundred metres at a time,
+    and every change cuts a zoomed-out road in two: level 1 had 9,790 mid-road junctions to
+    the factory's 4,202 (doc 34). A run shorter than SHORT_RUN takes the type of the longer
+    road beside it. One-way direction, ramps and divided roads stay as they are."""
+    plain = (0xB, 0xC)
+    alike = lambda o, s: (net.group[o] == net.group[s] and net.cls[o] & 0x30 == net.cls[s] & 0x30
+                          and (net.cls[o] & 0xF == net.cls[s] & 0xF
+                               or (net.cls[o] & 0xF in plain and net.cls[s] & 0xF in plain)))
+    for top in (1, 2, 3):
+        segs = [s for s in range(net.n_segs) if net.group[s] <= top]
+        for chain in merge_chains(net, segs, alike).values():
+            if max(net.group[chain[0]], 1) != top:      # done on its own level
+                continue
+            runs = [[net.cls[s], 0, [s]] for s in chain]
+            for run in runs:
+                run[1] = cn.line_metres(net.points(run[2][0]))
+            while True:
+                k = 1
+                while k < len(runs):            # join neighbours of one type
+                    if runs[k][0] == runs[k - 1][0]:
+                        _cls, metres, segs_there = runs.pop(k)
+                        runs[k - 1][1] += metres
+                        runs[k - 1][2] += segs_there
+                    else:
+                        k += 1
+                k = min(range(len(runs)), key=lambda i: runs[i][1])
+                if len(runs) == 1 or runs[k][1] >= SHORT_RUN:
+                    break
+                runs[k][0] = max(runs[max(k - 1, 0):k] + runs[k + 1:k + 2], key=lambda run: run[1])[0]
+            for cls, _metres, segs_there in runs:
+                for s in segs_there:
+                    net.cls[s] = cls
+                    net.urban[s] = bool(cls & 0x8000)
+
+
+def face_one_way(net):
+    """Turn two-way roads that OSM draws in opposite directions to run the same way, so
+    merge_chains can join them (the direction a two-way road is stored in means nothing)."""
+    for top in (1, 2, 3, 4):
+        ends = collections.defaultdict(list)
+        for s in range(net.n_segs):
+            if net.group[s] <= top:
+                ends[net.a[s]].append(s)
+                ends[net.b[s]].append(s)
+        faced = set()
+        for first in range(net.n_segs):
+            if net.group[first] != top and (top > 1 or net.group[first] > 1):
+                continue
+            if first in faced or net.cls[first] & 0x30:
+                continue
+            faced.add(first)
+            for side in ("b", "a"):             # onwards from both of its ends
+                s = first
+                while True:
+                    n = getattr(net, side)[s]
+                    near = [o for o in ends[n] if o != s]
+                    if len(near) != 1 or near[0] in faced or net.cls[near[0]] & 0x30 \
+                            or net.group[near[0]] != net.group[s]:
+                        break
+                    s = near[0]
+                    faced.add(s)
+                    if getattr(net, side)[s] == n:
+                        net.a[s], net.b[s] = net.b[s], net.a[s]
+                        net.shape[s] = net.shape[s][::-1]
 
 
 def chain_points(net, chain):
@@ -859,7 +978,31 @@ class NearIndex:
                             best = d
             if best is not None and best <= r * self.CELL:
                 break
-        return int((best or 0) * 1.8e-7 * 110574)
+        if best is None:             # further off than the cells searched (about 300 km)
+            best = min(math.hypot((p[0] - x) * 0.82, p[1] - y) for pts in self.g.values() for p in pts)
+        return int(best * 1.8e-7 * 110574)
+
+
+class CompassField:
+    """Magnetic declination in whole degrees (0-359), by place: street header 0x6C. Taken
+    from the nearest factory street tile: Perth 359, Darwin 4, Adelaide 8, Melbourne 12,
+    Sydney 13, Hobart 14 (doc 34)."""
+
+    def __init__(self, samples):
+        self.samples = samples          # [((x, y), degrees)]
+
+    @classmethod
+    def of(cls, factory):
+        samples = []
+        for u in factory.units:
+            if u.table == 0x00:
+                b = factory.raw(u.off)
+                x0, y0, x1, y1 = struct.unpack_from(">iiii", b, 0x44)
+                samples.append((((x0 + x1) // 2, (y0 + y1) // 2), struct.unpack_from(">H", b, 0x6C)[0]))
+        return cls(samples)
+
+    def at(self, x, y):
+        return min(self.samples, key=lambda s: (s[0][0] - x) ** 2 + (s[0][1] - y) ** 2)[1]
 
 
 def head_words(rect, rec, near):
@@ -928,15 +1071,15 @@ def snap_coarse_edges(tiles):
     return moved
 
 
-def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None):
-    levels, tiles, node_levels = build_levels(net, labels, factory, states)
+def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, airports=(frozenset(), ())):
+    levels, tiles, node_levels = build_levels(net, labels, factory)
     excl = isolated_roads(tiles)
     for _pass in range(6):
         if not excl:
             break
         log(f"leaving out roads in tiles with no neighbour: "
             + ", ".join(f"level {n}: {len(v):,}" for n, v in sorted(excl.items())) + "; rebuilding")
-        levels, tiles, node_levels = build_levels(net, labels, factory, states, excl)
+        levels, tiles, node_levels = build_levels(net, labels, factory, excl)
         more = isolated_roads(tiles)
         for n, v in more.items():
             excl[n] |= v
@@ -972,12 +1115,15 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None):
             top = c
         return top
     near = {num: NearIndex(pos[num]) for num in (1, 2, 3)}
+    compass = CompassField.of(factory)
     for key, rec in tiles.items():
         rec.partner_off = partner(key[0])
         rec.street_degree = sdeg.get
         rec.coarsest_level = coarsest
         if rec.level.detail:
             rec.head_words = head_words(key[1], rec, near)
+            x0, y0, w, h = key[1]
+            rec.declination = compass.at(x0 + w // 2, y0 + h // 2)
     big = max(rec.size_bytes for rec in tiles.values())
     log(f"tiles: {len(tiles):,}, largest {big:,} bytes")
     if big > MAX_LOGICAL:
@@ -1009,7 +1155,7 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None):
         poi_cell = factory.grid_cached(1)[0]
         pu, ptiles, poi_links, report = carin_poi.build(
             net, tiles, lambda seg: seg in lv.on_disc, lambda seg: lv.chain_of[seg], labels.point,
-            states, poi_cache, poi_cell, progress=log)
+            states, poi_cache, poi_cell, airports, progress=log)
         log("POIs: " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
         g, cells = make_grid("poi", poi_cell, ptiles)
         grids[1] = g
@@ -1031,6 +1177,16 @@ def patch_root(factory, db, grids):
     return carin.encode_in_place(u, bytes(root))
 
 
+# the factory's order on the disc: place search first, then streets, POIs and the map from the
+# street level up, each level's grid cells ahead of its tiles
+DISC_ORDER = (0x0D, 0x0C, 0x0F, 0x0E, 0x11, 0x10, ("cell", "poi"), 0x06, ("cell", 6), 0x04, 0x00,
+              ("cell", 3), 0x03, ("cell", 2), 0x02, ("cell", 1), 0x01)
+
+
+def disc_order(unit):
+    return DISC_ORDER.index(("cell", unit.key[1]) if unit.table == 0x09 else unit.table)
+
+
 def main(argv=None):
     global STORED_TILES, DETAIL_SHAPE_TOL
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
@@ -1045,6 +1201,10 @@ def main(argv=None):
                          "factory offset, instead of an empty POI layer")
     ap.add_argument("--pois", help="pois2_AU.pickle from an OpenLion build: current OSM POIs "
                     "replace the factory ones (each linked to the road it sits on)")
+    ap.add_argument("--ferries", help="car ferries from tools/carin_research/extract_ferries.py; "
+                    "without them Tasmania and other islands lose their main roads")
+    ap.add_argument("--airports", help="major airports and their terminals from tools/carin_research/"
+                    "extract_airports.py; without them most are too far from a road to be kept")
     ap.add_argument("--states", help="state disc: full street detail only for these states, "
                     "e.g. VIC or VIC,TAS (needs --boundaries); major roads stay national")
     ap.add_argument("--stored-tiles", action="store_true",
@@ -1065,27 +1225,25 @@ def main(argv=None):
     coverage = factory.coverage()
     log(f"factory map area: {coverage[0] / 1e5:.2f}..{coverage[2] / 1e5:.2f} E, "
         f"{coverage[1] / 1e5:.2f}..{coverage[3] / 1e5:.2f}")
-    net = cn.build_net(c.ways, bbox, progress=log, coverage=coverage)
+    boundaries = pickle.load(open(a.boundaries, "rb")) if a.boundaries else None
+    states = {STATES[x.strip().upper()] for x in a.states.split(",")} if a.states else None
+    ferries = pickle.load(open(a.ferries, "rb")) if a.ferries else ()
+    net = cn.build_net(c.ways, bbox, progress=log, coverage=coverage, ferries=ferries,
+                       lanes=lanes_near(c.ways, boundaries, states))
     del c
     log(f"network: {net.n_segs:,} roads, {len(net.x):,} nodes")
-    boundaries = pickle.load(open(a.boundaries, "rb")) if a.boundaries else None
     labels = make_labels(net, boundaries)
-    states = None
-    if a.states:
-        states = {STATES[x.strip().upper()] for x in a.states.split(",")}
-        log(f"state disc: street detail for {', '.join(sorted(states))}; elsewhere roads of "
-            f"group {STATE_DISC_NATIONAL_GROUP} or above")
+    join_up(net, labels, states)
     if a.pois and a.keep_factory_poi:
         raise SystemExit("--pois replaces the factory POIs; don't combine it with --keep-factory-poi")
     poi_cache = pickle.load(open(a.pois, "rb")) if a.pois else None
     units, grids, tiles = build_db(factory, net, labels, keep_poi=a.keep_factory_poi, states=states,
-                                   poi_cache=poi_cache)
+                                   poi_cache=poi_cache,
+                                   airports=pickle.load(open(a.airports, "rb")) if a.airports else (frozenset(), ()))
     from . import carin_search
     units += carin_search.build(factory, net, tiles, labels, build_db.poi_links)
-    # what the unit reads at start-up (grids, cells, search directory) goes first, so it
-    # always lands before the licensing block; road tiles and street lists follow
-    first = (0x08, 0x09, 0x0C, 0x0D, 0x0F)
-    units = [u for u in units if u.table in first] + [u for u in units if u.table not in first]
+    pinned = [g for gs in grids.values() for g in gs]
+    units = pinned + sorted((u for u in units if u.table != 0x08), key=disc_order)
     # every grid at its factory address, in its factory slot sizes, stored like the
     # factory's: then the root is the factory's own, and the unit never has to find a
     # grid's later units anywhere a factory disc doesn't put them (docs/30)

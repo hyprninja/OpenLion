@@ -76,28 +76,100 @@ errors above, so a refusal of K would be ambiguous.
 
 ## Fixed, and checked by
 
-All six, in `carin_write` (1-4, 6) and `carin_search` (5). `tests/test_carin_build.py` covers
+All six are fixed, in `carin_write` (1-4, 6) and `carin_search` (5). `tests/test_carin_build.py` covers
 each, and each test was seen to fail with its fix removed. `tools/carin_research/check_rules.py`
 has the rules, plus "house-number address is a house-number unit", which catches B.
 
+## Second pass: everything else that differed
+
+The first Fresh Start build was then compared with the factory again, on measures no earlier
+doc had looked at. "First build" below is that disc.
+
+### The roads weren't one network
+
+On the factory every road can be driven to and from. Ours were thousands of loose pieces,
+because each level kept only its own class of road and OSM changes class at awkward places.
+
+| | Factory | First build | Now |
+|---|---|---|---|
+| Level 1 pieces | 1 | 1,223 | 1 |
+| Level 2 pieces | 1 | 3,349 | 1 |
+| Level 3 pieces | 4 (one holds 124,230 of 124,244 roads) | 39 | 1 |
+| Roads that can't be both reached and left: street level | 166 of 1,161,715 | 22,163 | 418 of 734,186 |
+| the same, levels 1 / 2 / 3 | 31 / 28 / 55 | 11,624 / 25,052 / 8,816 | 0 / 0 / 0 |
+
+`carin_connect` joins each level up: it moves roads up from the finer level where a gap needs
+filling, and moves loose scraps down. The street level takes in the lanes and cross-border
+streets it needs. This is a likely cause of the search and route lock-ups on discs 10 and 12
+(inferred, not proven). It doesn't explain a refusal at load: H had it and loaded.
+
+The 418 left are cut off in OSM itself: French Island, gated estates, current roadworks.
+Named ones stay on the map; unnamed scraps are left out.
+
+### Other differences, now fixed
+
+| What | Factory | First build |
+|---|---|---|
+| Car ferries (class 0x030E/0x830E, group 0) | Melbourne to Devonport | none, so Tasmania and islands were cut off. 63 added by `extract_ferries.py` |
+| Header word 0x6C, compass correction | the magnetic declination of the place | Perth's 359 everywhere |
+| Roundabouts, form in road +0x11 | always 0xB or 0xC, junction type 5 or 6 | form 4 and slip-road forms, type 0 |
+| Longest road | 65,496 m | 268 roads clamped at 65,535 |
+| Roads of no length | none | 7 |
+| Two junctions at one point but not joined | none on a road | about 30, now moved 1-3 m apart |
+| Minor country roads, speed class | 0x0B or 0x11 | up to 0x1B |
+| Road type flipping between town and country | runs of 1 km and more | every 1.5 km, which cut level 1 into 9,790 extra pieces (factory 4,202) |
+| Tables' order on the disc | place search first, each level's cells ahead of its tiles | grid cells first |
+| Largest place-search trie unit | 1,536 bytes | 4,608 |
+| Country record's POI lists | international airports and three others | empty. Now the airports |
+| Level-2 tiles with no level-1 tile above | 27 | 485, now 29 |
+| Airports | at the terminal | mostly missing: OSM marks the middle of the airfield, over 150 m from any road. `extract_airports.py` supplies the terminals |
+
+### Size limits
+
+The seven excesses of the first build are gone: `carin_envelope.py` reports none. Zoomed-out
+curves are drawn more plainly (83, 42 and 26 m on levels 1, 2 and 3), tiles are cut to the
+factory's largest road, shape, neighbour and byte counts, and in the one grid cell over inner
+Melbourne 5,831 unnamed local road segments are left out. No named street was removed.
+
+### Checked, and already the same
+
+Grid structure, sub-grid sizes, empty cells, trie structure, header words 0x60-0x68 (within
+what the factory shows), node flags, group tables.
+
 ## Known differences left as they are
 
-- **Junction type** (road +0x11, low 4 bits). OpenCarin: 6 roundabout, 5 small roundabout, 9
-  short link inside a junction. We write 0 (ordinary), so guidance won't announce a
-  roundabout. Doc 31's "two 2-bit fields" is wrong.
+- **Junction type 9** (short link inside a junction) isn't written.
 - **Brand lists** (0x0C section 5) and the brand copy of each POI: we have none. OpenCarin
   found discs with none.
 - **Side of road** in a POI's road link (0, 1 or 2): we write 0, as the factory does on 51%.
-- **Forbidden turns** (s10), house numbers and ferries, as before.
+- **Forbidden turns** (s10), house numbers, and bridge and tunnel flags.
+- **Brisbane Airport**: its terminals are mapped as relations, which `extract_airports.py`
+  doesn't read.
+- **Service centres reached only through a parking aisle** (Peninsula Link southbound at
+  Baxter): the road cache has no parking aisles, so nothing leads to them. The factory has 33
+  POIs on such roads too.
 
 ## Fresh Start (disc L)
 
-`fresh_start_victoria.iso`: K's recipe (Victoria, OSM POIs, every grid in its
-factory slot) with the six fixes, from OSM data of 26 Dec 2026. Not tested in a car.
+`fresh_start_victoria.iso`: Victoria, OSM POIs, every grid in its factory slot, OSM data of
+26 Dec 2026. Not tested in a car.
 
+Built with every option:
+
+```
+python -m openlion.carin_build 1-control-factory.iso fresh_start_victoria.iso --states VIC \
+  --roads roads2_AU.pickle --boundaries boundaries4_AU.pickle --pois pois2_AU.pickle \
+  --ferries ferries_AU.pickle --airports airports_AU.pickle
+```
+
+- SHA-256 `c435e7a53f3771a1600d094165c67ad9e274dc4d552b0b3776445295ae85634b`.
+- `carin_envelope.py`: nothing over the factory. Fullest street tile 24,576 bytes (factory
+  24,576), busiest street grid cell 264 tiles (267).
 - `check_rules.py`: every rule the factory passes at 100% passes at 100%.
-- `carin_check.py`: 31,304 units, 0 problems. No pointer leads nowhere.
+- `carin_check.py`: 31,574 units, 0 problems. No pointer leads nowhere.
 - Root, start-up units, background, licensing and the other 11 files are identical to the
   factory; same size.
-- `carin_envelope.py`: the same seven small excesses as K (the largest that matters: 276
-  street tiles in the Melbourne CBD cell against 267).
+- 87,795 POIs and 79 airports in the national list. 23 POIs are on roads that can't be both
+  reached and left (factory: 33).
+- Filler: 207 units of table 0x05 fill the spare room. Disc 6 has 642 and works; H has 208
+  and loaded.

@@ -16,6 +16,11 @@ from openlion import carin_codec_e as ce
 
 LIMITS = {0: 588, 3: 204, 2: 324, 1: 402}      # factory's longest road, shape points
 SLIP = {1: 1, 8: 1, 2: 2, 9: 2, 3: 3, 10: 3}   # road form -> slip type in word +24
+LONGEST_ROAD = 65500                            # metres (factory 65,496; the field stops at 65,535)
+# magnetic declination, whole degrees: header word 0x6C near each city (longitude, latitude)
+COMPASS = {(115.9, -32.0): 359, (130.8, -12.5): 4, (138.6, -34.9): 8, (145.8, -16.9): 7,
+           (153.0, -27.5): 11, (145.0, -37.8): 12, (151.2, -33.9): 13, (147.3, -42.9): 14}
+COMPASS_SLACK = 10          # tiles midway between two cities
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 0: 0xC000}
 
 
@@ -33,10 +38,40 @@ def heading(m, no, r):
     return math.degrees(math.atan2(q[0] - p[0][0], q[1] - p[0][1])) % 360
 
 
+def road_line(m, r):
+    a, b = m.nodes[r["A"]], m.nodes[r["B"]]
+    return [m.abs(a["x"], a["y"])] + [m.abs(q[0], q[1]) for q in r["shp"]] + [m.abs(b["x"], b["y"])]
+
+
+def compass_off(m):
+    """Degrees between a street tile's compass word and the nearest city's."""
+    x, y = (m.bbox[0] + m.bbox[2]) / 2 * 1.8e-7 - 30, (m.bbox[1] + m.bbox[3]) / 2 * 1.8e-7
+    city = min(COMPASS, key=lambda c: (c[0] - x) ** 2 + (c[1] - y) ** 2)
+    return abs((struct.unpack_from(">H", m.b, 0x6C)[0] - COMPASS[city] + 180) % 360 - 180)
+
+
+def road_networks(tiles):
+    """Roads in each connected piece of a level, biggest first."""
+    parent = {}
+
+    def find(p):
+        parent.setdefault(p, p)
+        while parent[p] != p:
+            parent[p] = parent[parent[p]]
+            p = parent[p]
+        return p
+    ends = []
+    for m in tiles:
+        at = {o: m.abs(nd["x"], nd["y"]) for o, nd in m.nodes.items()}
+        for r in m.roads:
+            parent[find(at[r["A"]])] = find(at[r["B"]])
+            ends.append(at[r["A"]])
+    return sorted(collections.Counter(map(find, ends)).values(), reverse=True)
+
+
 def road_metres(m, r):
     """Length of a road's drawn line in metres."""
-    p = [m.nodes[r["A"]], m.nodes[r["B"]]]
-    line = [m.abs(p[0]["x"], p[0]["y"])] + [m.abs(q[0], q[1]) for q in r["shp"]] + [m.abs(p[1]["x"], p[1]["y"])]
+    line = road_line(m, r)
     squash = math.cos(math.radians(line[0][1] * 1.8e-7))
     return sum(math.hypot((b[0] - a[0]) * squash, b[1] - a[1]) for a, b in zip(line, line[1:])) * 1.8e-7 * 111195
 
@@ -92,7 +127,10 @@ def check(path):
         for r in m.roads:
             a, b = m.nodes[r["A"]], m.nodes[r["B"]]
             rule(f"{lvname(m)}: road runs west to east", (a["x"], a["y"]) <= (b["x"], b["y"]), where)
-            rule("no zero-length road", (a["x"], a["y"]) != (b["x"], b["y"]) or r["shp"], where)
+            rule("no zero-length road", len(set(road_line(m, r))) > 1, where)
+            rule("no road over 65,500 m", r["rid"] >> 16 <= LONGEST_ROAD, where)
+            if r["fl"] & 0xF in (5, 6):
+                rule("roundabouts are ordinary roads (form 0xB or 0xC)", r["cls"] & 0xF in (0xB, 0xC), where)
             if L == 0:
                 # doc 34: +0x0C metres, +0x0E and +0x0F the bearings leaving A and B
                 metres, length = road_metres(m, r), r["rid"] >> 16
@@ -139,6 +177,9 @@ def check(path):
                 rule("junction-type bits match the street-level road count (~97%)",
                      lo == (0x100 if dg == 1 else 0x500 if dg == 2 else 0), where)
         s5 = [o for o in sorted(m.nodes) if not m.nodes[o]["edge"]]
+        if L == 0:
+            rule(f"street: compass word within {COMPASS_SLACK} degrees of the nearest city's",
+                 compass_off(m) <= COMPASS_SLACK and struct.unpack_from(">H", m.b, 0x6E)[0] == 10, where)
         g = collections.defaultdict(lambda: 9)
         for r in m.roads:
             for e in (r["A"], r["B"]):
@@ -180,6 +221,9 @@ def check(path):
         numbers = struct.unpack_from(">I", m.b, 0x54)[0]
         if m.L == 0 and numbers:
             rule("house-number address is a house-number unit", points_at(numbers, 0x04), hex(m.u.off))
+    for L in (1, 2, 3):
+        pieces = road_networks([m for m in tiles if m.L == L])
+        R[f"level {L}: roads in the one joined network"] = [pieces[0], sum(pieces)]
     # street search: each run names a street tile by its centre
     for u in d.units:
         if u.table != 0x0E or u.codec == carin.CODEC_E:

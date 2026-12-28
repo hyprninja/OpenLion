@@ -24,7 +24,10 @@ START = 0x1200
 MAX_LEAF = 250
 UNIT_BYTES = 24000          # estimate; assemble enforces the real 32 KB ceiling
 LEAF_BYTES = 20000          # a leaf heavier than this is split by the next letter
-TRIE_UNIT_ENTRIES = 2700
+MAX_PLACE_LEAF = 309        # the factory's longest run of places under one entry
+# entries per trie unit: the factory's sizes, 1.5 KB for places (0x0D), 32 KB for streets
+# (0x0F), 24 KB for POIs (0x11)
+TRIE_UNIT_ENTRIES = {0x0D: 127, 0x0F: 2700, 0x11: 2040}
 NONE = 0x7FFF
 
 
@@ -34,9 +37,9 @@ def _chars(s):
 
 # ---- tries --------------------------------------------------------------------
 
-def make_trie(names, lo, hi, depth=0, weight=None, max_weight=None):
+def make_trie(names, lo, hi, depth=0, weight=None, max_weight=None, max_leaf=MAX_LEAF):
     """Sorted names[lo:hi] -> [(char code, leaf, (lo, hi) | children)]. A leaf holds at
-    most MAX_LEAF names and, given weight (bytes per name) and max_weight, at most that
+    most max_leaf names and, given weight (bytes per name) and max_weight, at most that
     many bytes, so it always fits in one record unit."""
     out, i = [], lo
     while i < hi:
@@ -45,10 +48,10 @@ def make_trie(names, lo, hi, depth=0, weight=None, max_weight=None):
         while j < hi and (ord(names[j][depth]) if depth < len(names[j]) else 0) == ch:
             j += 1
         heavy = weight is not None and sum(weight[i:j]) > max_weight
-        if ch == 0 or j - i == 1 or (j - i <= MAX_LEAF and not heavy) or (depth >= 8 and not heavy):
+        if ch == 0 or j - i == 1 or (j - i <= max_leaf and not heavy) or (depth >= 8 and not heavy):
             out.append((ch, 1, (i, j)))
         else:
-            out.append((ch, 0, make_trie(names, i, j, depth + 1, weight, max_weight)))
+            out.append((ch, 0, make_trie(names, i, j, depth + 1, weight, max_weight, max_leaf)))
         i = j
     return out
 
@@ -86,8 +89,7 @@ class TrieWriter:
         self.units = []
 
     def _unit_for(self, n):
-        # factory unit sizes: 0x0F up to 32 KB (2,725 entries), 0x11 up to 24 KB
-        cap = 2040 if self.table == 0x11 else TRIE_UNIT_ENTRIES
+        cap = TRIE_UNIT_ENTRIES[self.table]
         if not self.units or len(self.units[-1].entries) + n > cap:
             self.units.append(TrieUnit((self.prefix, len(self.units)), self.table))
         return self.units[-1]
@@ -239,6 +241,7 @@ def collect(net, tiles):
 def build(factory, net, tiles, labels, poi_links=None):
     """poi_links: {(place, state): [(category, (0x11 unit, offset, count))]} from carin_poi."""
     poi_links = poi_links or {}
+    build.country_lists = poi_links.get(COUNTRY, [])
     streets = collect(net, tiles)
     by_place = collections.defaultdict(list)
     for (nm, place, state), runs in streets.items():
@@ -280,7 +283,7 @@ def build(factory, net, tiles, labels, poi_links=None):
     p_recs = [(" *", 0x0000, " ", (nat_slice[0], nat_slice[1], nat_slice[2], None, 0, []))]
     p_recs += [(p, 0x0002, st, (sl[0], sl[1], sl[2], tk, ro, poi_links.get((p, st), [])))
                for p, st, sl, tk, ro in place_rows]
-    p_trie = make_trie(p_names, 0, len(p_names))
+    p_trie = make_trie(p_names, 0, len(p_names), max_leaf=MAX_PLACE_LEAF)
     p_units, p_leaf = pack_records(p_recs, p_trie, 0x0C, "t0c", lambda r: 8 + 20 + 12 * len(r[3][5]) + len(r[0]) + len(r[2]) + 2)
     for a, b in zip(p_units, p_units[1:]):
         a.next, b.prev = b.key, a.key
@@ -292,16 +295,29 @@ def build(factory, net, tiles, labels, poi_links=None):
     return units
 
 
+COUNTRY = ("", "country")        # the poi_links key of the lists for the whole country
+COUNTRY_LISTS = 4               # the factory's record has room for four
+COUNTRY_NAME = 0x98             # "australia" in the record's strings
+
+
+def write_country_lists(record, lists, addr):
+    """0x0A country record: its POI lists, [(category, (0x11 unit, offset, count))]."""
+    first = 0x5C if lists else 0
+    struct.pack_into(">HH", record, 0x14, first, len(lists))
+    struct.pack_into(">HH", record, 0x48, first, len(lists))
+    record[0x5C:0x5C + 12 * COUNTRY_LISTS] = bytes(12 * COUNTRY_LISTS)
+    for k, (cat, (unit, offset, count)) in enumerate(lists):
+        struct.pack_into(">IHHHH", record, 0x5C + 12 * k, addr(unit), offset, count, cat, COUNTRY_NAME)
+
+
 def patch_fixed(factory, db, place):
-    """0x0A country record: new place trie, no POI links."""
+    """0x0A country record: new place trie and POI lists."""
     top_key, top_off, top_cnt = build.top
     pos, pages = place[top_key]
     u = factory.by[0x1000]
     b = bytearray(carin.decode(db, u))
     struct.pack_into(">IHH", b, 0x30, (pos >> 8) << 8 | pages, top_off, top_cnt)
-    struct.pack_into(">HH", b, 0x14, 0, 0)          # s3: POI links
-    struct.pack_into(">HH", b, 0x48, 0, 0)          # their offset / count in the record
-    b[0x5C:0x5C + 48] = bytes(48)                   # and the four national lists themselves
+    write_country_lists(b, build.country_lists, lambda key: (place[key][0] >> 8) << 8 | place[key][1])
     db = bytearray(db)
     db[0x1000:0x1200] = carin.encode_in_place(u, bytes(b))
     return bytes(db)

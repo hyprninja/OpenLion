@@ -325,7 +325,7 @@ The Victoria build passes `carin_check`, the tile validator, the search walk (30
 
 Every factory POI has at least one road link (137,196 POIs, none with zero), so every POI written links to the road it actually sits on: the nearest drivable road in the whole OSM network within 150 m. In the disc's state every road is on the disc; interstate, a POI is written only when its own road is one of the roads the state disc carries nationwide. A POI one street back from a highway is left off, because its road isn't on the disc.
 
-Each place gets one POI list per category (0x0C s3 → 0x11 → 0x10). The national lists (0x0A s3) and per-brand lists (0x0C s5) are written empty.
+Each place gets one POI list per category (0x0C s3 → 0x11 → 0x10). The national list (0x0A s3) holds the major airports (`--airports`, doc 34); per-brand lists (0x0C s5) are written empty.
 
 | Victoria disc | |
 |---|---|
@@ -487,7 +487,8 @@ What changed in the builder:
 - **Header words:**
   - 0x60-0x68 are the distance in metres from the tile to the nearest level 1, 2 and 3
     node (the exact formula isn't known);
-  - 0x6C is the factory's commonest value;
+  - 0x6C was the factory's commonest value, which is Perth's compass correction (359°);
+    each tile now gets its own area's (doc 34);
   - 0x70 marks house numbers only when there are some.
 - **Network** (`carin_net`):
   - zero-length roads become one node, and rings are split;

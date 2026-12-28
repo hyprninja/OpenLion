@@ -198,7 +198,8 @@ Nothing here comes from it.
 
 ### Not decoded
 
-- 0x6C (4, 8, 10-14 or 359) in the street header.
+- ~~0x6C (4, 8, 10-14 or 359) in the street header.~~ Magnetic declination in degrees
+  (doc 34).
 - Node flag 0x200 (≈1%; not roundabouts or signals).
 - Road +24 bits 0x400 / 0x1000.
 - Attribute bits 0x30 / 0xA00 (4 roads).
