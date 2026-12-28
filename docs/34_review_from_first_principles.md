@@ -71,7 +71,8 @@ identity as the original, so the unit has no reason to drop them.
 - Against: B and D were refused again after the destination was cleared, though the photo
   shows a destination can come back.
 
-The test costs no disc: pull mains power, then insert K before any other disc.
+To test it: pull mains power, then insert Fresh Start before any other disc. K has the six
+errors above, so a refusal of K would be ambiguous.
 
 ## Fixed, and checked by
 
