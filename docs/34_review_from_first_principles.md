@@ -89,9 +89,9 @@ has the rules, plus "house-number address is a house-number unit", which catches
 - **Side of road** in a POI's road link (0, 1 or 2): we write 0, as the factory does on 51%.
 - **Forbidden turns** (s10), house numbers and ferries, as before.
 
-## Disc L
+## Fresh Start (disc L)
 
-`discL_victoria_lengths_and_edges.iso`: K's recipe (Victoria, OSM POIs, every grid in its
+`fresh_start_victoria.iso`: K's recipe (Victoria, OSM POIs, every grid in its
 factory slot) with the six fixes, from OSM data of 26 Dec 2026. Not tested in a car.
 
 - `check_rules.py`: every rule the factory passes at 100% passes at 100%.
