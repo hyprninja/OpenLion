@@ -33,6 +33,14 @@ def heading(m, no, r):
     return math.degrees(math.atan2(q[0] - p[0][0], q[1] - p[0][1])) % 360
 
 
+def road_metres(m, r):
+    """Length of a road's drawn line in metres."""
+    p = [m.nodes[r["A"]], m.nodes[r["B"]]]
+    line = [m.abs(p[0]["x"], p[0]["y"])] + [m.abs(q[0], q[1]) for q in r["shp"]] + [m.abs(p[1]["x"], p[1]["y"])]
+    squash = math.cos(math.radians(line[0][1] * 1.8e-7))
+    return sum(math.hypot((b[0] - a[0]) * squash, b[1] - a[1]) for a, b in zip(line, line[1:])) * 1.8e-7 * 111195
+
+
 def load_tiles(d):
     """All road tiles of a disc as plain Tile models (codec 0x0E unpacked)."""
     out = []
@@ -85,6 +93,13 @@ def check(path):
             a, b = m.nodes[r["A"]], m.nodes[r["B"]]
             rule(f"{lvname(m)}: road runs west to east", (a["x"], a["y"]) <= (b["x"], b["y"]), where)
             rule("no zero-length road", (a["x"], a["y"]) != (b["x"], b["y"]) or r["shp"], where)
+            if L == 0:
+                # doc 34: +0x0C metres, +0x0E and +0x0F the bearings leaving A and B
+                metres, length = road_metres(m, r), r["rid"] >> 16
+                rule("street: stored length matches the line (3 m or 2%)", abs(length - metres) <= max(3, metres * 0.02), where)
+                if metres >= 100 and not r["shp"]:
+                    off = (heading(m, r["A"], r) - (r["rid"] >> 8 & 0xFF) * 360 / 256 + 180) % 360 - 180
+                    rule("street: stored bearing matches a straight road (15 degrees)", abs(off) <= 15, where)
             rule(f"{lvname(m)}: shape points on one road <= {LIMITS[L]}", len(r["shp"]) <= LIMITS[L], where)
             f = r["cls"] & 0xF
             if f in SLIP:
@@ -99,13 +114,13 @@ def check(path):
                 r = m.road_at[cur]
                 seq.append(r)
                 cur = r["nA"] if r["A"] == no else r["nB"]
+            rule("road list closes in a ring, or ends with 0 on a tile edge", cur == (0 if nd["edge"] else nd["fr"]), where)
+            if nd["edge"] and len(lst) == 1 and nd["f"] & 0x1000 == 0:
+                rule("cut road at a tile edge: node flags 0x2500", nd["f"] & 0x3F00 in (0x2500, 0x2000, 0x2200), where)
+            stored = [(r["rid"] >> 8 if r["A"] == no else r["rid"]) & 0xFF for r in seq]
+            if not nd["edge"] and len(seq) == len(lst):
+                rule("junction list sorted by stored bearing", stored == sorted(stored), where)
             rule("junction list holds every road at the node", sorted(x["k"] for x in seq) == sorted(x["k"] for x in lst), where)
-            if len(lst) >= 3 and len(seq) == len(lst):
-                hs = [heading(m, no, r) for r in seq]
-                i = hs.index(min(hs))
-                rot = hs[i:] + hs[:i]
-                rule("junction list clockwise", rot == sorted(rot), where)
-                rule("junction list starts at the first road clockwise from north (~99%)", i == 0, where)
             P = m.abs(nd["x"], nd["y"])
             top = L
             for M in order[L]:
@@ -157,6 +172,24 @@ def check(path):
                 if fl in (0x10, 0x11):
                     rule("route number = shield code + digits, <= 4 characters",
                          re.fullmatch(rb"[a-z]{1,2}[0-9]{1,3}", s) is not None and len(s) <= 4, where)
+    def points_at(address, table):
+        u = d.by.get(address >> 8 << 8)
+        return u is not None and u.table == table and u.pages == address & 0xFF
+
+    for m in tiles:
+        numbers = struct.unpack_from(">I", m.b, 0x54)[0]
+        if m.L == 0 and numbers:
+            rule("house-number address is a house-number unit", points_at(numbers, 0x04), hex(m.u.off))
+    # street search: each run names a street tile by its centre
+    for u in d.units:
+        if u.table != 0x0E or u.codec == carin.CODEC_E:
+            continue
+        b = carin.decode(d.db, u)
+        first, count = struct.unpack_from(">HH", b, 16)
+        for k in range(count):
+            x, y, *_numbers, tile = struct.unpack_from(">iiHHHHI", b, first + 24 * k)
+            x0, y0, x1, y1 = by[tile >> 8 << 8].bbox
+            rule("street search names the tile by its centre", (x, y) == ((x0 + x1) // 2, (y0 + y1) // 2), hex(u.off))
     # grids: empty cells
     f = d
     root = carin.decode(d.db, d.by[0xC00])

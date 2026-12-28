@@ -164,13 +164,10 @@ Nothing here comes from it.
 - **J leaves out the least important group the original shows on each zoomed-out level**
   (on level 3 that's 35% of the original's roads, mostly urban collectors).
 
-### Road IDs
+### Road length and bearings (was "road IDs")
 
-- On the original, a road ID is usually unique within a level and is kept across levels.
-  Both carriageways of a divided road often share one, as do pieces across tile edges.
-  They look like the map supplier's own link IDs.
-- J's IDs are its own, unique per road and kept across levels. Nothing found that this
-  breaks.
+- The 32 bits at road +0x0C are a length in metres (u16) and two bearings (u8 each), not an
+  ID. See [doc 34](34_review_from_first_principles.md).
 
 ## Partly decoded
 

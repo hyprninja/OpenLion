@@ -37,11 +37,23 @@ MAX_GROUP = {1: 1, 2: 2, 3: 3, 6: 4}
 # node flags, bits 14-15: the coarsest level the node reaches (doc 32)
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 6: 0xC000}
 HEAD_6C = 0x0167000A     # the factory's commonest value (meaning not decoded)
+EDGE_NODE_FLAGS = 0x2500  # tile-edge node where one road is cut in two (98% of the factory's)
+UNIT_DEGREES = 1.8e-7
+METRES_PER_DEGREE = 111195
 
 
-def heading(p, q):
-    """Degrees clockwise from north, p to q."""
-    return math.degrees(math.atan2(q[0] - p[0], q[1] - p[1])) % 360
+def bearing(pts):
+    """The way a road leaves pts[0], clockwise from north in 1/256 turns, rounded down."""
+    x, y = pts[0]
+    qx, qy = next((q for q in pts[1:] if q != pts[0]), pts[-1])
+    east = (qx - x) * math.cos(math.radians(y * UNIT_DEGREES))
+    return int(math.degrees(math.atan2(east, qy - y)) % 360 * 256 / 360) & 0xFF
+
+
+def length_metres(pts):
+    squash = math.cos(math.radians(pts[0][1] * UNIT_DEGREES))
+    units = sum(math.hypot((q[0] - p[0]) * squash, q[1] - p[1]) for p, q in zip(pts, pts[1:]))
+    return min(0xFFFF, max(1, round(units * UNIT_DEGREES * METRES_PER_DEGREE)))
 
 
 def in_level(g, lv):
@@ -49,10 +61,14 @@ def in_level(g, lv):
 
 
 class Piece:
-    __slots__ = ("seg", "pts", "ka", "kb", "flip")
+    """A road inside one tile. `line` is its full street-level line: the stored length and
+    bearings come from that, not from the simplified shape a zoomed-out level draws."""
+    __slots__ = ("seg", "pts", "ka", "kb", "flip", "length", "bearing_a", "bearing_b")
 
-    def __init__(self, seg, pts, ka, kb):
+    def __init__(self, seg, pts, ka, kb, line):
         self.seg, self.pts, self.ka, self.kb, self.flip = seg, pts, ka, kb, False
+        self.length = length_metres(line)
+        self.bearing_a, self.bearing_b = bearing(line), bearing(line[::-1])
 
     def orient(self):
         """Every factory road runs west to east (A before B by x, then y): reverse the piece
@@ -60,6 +76,7 @@ class Piece:
         if self.pts[-1] < self.pts[0]:
             self.pts = self.pts[::-1]
             self.ka, self.kb = self.kb, self.ka
+            self.bearing_a, self.bearing_b = self.bearing_b, self.bearing_a
             self.flip = True
 
     def cls(self, net):
@@ -135,15 +152,9 @@ class TileRec:
         for i, p in enumerate(self.pieces):
             inc[p.ka].append((i, 0))
             inc[p.kb].append((i, 1))
-        # each node's roads clockwise from north, by the direction to the road's next point
-        # (factory: clockwise at 99.99% of junctions, starting nearest north at 98-99%)
-        def out_heading(k, ie):
-            i, e = ie
-            pts = self.pieces[i].pts if e == 0 else self.pieces[i].pts[::-1]
-            q = next((q for q in pts[1:] if q != pts[0]), pts[-1])
-            return heading(pts[0], q)
-        for k in inc:
-            inc[k].sort(key=lambda ie: (out_heading(k, ie), ie))
+        # each node's roads by their stored bearing, smallest first (factory: 99.998% of nodes)
+        for lst in inc.values():
+            lst.sort(key=lambda ie: (self.pieces[ie[0]].bearing_b if ie[1] else self.pieces[ie[0]].bearing_a, ie))
         real = [k for k in inc if k[0] == "n"]
         bnd = [k for k in inc if k[0] == "b"]
         ming = {k: min(grp(self.pieces[i]) for i, _e in inc[k]) for k in inc}
@@ -230,10 +241,16 @@ class TileRec:
         for i, k in enumerate(self.bnd):
             node_off[k] = O[6] + 16 * i
         road_off = lambda i: O[4] + rs * i
-        # next-road links round each node (circular, in road order)
+        # next-road links round each node: a ring inside the tile, but a list ending with 0
+        # at a tile-edge node (all 155,482 on the factory disc)
         nxt = {}
         for k, lst in self.inc.items():
             n = len(lst)
+            if k in self.bnodes:
+                for (i, e), (ni, _ne) in zip(lst, lst[1:]):
+                    nxt[(i, e)] = road_off(ni)
+                nxt[lst[-1]] = 0
+                continue
             for j, (i, e) in enumerate(lst):
                 step = 1
                 # a road whose two ends meet at this node occupies two entries;
@@ -281,9 +298,9 @@ class TileRec:
             s = p.seg
             g = net.group[s]
             flags = 0x20 | (g << 8)
-            struct.pack_into(">HHHHHHIHHHHH", roads, rs * i,
+            struct.pack_into(">HHHHHHHBBHHHHH", roads, rs * i,
                              node_off[p.ka], node_off[p.kb], O[7] + 6 * sp,
-                             nxt[(i, 0)], nxt[(i, 1)], p.cls(net), s + 1, flags,
+                             nxt[(i, 0)], nxt[(i, 1)], p.cls(net), p.length, p.bearing_a, p.bearing_b, flags,
                              name_ptr, name_ptr, name_ptr, net.x24[s])
             if detail:
                 st = self.street_of.get(s)
@@ -311,12 +328,15 @@ class TileRec:
         lvnum = self.level.num
 
         def flags(k, edge):
-            # bits 14-15: coarsest level with a node here; low byte: the road count at
-            # street level here (0x100 one, 0x500 two, 0 three or more), as on the factory
+            # bits 14-15: coarsest level with a node here; 0x1000: a real junction or road
+            # end, not just a cut at a tile edge; bits 8-11: the road count at street level
+            # here (0x100 one, 0x500 two, 0 three or more), as on the factory
             P = self.npos[k]
+            level = LEVEL_CODE[self.coarsest_level(P, lvnum)]
+            if edge:
+                return level | EDGE_NODE_FLAGS
             deg = self.street_degree(P) or len(self.inc[k])
-            return (0x1000 | (0x2000 if edge else 0) | LEVEL_CODE[self.coarsest_level(P, lvnum)]
-                    | (0x0100 if deg == 1 else 0x0500 if deg == 2 else 0))
+            return level | 0x1000 | (0x0100 if deg == 1 else 0x0500 if deg == 2 else 0)
         s5 = bytearray(8 * len(self.real))
         for j, k in enumerate(self.real):
             struct.pack_into(">HHHH", s5, 8 * j, *rel(self.npos[k]), road_off(self.inc[k][0][0]), flags(k, False))

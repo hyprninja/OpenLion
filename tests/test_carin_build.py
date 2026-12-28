@@ -3,6 +3,8 @@ Synthetic data only.
 
   python -m unittest discover -s tests -p "test_*.py"
 """
+import collections
+import math
 import os
 import struct
 import sys
@@ -11,7 +13,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openlion import carin, carin_build as cb, carin_iso, carin_net as cn  # noqa: E402
-from openlion import carin_search as cs, carin_tile as ct  # noqa: E402
+from openlion import carin_search as cs, carin_tile as ct, carin_write as cw  # noqa: E402
 import test_carin  # noqa: E402
 
 T = 0xC000          # one minimum detail tile
@@ -87,8 +89,8 @@ class Clip(unittest.TestCase):
 
 
 class Tiles(unittest.TestCase):
-    def build(self):
-        net = tiny_net()
+    def build(self, net=None):
+        net = net or tiny_net()
         labels = lambda s: ("testville", "test state")
         levels, tiles, node_levels = cb.build_levels(net, labels, FakeFactory())
         for rec in tiles.values():
@@ -178,6 +180,119 @@ class Tiles(unittest.TestCase):
             if key[0] == 3:
                 for x, y, f in nodes.values():
                     self.assertIn(f & 0xC000, (0x4000, 0x8000))
+
+    def parsed(self, net=None):
+        """[(level, tile key, tile, nodes {offset: (x, y, first, flags, edge)}, roads)]."""
+        net, tiles, addr = self.build(net)
+        out = []
+        for key, rec in tiles.items():
+            b = rec.logical(net, addr, struct.pack(">IHH", 0, key[0] if key[0] != 6 else 0, 0))
+            t = ct.parse(b, key[0] == 6)
+            rs = ct.road_size(key[0] == 6)
+            nodes = {t.offsets[5] + 8 * k: struct.unpack_from(">HHHH", t.s5, 8 * k) + (False,) for k in range(t.n5)}
+            nodes.update({t.offsets[6] + 16 * k: struct.unpack_from(">HHHH", t.s6, 16 * k) + (True,)
+                          for k in range(t.n6)})
+            roads = {t.offsets[4] + rs * k: struct.unpack_from(">HHHHHHHBB", t.roads, rs * k) for k in range(t.nroads)}
+            out.append((key[0], key, t, nodes, roads))
+        return out
+
+    def test_road_length_and_bearings(self):
+        # +0x0C: metres; +0x0E, +0x0F: the bearing leaving node A and node B, 256 steps to
+        # a circle from north, rounded down (doc 34; 100% of the factory's roads)
+        due = {(0, 1): 0, (1, 0): 64, (0, -1): 128, (-1, 0): 192}
+        checked = 0
+        for _lv, _key, _t, nodes, roads in self.parsed():
+            for A, B, _shape, _na, _nb, _cls, length, ba, bb in roads.values():
+                (ax, ay), (bx, by) = nodes[A][:2], nodes[B][:2]
+                dx, dy = bx - ax, by - ay
+                if dx and dy:
+                    continue                             # the long road: not straight
+                lat = math.radians(cn.OY * 1.8e-7)
+                metres = math.hypot(dx * math.cos(lat), dy) * 64 * 1.8e-7 * 111195
+                self.assertAlmostEqual(length, metres, delta=1)
+                step = ((dx > 0) - (dx < 0), (dy > 0) - (dy < 0))
+                self.assertEqual((ba, bb), (due[step], due[(-step[0], -step[1])]))
+                checked += 1
+        self.assertGreaterEqual(checked, 4)
+
+    def test_coarse_length_is_the_street_length(self):
+        # a zoomed-out road is as long as the street-level roads it is made of
+        total = collections.Counter()
+        for lv, _key, _t, _nodes, roads in self.parsed():
+            total[lv] += sum(r[6] for r in roads.values() if r[5] & 0x30)        # one-way: the main road
+        self.assertAlmostEqual(total[3], total[6], delta=2)
+        self.assertGreater(total[3], 10000)
+
+    def test_zoomed_out_road_keeps_its_street_length_and_bearings(self):
+        # drawn as one straight line, but the road itself leaves north and arrives from the
+        # south-west: the stored values describe the road, not the drawing
+        line = [P(100, 100), P(100, 200), P(300, 200), P(400, 300)]
+        drawn = [line[0], line[-1]]
+        road = cw.Piece(0, drawn, "a", "b", line)
+        self.assertGreater(road.length, cw.length_metres(drawn))
+        self.assertEqual(road.length, cw.length_metres(line))
+        self.assertEqual(road.bearing_a, 0)
+        self.assertTrue(128 < road.bearing_b < 192)
+        levels, tiles, _node_levels = cb.build_levels(self.bent_net(), lambda s: ("", ""), FakeFactory())
+        length = {lv: sum(p.length for k, r in tiles.items() if k[0] == lv for p in r.pieces) for lv in (6, 3)}
+        self.assertAlmostEqual(length[3], length[6], delta=2)
+
+    @staticmethod
+    def bent_net():
+        """A main road with bends too small (5 steps) for a zoomed-out level to draw."""
+        net = cn.Net()
+        a, b = net.add_node(*P(100, 1000)), net.add_node(*P(1100, 1000))
+        bends = [P(100 + 10 * i, 1000 + (5 if i % 2 else 0)) for i in range(1, 100)]
+        net.add_seg(a, b, bends, {"highway": "primary", "name": "Main Road"}, 0)
+        net.finish()
+        return net
+
+    def test_junction_order_ignores_road_order(self):
+        # the roads of a five-way junction, added in no particular order
+        net = cn.Net()
+        c = net.add_node(*P(1000, 1000))
+        for i, j in ((900, 950), (1100, 1100), (1010, 900), (950, 1100), (1100, 980)):
+            net.add_seg(c, net.add_node(*P(i, j)), [], {"highway": "residential", "name": f"road {i}"}, 0)
+        net.finish()
+        (_lv, _key, _t, nodes, roads), = [p for p in self.parsed(net) if p[0] == 6]
+        no, first = next((o, n[2]) for o, n in nodes.items() if sum(o in r[:2] for r in roads.values()) == 5)
+        bearings, cur = [], first
+        for _ in range(5):
+            r = roads[cur]
+            bearings.append(r[7] if r[0] == no else r[8])
+            cur = r[3] if r[0] == no else r[4]
+        self.assertEqual(cur, first)
+        self.assertEqual(bearings, sorted(bearings))
+
+    def test_road_lists_at_nodes(self):
+        # inside a tile the roads at a node form a ring, by stored bearing from the smallest;
+        # on a tile edge the list ends with 0 (155,482 of 155,482 factory edge nodes)
+        edges = inner = 0
+        for _lv, _key, _t, nodes, roads in self.parsed():
+            for no, (_x, _y, first, flags, edge) in nodes.items():
+                here = [o for o, r in roads.items() if no in r[:2]]
+                seq, cur = [], first
+                while cur and cur not in seq:
+                    seq.append(cur)
+                    cur = roads[cur][3] if roads[cur][0] == no else roads[cur][4]
+                bearing = [roads[o][7] if roads[o][0] == no else roads[o][8] for o in seq]
+                self.assertEqual(sorted(seq), sorted(here))
+                self.assertEqual(bearing, sorted(bearing))
+                self.assertEqual(cur, 0 if edge else first)
+                if edge:
+                    self.assertEqual(flags & 0x3FFF, 0x2500)
+                edges, inner = edges + edge, inner + (not edge)
+        self.assertGreater(edges, 0)
+        self.assertGreater(inner, 0)
+
+    def test_street_search_points_at_tile_centres(self):
+        # a street entry names each tile by its centre (949,349 of 949,349 on the factory)
+        net, tiles, _addr = self.build()
+        runs = [r for v in cs.collect(net, tiles).values() for r in v]
+        self.assertTrue(runs)
+        for centre, key, _off, _n in runs:
+            x0, y0, w, h = key[1]
+            self.assertEqual(centre, (x0 + w // 2, y0 + h // 2))
 
     def test_class_codes_are_factory_codes(self):
         net = tiny_net()

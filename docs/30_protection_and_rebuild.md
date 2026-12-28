@@ -528,3 +528,6 @@ These come from coarse tiles that can't split without cutting a finer tile.
 Content still missing: house numbers (G-NAF), forbidden turns (s10), bridge/tunnel marks,
 ferries, reordered search keywords and route numbers in search.
 
+**K was refused at load** ("wrong or defect media", 18 Nov 2026). [Doc 34](34_review_from_first_principles.md)
+goes back over everything: six errors on every rebuild including K, and why disc B was a
+faulty test.

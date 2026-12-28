@@ -111,7 +111,7 @@ These records gave the coordinate calibration. Mount Street, Perth CBD (Best Wes
 | 2, 3, 4 | road levels 1, 2, 3 | 0x01, 0x02, 0x03 |
 | 5, 6, 7, 9, 10, 11 | background at six scales | 0x14, 0x15, 0x16, 0x1C, 0x1D, 0x1E |
 
-Levels nest: a level-1 tile lists its level-2 children (s8), level 2 lists level 3, level 3 lists detail tiles. Each tile header holds its parent's address. The same road keeps its 32-bit road ID at every level it appears on.
+Levels nest: a level-1 tile lists its level-2 children (s8), level 2 lists level 3, level 3 lists detail tiles. Each tile header holds its parent's address.
 
 ### Road tiles (0x00-0x03), `openlion/carin_tile.py`
 
@@ -123,7 +123,7 @@ Header after the bbox: `0x54 u32` the tile's house-number unit (0x04, detail onl
 |---|---|---|
 | s0 / s1 / s2 | 10 B | name hierarchy: country; place + state; street. `u16 str, u16 str2, u16 parent record, u16 first name entry (s14), u16 flags`. Record 0 is blank, the last is a fence |
 | s3 | 4 B x 8 | first road and first s5 node of each of the 7 road groups, plus a fence. Roads are sorted by group = `(flags >> 8) & 7` |
-| s4 | 26 B (overview) / 32 B (detail) + fence | `u16 node A, u16 node B, u16 first shape point, u16 next road at A, u16 next road at B` (circular lists round each node), `u16 class`, `u32 road ID`, `u16 flags`, `3 x u16 name pointers`, `u16`. Detail adds `u16 street record (s2), u16 attributes, u16 name pointer`. The fence record carries the end of the shape list |
+| s4 | 26 B (overview) / 32 B (detail) + fence | `u16 node A, u16 node B, u16 first shape point, u16 next road at A, u16 next road at B` (a ring round each inner node, a list ending with 0 at a tile-edge node), `u16 class`, `u16 length in metres`, `u8 bearing leaving A`, `u8 bearing leaving B` (1/256 turn; [doc 34](34_review_from_first_principles.md)), `u16 flags`, `3 x u16 name pointers`, `u16`. Detail adds `u16 street record (s2), u16 attributes, u16 name pointer`. The fence record carries the end of the shape list |
 | s5 | 8 B | node in the tile: `u16 x, u16 y, u16 first road, u16 flags` (bits 14/15: the node also exists on coarser levels) |
 | s6 | 16 B | node on the tile edge: as s5, then `u32 neighbour tile, u16 offset of the matching node there, u16 0` |
 | s7 | 6 B | shape point `u16 x, u16 y, u16 0` |
@@ -152,7 +152,7 @@ One unit per detail tile, one 10-byte record per road in tile order: `u16 left f
 - 0x0D: letter trie over place names: `u32 unit address, u8 letter, u8 flag, u16 offset, u16 count`.
 - 0x0C places: s0 8 B `(name, flags, name2, record)`, s1 20 B `(u32 street-list unit, u16 offset, u16 count, u16 POI-link offset, u16 POI count, u32 tile, u16 road offset, u16 0)`, s3 12 B links to city-centre POIs (0x11).
 - 0x0F: per place, a letter index into the streets: `u32 0x0E unit, u8 letter, u8 flag, u16 offset, u16 count, u16 0`.
-- 0x0E streets: s0 8 B `(name "street, suburb", flags, name2, s1 record)`, s1 4 B `(u16 first s2 entry, u16 count/flags)`, s2 24 B `(i32 x, i32 y, 4 x u16 house-number range, u32 tile, u16 road offset, u16 road count)`.
+- 0x0E streets: s0 8 B `(name "street, suburb", flags, name2, s1 record)`, s1 4 B `(u16 first s2 entry, u16 count/flags)`, s2 24 B `(i32 x, i32 y (the tile's centre), 4 x u16 house-number range, u32 tile, u16 road offset, u16 road count)`.
 
 ### POIs
 

@@ -423,6 +423,7 @@ def build_levels(net, labels, factory, states=None, excl=None):
         recs = {r: cw.TileRec(lv, r) for r in leaves}
         for s in segs:
             pcs = cn.clip(lines.pop(s), loc)
+            full = [pp for _rect, pp in pcs]
             if not lv.detail:
                 # simplify each piece on its own: the ends (tile-edge nodes) stay put; a piece
                 # still longer than the factory's longest road on this level is simplified harder
@@ -431,7 +432,7 @@ def build_levels(net, labels, factory, states=None, excl=None):
             for i, (rect, pp) in enumerate(pcs):
                 ka = ("n", na) if i == 0 else ("b", s, i - 1, 1)
                 kb = ("n", nb) if i == len(pcs) - 1 else ("b", s, i, 0)
-                recs[rect].pieces.append(cw.Piece(s, pp, ka, kb))
+                recs[rect].pieces.append(cw.Piece(s, pp, ka, kb, full[i]))
                 recs[rect].members[s] = chains[s]
                 if i > 0:
                     recs[rect].bnodes[ka] = (pp[0][0], pp[0][1], pcs[i - 1][0], ("b", s, i - 1, 0), net.group[s])

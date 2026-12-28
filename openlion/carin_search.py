@@ -8,7 +8,7 @@
                     u16 road offset, u16 0); units chained by next/prev at 0x20/0x24
   0x0F street tries same entry format as 0x0D; one slice per place
   0x0E streets      s0 8 B (name, flags, area name, s1 record), s1 4 B (u16 first s2
-                    entry, u8 count, u8 has numbers), s2 24 B (i32 tile x0, i32 tile y0,
+                    entry, u8 count, u8 has numbers), s2 24 B (i32 x, i32 y: the tile's centre,
                     4 x u16 house numbers, u32 tile, u16 first road, u16 road count)
 
 Place record 0 of the first 0x0C unit is ' *': every street in the country, named
@@ -211,13 +211,14 @@ def pack_records(recs, trie, table, prefix, est, pool=None):
 # ---- build -----------------------------------------------------------------------
 
 def collect(net, tiles):
-    """(street, place, state) -> [(tile origin, tile key, first road offset, count)]."""
+    """(street, place, state) -> [(tile centre, tile key, first road offset, count)]."""
     streets = collections.defaultdict(list)
     for key, rec in tiles.items():
         if not rec.level.detail:
             continue
         rs = ct.road_size(True)
-        x0, y0, _w, _h = key[1]
+        x0, y0, w, h = key[1]
+        centre = (x0 + w // 2, y0 + h // 2)
         prev, start = None, 0
         order = rec.pieces + [None]
         for i, p in enumerate(order):
@@ -230,7 +231,7 @@ def collect(net, tiles):
                         sk = (_chars(nm), pk[0] if pk else "", pk[1] if pk else "")
             if sk != prev:
                 if prev is not None:
-                    streets[prev].append(((x0, y0), key, rec.offs[4] + rs * start, i - start))
+                    streets[prev].append((centre, key, rec.offs[4] + rs * start, i - start))
                 prev, start = sk, i
     return streets
 

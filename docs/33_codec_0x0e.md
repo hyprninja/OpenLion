@@ -61,7 +61,7 @@ record's str2 and parent. The other two words of each record come at the end of 
 | 1 bit | always 0 (probably the flag of word +24) |
 | first shape point | flag; if 1: index in W7 bits |
 | next road at A, at B | road indices, W4 bits each; n4 = none (offset 0 in a plain tile) |
-| road ID | flag; 1: 32 bits; 0: 16 + p0 bits, high bits zero |
+| length and bearings (called "road ID" below; [doc 34](34_review_from_first_principles.md)) | flag; 1: 32 bits; 0: 16 + p0 bits, high bits zero |
 | street record | flag; if 1: s2 record index in Ws bits |
 
 Then the closing record: the s10 group (flag, value) and the shape index (flag, value).
