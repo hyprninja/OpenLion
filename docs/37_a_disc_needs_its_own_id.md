@@ -113,10 +113,11 @@ The unit is a PC5400/00, hardware 0109, software 0910, language 0520, made in we
 tester started with the original, then put in Fresh Start (refused), then the original again:
 
 - **The original locked the unit up.** It worked again after the power was pulled.
-- The two photos of the error log are the same: code 1, 4 times, "HW failure". If one was taken before
-  the refusal and one after (to be confirmed), the refusal added no error, so the unit didn't log the
-  drive failing to read the disc. A [Dutch owner](http://www.navigatiehelpsite.nl/forum/vaste-vdo-dayton-systemen/vdo-ms3200-t14790.html)
-  of another C-IQ unit had the same entry, so it may be an old and common one.
+- The two photos of the error log are the same: code 1, 4 times, "HW failure". This says nothing yet
+  about the refusal. The log gives no dates, so the 4 may include earlier discs, Fresh Start's first
+  refusal that morning among them, and which photo was taken when isn't confirmed. A
+  [Dutch owner](http://www.navigatiehelpsite.nl/forum/vaste-vdo-dayton-systemen/vdo-ms3200-t14790.html)
+  of another C-IQ unit had the same entry, put down there to a likely read problem.
 
 The lock-up is what the shared number predicts in reverse: the original goes in, has the same number as
 Fresh Start, and gets Fresh Start's blocks. Tried with the unit's own lookup, 30 random parts of the
