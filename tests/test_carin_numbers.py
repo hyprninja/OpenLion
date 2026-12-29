@@ -101,6 +101,19 @@ class Records(unittest.TestCase):
         self.assertNotEqual(found["test street"], [nums.EMPTY])
         self.assertEqual(found["other street"], [nums.EMPTY])
 
+    def test_spaces_and_punctuation_in_a_name_make_no_difference(self):
+        # the same street in OSM, and as an address file has it: some 3,400 names differ like this
+        for road, address in (("O'Brien Street", "OBRIEN STREET"), ("She-Oak Avenue", "SHEOAK AVENUE"),
+                              ("Frankston Flinders Road", "FRANKSTON-FLINDERS ROAD"),
+                              ("Beenleigh-Redland Bay Road", "BEENLEIGH - REDLAND BAY ROAD")):
+            with self.subTest(road):
+                way = street((1, 0, 0), (2, 1000, 0), name=road)
+                numbered = lambda name: any(row and row != nums.EMPTY for (row,) in
+                                            rows([way], addresses(*houses(1, 2, 20, name=name))).values())
+                self.assertTrue(numbered(address))
+                self.assertTrue(numbered(road.upper()))
+                self.assertFalse(numbered("OTHER STREET"))
+
     def test_official_numbers_fill_in_where_osm_has_none(self):
         osm, official = addresses(*houses(1, 2, 20)), addresses(*houses(2, 2, -20))
         (row,), = rows([street((1, 0, 0), (2, 1000, 0))], osm, official).values()

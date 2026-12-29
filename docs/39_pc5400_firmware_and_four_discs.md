@@ -99,6 +99,14 @@ Release 34 (V14, V19) moved the number ranges out of the street lists into table
 `u32` tile, `u16` first road, `u16` count. They run on into the next unit, whose address is at +4 of the unit's own header at 8.
 Releases 27 and 32 use 24 bytes, with the tile's centre first. The number records in 0x04 are the same on all four.
 
+### The same address on our disc and theirs
+
+Of addresses sampled across the original, our first whole-country build had 91% (5,299 of 5,827), 23 m apart in the middle case. Of V19's
+Australian ones it had 77% (9,858 of 12,862), 31 m apart; the sample is by tile, so mostly country roads. V19 also covers New Zealand.
+
+Some of the gap was ours. Names were compared with their spaces and punctuation, so "O'Brien Street" didn't match "OBRIEN STREET"
+and "Frankston-Flinders Road" didn't match itself without the hyphen: 84,650 addresses under 3,404 names. Only letters and digits count now.
+
 ## Service roads with a name
 
 In the few blocks around Bourke and Elizabeth Streets in Melbourne the original has 94 street names, V19 has 107 and

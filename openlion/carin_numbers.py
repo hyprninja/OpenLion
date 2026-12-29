@@ -18,6 +18,12 @@ CELL = 1024                         # squares of about 1 km that addresses are s
 FOOT = 0.3048
 
 
+def spelling(name):
+    """A street name's letters and digits. OSM and the address files differ on the rest:
+    "O'Brien Street" and "OBRIEN STREET", "Frankston-Flinders Road" with and without its hyphen."""
+    return "".join(filter(str.isalnum, normalise(name)))
+
+
 class Streets:
     """The street-level roads as osm_addr.assign wants them: 1e-5 degrees, lengths in feet."""
 
@@ -28,7 +34,7 @@ class Streets:
         self.squares = set()                        # those the roads run through
         for rec in tiles.values():
             for piece in rec.pieces if rec.level.detail else ():
-                name = normalise(net.name[piece.seg])
+                name = spelling(net.name[piece.seg])
                 if not name:
                     continue
                 line = [(round((x * UNIT_DEGREES - 30) * 1e5), round(y * UNIT_DEGREES * 1e5)) for x, y in piece.pts]
@@ -49,9 +55,10 @@ def nearby(addresses, squares):
     """The addresses in or next to these squares."""
     held = {(i + di, j + dj) for i, j in squares for di in (-1, 0, 1) for dj in (-1, 0, 1)}
     out = osm_addr.Addresses()
+    names = [spelling(name) for name in addresses.names]
     for x, y, street, house in zip(addresses.x, addresses.y, addresses.street, addresses.num):
         if (x // CELL, y // CELL) in held:
-            out.add(addresses.names[street], x, y, (house,))
+            out.add(names[street], x, y, (house,))
     return out
 
 
