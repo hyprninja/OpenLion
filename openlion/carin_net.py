@@ -109,6 +109,10 @@ def is_urban(tags, dense):
 # (type 5: 7,316 of 7,814 at or under it; type 6: 3,046 of 3,174 over it; doc 34)
 SMALL_ROUNDABOUT, ROUNDABOUT = 5, 6
 SMALL_ROUNDABOUT_METRES = 66
+# ... and the short roads inside a junction of divided roads (doc 35): the unit announces one
+# turn across them, not two
+INSIDE_JUNCTION = 9
+INSIDE_JUNCTION_METRES = 50
 MINOR = {"residential", "unclassified", "living_street", "road", "service", "track"}
 SLIP_TYPE = {0x1: 1, 0x8: 1, 0x2: 2, 0x9: 2, 0x3: 3, 0xA: 3}
 
@@ -206,7 +210,10 @@ class Net:
         self.a, self.b, self.shape = [], [], []
         self.group, self.cls, self.name, self.refs, self.urban = [], [], [], [], []
         self.hw, self.x24 = [], []
-        self.junction = []          # 0, SMALL_ROUNDABOUT or ROUNDABOUT
+        self.way = []               # OSM way id
+        self.osm_node = {}          # OSM node id -> junction, for the nodes build_net was asked to remember
+        self.bans = set()           # banned turns (carin_turns)
+        self.junction = []          # 0, SMALL_ROUNDABOUT, ROUNDABOUT or INSIDE_JUNCTION
         self.stranded = set()       # streets that can't be both reached and left (carin_connect)
 
     def add_node(self, x, y):
@@ -214,13 +221,14 @@ class Net:
         self.y.append(y)
         return len(self.x) - 1
 
-    def add_seg(self, a, b, shape, tags, direction):
+    def add_seg(self, a, b, shape, tags, direction, way=None):
         self.a.append(a)
         self.b.append(b)
         self.shape.append(shape)
         self.group.append(road_group(tags))
         self.cls.append((tags, direction))      # finished by finish()
         self.hw.append(tags.get("highway", ""))
+        self.way.append(way)
         self.name.append(ascii_name(tags.get("name", "")))
         self.refs.append(route_refs(tags.get("ref", "")))
 
@@ -247,6 +255,21 @@ class Net:
             self.cls[s] = class_code(tags, direction, urban, forms.get(s))
             # word +24, bits 8-9: the slip-road type, 100% of the factory's slip roads
             self.x24.append(SLIP_TYPE.get(self.cls[s] & 0xF, 0) << 8)
+        self.mark_inside_junctions()
+
+    def mark_inside_junctions(self):
+        """A short road with both ends on divided roads: at least two of their one-way halves
+        meet it there. 98-99% of the factory's such roads are marked, and few others."""
+        halves = collections.Counter()
+        divided = [self.cls[s] & 0xF == 4 and self.cls[s] & 0x30 != 0 and self.group[s] < LANE_GROUP
+                   for s in range(self.n_segs)]
+        for s in range(self.n_segs):
+            if divided[s]:
+                halves.update((self.a[s], self.b[s]))
+        for s in range(self.n_segs):
+            if (not self.junction[s] and min(halves[self.a[s]], halves[self.b[s]]) - divided[s] >= 2
+                    and line_metres(self.points(s)) < INSIDE_JUNCTION_METRES):
+                self.junction[s] = INSIDE_JUNCTION
 
     def roundabouts(self):
         """Junction type of every road: the roads of one roundabout share a type, set by how
@@ -356,13 +379,14 @@ def stretches(pts):
     return runs
 
 
-def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=()):
+def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(), via=()):
     """ways: [(wid, tags, WayPoints)] from the roads cache. bbox in deg*1e5 (x0,y0,x1,y1).
     Ways reaching outside the database's world box are left out, and so are ways entirely
     outside `coverage` (deg*1e5 box: where the factory has street-level data; it has none
     on Christmas, Norfolk or Lord Howe Island). ferries: car ferries, as ways
     (tools/carin_research/extract_ferries.py). lanes: service lanes and tracks, kept off the
-    disc (LANE_GROUP) until carin_connect.join_streets takes the few it needs."""
+    disc (LANE_GROUP) until carin_connect.join_streets takes the few it needs. via: the
+    OSM nodes to remember the junction numbers of, in net.osm_node (for carin_turns)."""
     keep = []
     boats = [(w[0], {"highway": FERRY}, w[2]) for w in ferries]
     streets = (w for w in ways if w[1].get("highway") not in SKIP and osm_import.way_ok(w[1]))
@@ -390,7 +414,7 @@ def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(
         return k
 
     crossings = []              # the segments of each ferry
-    for i, (_wid, tags, pts) in enumerate(keep):
+    for i, (way, tags, pts) in enumerate(keep):
         first_seg = net.n_segs
         direction = osm_import.oneway_dir(tags)
         ids, xy = pts.ids, pts.xy
@@ -407,24 +431,25 @@ def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(
                         continue
                     m = len(shape) // 2
                     mid = net.add_node(*shape[m])
-                    net.add_seg(a, mid, shape[:m], tags, direction)
-                    net.add_seg(mid, b, shape[m + 1:], tags, direction)
+                    net.add_seg(a, mid, shape[:m], tags, direction, way)
+                    net.add_seg(mid, b, shape[m + 1:], tags, direction, way)
                 else:
                     runs = stretches([(net.x[a], net.y[a])] + shape + [(net.x[b], net.y[b])])
                     for run in runs[:-1]:
                         mid = net.add_node(*run[-1])
-                        net.add_seg(a, mid, run[1:-1], tags, direction)
+                        net.add_seg(a, mid, run[1:-1], tags, direction, way)
                         a = mid
-                    net.add_seg(a, b, runs[-1][1:-1], tags, direction)
+                    net.add_seg(a, b, runs[-1][1:-1], tags, direction, way)
                 start = k
         if tags["highway"] == FERRY:
             crossings.append(range(first_seg, net.n_segs))
         if progress and i % 200000 == 0:
             progress(f"net: {i:,}/{len(keep):,} ways")
     moor_ferries(net, crossings)
-    drop_zero_length(net)
+    merged = drop_zero_length(net)
     part_shared_points(net)
     net.finish()
+    net.osm_node = {n: merged(nid[n]) for n in via if n in nid}
     return net
 
 
@@ -476,13 +501,14 @@ def moor_ferries(net, crossings):
 
 
 def remove_segs(net, gone):
-    for name in ("a", "b", "shape", "group", "cls", "name", "refs", "hw"):
+    for name in ("a", "b", "shape", "group", "cls", "name", "refs", "hw", "way"):
         setattr(net, name, [v for s, v in enumerate(getattr(net, name)) if s not in gone])
 
 
 def drop_zero_length(net):
     """Two junctions that snap to the same point with nothing between them make a road of
-    no length, which the factory never has: such pairs become one node."""
+    no length, which the factory never has: such pairs become one node. Returns the function
+    that gives a node's new number."""
     parent = list(range(len(net.x)))
 
     def find(n):
@@ -499,12 +525,12 @@ def drop_zero_length(net):
             if ra != rb:
                 parent[rb] = ra
     if not zero:
-        return
+        return find
     keep = [s for s in range(len(net.a)) if s not in zero]
     for name in ("a", "b"):
         col = getattr(net, name)
         setattr(net, name, [find(col[s]) for s in keep])
-    for name in ("shape", "group", "cls", "name", "refs", "hw"):
+    for name in ("shape", "group", "cls", "name", "refs", "hw", "way"):
         col = getattr(net, name)
         setattr(net, name, [col[s] for s in keep])
     # a road that now starts and ends at the merged node: gone if it has no shape, else
@@ -522,10 +548,11 @@ def drop_zero_length(net):
                 net.a.append(a)
                 net.b.append(b)
                 net.shape.append(part)
-                for name in ("group", "cls", "name", "refs", "hw"):
+                for name in ("group", "cls", "name", "refs", "hw", "way"):
                     getattr(net, name).append(getattr(net, name)[s])
     if drop:
         remove_segs(net, drop)
+    return find
 
 
 def part_shared_points(net):

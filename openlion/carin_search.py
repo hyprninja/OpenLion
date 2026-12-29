@@ -18,6 +18,7 @@ import collections
 import struct
 
 from . import carin
+from . import carin_numbers
 from . import carin_tile as ct
 
 START = 0x1200
@@ -28,7 +29,6 @@ MAX_PLACE_LEAF = 309        # the factory's longest run of places under one entr
 # entries per trie unit: the factory's sizes, 1.5 KB for places (0x0D), 32 KB for streets
 # (0x0F), 24 KB for POIs (0x11)
 TRIE_UNIT_ENTRIES = {0x0D: 127, 0x0F: 2700, 0x11: 2040}
-NONE = 0x7FFF
 
 
 def _chars(s):
@@ -133,17 +133,29 @@ class RecordUnit:
             nruns = sum(len(r[3]) for r in self.recs)
             sstart = s2 + 24 * nruns
         else:
-            # places: s2 is the POI-link section (s3 on the disc), 12 bytes a link
+            # places: s2 is the POI-link section (s3 on the disc), 12 bytes a link and an end
+            # mark; then the brands (s5 on the disc), 12 bytes each
             s2 = s1 + 20 * n
             nruns = sum(len(r[3][5]) for r in self.recs)
-            sstart = s2 + 12 * nruns
+            sstart = self._brand_start(s2, nruns) + 12 * len(self._brands())
         return n, s1, s2, nruns, sstart
+
+    @staticmethod
+    def _brand_start(links, count):
+        return links + 12 * (count + 1) if count else links
+
+    def _brands(self):
+        """Every brand list of the unit's places: [(brand, (0x11 unit, offset, count))]."""
+        if self.table == 0x0E:
+            return []
+        return [brand for r in self.recs for _cat, _where, brands in r[3][5] for brand in brands]
 
     def strings(self):
         if self._strings is None:
             pool, out = {}, bytearray()
-            for name, _f, area, _p in self.recs:
-                for s in (name, area):
+            named = [(name, area) for name, _f, area, _p in self.recs]
+            for names in named + [(brand,) for brand, _where in self._brands()]:
+                for s in names:
                     if s and s not in pool:
                         pool[s] = len(out)
                         out += s.encode("ascii", "replace") + b"\0"
@@ -162,18 +174,21 @@ class RecordUnit:
             struct.pack_into(">HHHHHH", out, 8, 0x28, n, s1, n, s2, nruns)
         else:
             # s0, s1, s2 empty, s3 = POI links per category (factory layout)
+            s5, brands = self._brand_start(s2, nruns), self._brands()
             struct.pack_into(">HHHHHHHH", out, 8, 0x28, n, s1, n, 0, 0, s2 if nruns else 0, nruns)
+            if brands:
+                struct.pack_into(">HH", out, 0x1C, s5, len(brands))
         struct.pack_into(">II", out, 0x20, addr(self.next) if self.next else 0,
                          addr(self.prev) if self.prev else 0)
         sp = lambda s: sstart + pool[s] if s else 0
-        run = 0
+        run = brands_so_far = 0
         for i, (name, flags, area, payload) in enumerate(self.recs):
             if self.table == 0x0E:
                 struct.pack_into(">HHHH", out, 0x28 + 8 * i, sp(name), flags, sp(area), s1 + 4 * i)
-                struct.pack_into(">HBB", out, s1 + 4 * i, s2 + 24 * run, len(payload), 0)
-                for (tile_xy, tkey, roff, cnt) in payload:
-                    struct.pack_into(">iiHHHHIHH", out, s2 + 24 * run, tile_xy[0], tile_xy[1],
-                                     NONE, NONE, NONE, NONE, addr(tkey), roff, cnt)
+                numbered = any(numbers != carin_numbers.NO_RANGE for *_road, numbers in payload)
+                struct.pack_into(">HBB", out, s1 + 4 * i, s2 + 24 * run, len(payload), numbered)
+                for (tile_xy, tkey, roff, cnt, numbers) in payload:
+                    struct.pack_into(">iiHHHHIHH", out, s2 + 24 * run, *tile_xy, *numbers, addr(tkey), roff, cnt)
                     run += 1
             else:
                 struct.pack_into(">HHHH", out, 0x28 + 8 * i, sp(name), flags, sp(area), s1 + 20 * i)
@@ -181,9 +196,15 @@ class RecordUnit:
                 first = s2 + 12 * run if pois else 0
                 struct.pack_into(">IHHHHIHH", out, s1 + 20 * i, addr(trie_key), toff, tcnt, first, len(pois),
                                  addr(tkey) if tkey else 0, roff, 0)
-                for cat, (pk, po, pc) in pois:
-                    struct.pack_into(">IHHHH", out, s2 + 12 * run, addr(pk), po, pc, cat, 0)
+                for cat, (pk, po, pc), its_brands in pois:
+                    # last word: the category's first brand; the next entry's says where they end
+                    struct.pack_into(">IHHHH", out, s2 + 12 * run, addr(pk), po, pc, cat, s5 + 12 * brands_so_far)
                     run += 1
+                    brands_so_far += len(its_brands)
+        if self.table == 0x0C and run:
+            struct.pack_into(">H", out, s2 + 12 * run + 10, s5 + 12 * brands_so_far)
+            for k, (brand, (pk, po, pc)) in enumerate(brands):
+                struct.pack_into(">IHHHH", out, s5 + 12 * k, addr(pk), po, pc, sp(brand), 0)
         return bytes(out) + sbytes
 
 
@@ -213,7 +234,8 @@ def pack_records(recs, trie, table, prefix, est, pool=None):
 # ---- build -----------------------------------------------------------------------
 
 def collect(net, tiles):
-    """(street, place, state) -> [(tile centre, tile key, first road offset, count)]."""
+    """(street, place, state) -> [(tile centre, tile key, first road offset, count, the
+    house numbers on them as carin_numbers.search_range gives them)]."""
     streets = collections.defaultdict(list)
     for key, rec in tiles.items():
         if not rec.level.detail:
@@ -233,13 +255,14 @@ def collect(net, tiles):
                         sk = (_chars(nm), pk[0] if pk else "", pk[1] if pk else "")
             if sk != prev:
                 if prev is not None:
-                    streets[prev].append((centre, key, rec.offs[4] + rs * start, i - start))
+                    streets[prev].append((centre, key, rec.offs[4] + rs * start, i - start,
+                                          carin_numbers.search_range(rec.numbers[start:i] if rec.numbers else ())))
                 prev, start = sk, i
     return streets
 
 
 def build(factory, net, tiles, labels, poi_links=None):
-    """poi_links: {(place, state): [(category, (0x11 unit, offset, count))]} from carin_poi."""
+    """poi_links: {(place, state): [(category, (0x11 unit, offset, count), brands)]} from carin_poi."""
     poi_links = poi_links or {}
     build.country_lists = poi_links.get(COUNTRY, [])
     streets = collect(net, tiles)
@@ -284,7 +307,8 @@ def build(factory, net, tiles, labels, poi_links=None):
     p_recs += [(p, 0x0002, st, (sl[0], sl[1], sl[2], tk, ro, poi_links.get((p, st), [])))
                for p, st, sl, tk, ro in place_rows]
     p_trie = make_trie(p_names, 0, len(p_names), max_leaf=MAX_PLACE_LEAF)
-    p_units, p_leaf = pack_records(p_recs, p_trie, 0x0C, "t0c", lambda r: 8 + 20 + 12 * len(r[3][5]) + len(r[0]) + len(r[2]) + 2)
+    p_est = lambda r: 8 + 20 + sum(12 + 30 * len(brands) for *_list, brands in r[3][5]) + len(r[0]) + len(r[2]) + 2
+    p_units, p_leaf = pack_records(p_recs, p_trie, 0x0C, "t0c", p_est)
     for a, b in zip(p_units, p_units[1:]):
         a.next, b.prev = b.key, a.key
     trie_d = TrieWriter(0x0D, "t0d")
@@ -297,17 +321,20 @@ def build(factory, net, tiles, labels, poi_links=None):
 
 COUNTRY = ("", "country")        # the poi_links key of the lists for the whole country
 COUNTRY_LISTS = 4               # the factory's record has room for four
-COUNTRY_NAME = 0x98             # "australia" in the record's strings
+COUNTRY_BRANDS = 0x98           # where the record's brand lists would start and end: it has none
 
 
 def write_country_lists(record, lists, addr):
-    """0x0A country record: its POI lists, [(category, (0x11 unit, offset, count))]."""
+    """0x0A country record: its POI lists, [(category, (0x11 unit, offset, count), brands)],
+    and the entry that marks their end."""
     first = 0x5C if lists else 0
     struct.pack_into(">HH", record, 0x14, first, len(lists))
     struct.pack_into(">HH", record, 0x48, first, len(lists))
-    record[0x5C:0x5C + 12 * COUNTRY_LISTS] = bytes(12 * COUNTRY_LISTS)
-    for k, (cat, (unit, offset, count)) in enumerate(lists):
-        struct.pack_into(">IHHHH", record, 0x5C + 12 * k, addr(unit), offset, count, cat, COUNTRY_NAME)
+    record[0x5C:0x5C + 12 * (COUNTRY_LISTS + 1)] = bytes(12 * (COUNTRY_LISTS + 1))
+    for k, (cat, (unit, offset, count), _brands) in enumerate(lists):
+        struct.pack_into(">IHHHH", record, 0x5C + 12 * k, addr(unit), offset, count, cat, COUNTRY_BRANDS)
+    if lists:
+        struct.pack_into(">H", record, 0x5C + 12 * len(lists) + 10, COUNTRY_BRANDS)
 
 
 def patch_fixed(factory, db, place):

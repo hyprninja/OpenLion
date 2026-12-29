@@ -138,16 +138,10 @@ what the factory shows), node flags, group tables.
 
 ## Known differences left as they are
 
-- **Junction type 9** (short link inside a junction) isn't written.
-- **Brand lists** (0x0C section 5) and the brand copy of each POI: we have none. OpenCarin
-  found discs with none.
-- **Side of road** in a POI's road link (0, 1 or 2): we write 0, as the factory does on 51%.
-- **Forbidden turns** (s10), house numbers, and bridge and tunnel flags.
-- **Brisbane Airport**: its terminals are mapped as relations, which `extract_airports.py`
-  doesn't read.
-- **Service centres reached only through a parking aisle** (Peninsula Link southbound at
-  Baxter): the road cache has no parking aisles, so nothing leads to them. The factory has 33
-  POIs on such roads too.
+Fresh Start has no junction type 9, brand lists, banned turns, house numbers or bridge and tunnel
+marks, puts every place on the left of its road, and misses Brisbane Airport and the service
+centres only a car park leads to. All but the bridge and tunnel marks came later:
+[doc 35](35_turns_numbers_brands.md), which also has two faults Fresh Start still has.
 
 ## Fresh Start (disc L)
 

@@ -22,13 +22,12 @@ import zlib
 from . import carin
 from . import carin_connect
 from . import carin_net as cn
+from . import carin_numbers
 from . import carin_tile as ct
+from . import carin_turns
 from . import carin_write as cw
 
 PAGE = carin.PAGE
-# No house numbers yet: detail tiles carry no 0x04 unit (address 0), as 2,297 factory
-# tiles do. Set True to write one "no numbers" record per road instead.
-WITH_HOUSE_NUMBERS = False
 # no unit on the factory disc unpacks to more than 32 KB (search units reach it exactly)
 MAX_LOGICAL = 32768
 MAX_STREET_TILE = 24576         # the factory's largest street-level tile
@@ -315,6 +314,8 @@ def lanes_near(ways, boundaries, states):
 def join_up(net, labels, states):
     """Make every level one network, as on the factory disc (doc 34)."""
     carin_connect.join_levels(net, log)
+    streets = {s for s in range(net.n_segs) if net.group[s] <= carin_connect.STREET_GROUP}
+    carin_connect.join_turns(net, carin_turns.settle(net, net.bans, streets), log)
     if states is None:
         carin_connect.join_streets(net, log=log)
     else:
@@ -355,6 +356,7 @@ def build_levels(net, labels, factory, excl=None):
         cell = factory.grid_cached(root_entry[num])[0]
         levels[num] = LevelInfo(num, table, maxg, min(max_size, cell), max(cell // 32, 0xC000), detail,
                                 budget, cell, root_entry[num])
+    bans = carin_turns.settle(net, net.bans, set(level_segs(net, levels[6], (excl or {}).get(6, frozenset()))))
     # -- chains, coarsest first ------------------------------------------------------
     chains_of, breaks = {}, set()
     for num in (1, 2, 3, 6):
@@ -369,6 +371,12 @@ def build_levels(net, labels, factory, excl=None):
                                  and labels(o) == labels(s))
         else:
             same = None
+        # two roads with a banned turn between them must not become one. Where they are apart, the
+        # way between them is only sure to be there on the street level: elsewhere there may be no
+        # turn to ban, and nothing to break the roads for
+        here = set(segs)
+        breaks.update(n for came, left, banned, entered in bans if came in here and banned in here
+                      and (lv.detail or left == entered) for n in (left, entered))
         chains = cut_long(net, merge_chains(net, segs, same, breaks), num)
         chains_of[num] = chains
         for ch in chains.values():
@@ -437,7 +445,7 @@ def build_levels(net, labels, factory, excl=None):
                     for m in chains[s]:
                         street_chain[m] = s
             loc = cn.Locator(leaves, lv.max_size, lv.min_size)
-            recs = cut_into_tiles(net, lv, chains, segs, lines, leaves, loc)
+            recs = cut_into_tiles(net, lv, chains, segs, lines, leaves, loc, bans)
             busy = set(oversized(recs, net, labels, node_levels) if lv.detail else crowded(
                 {r: {v[2] for v in rec.bnodes.values()} for r, rec in recs.items()}, cn.NEIGHBOUR_CAP[num]))
             if busy <= too_big:         # none left, or none that can be split
@@ -476,8 +484,12 @@ def build_levels(net, labels, factory, excl=None):
     return levels, tiles, node_levels
 
 
-def cut_into_tiles(net, lv, chains, segs, lines, leaves, loc):
+MOST_BANS = 3           # banned turns out of one road (factory: never more)
+
+
+def cut_into_tiles(net, lv, chains, segs, lines, leaves, loc, bans=()):
     """Clip a level's roads to its tiles: {tile: record}."""
+    end_of = {}             # (road, junction it ends at) -> (its tile's record, the piece there)
     recs = {r: cw.TileRec(lv, r) for r in leaves}
     for s in segs:
         pcs = cn.clip(lines[s], loc)
@@ -492,10 +504,19 @@ def cut_into_tiles(net, lv, chains, segs, lines, leaves, loc):
             kb = ("n", nb) if i == len(pcs) - 1 else ("b", s, i, 0)
             recs[rect].pieces.append(cw.Piece(s, pp, ka, kb, full[i]))
             recs[rect].members[s] = chains[s]
+            if i == 0:
+                end_of[chains[s][0], na] = recs[rect], recs[rect].pieces[-1]
+            if i == len(pcs) - 1:
+                end_of[chains[s][-1], nb] = recs[rect], recs[rect].pieces[-1]
             if i > 0:
                 recs[rect].bnodes[ka] = (pp[0][0], pp[0][1], pcs[i - 1][0], ("b", s, i - 1, 0), net.group[s])
             if i < len(pcs) - 1:
                 recs[rect].bnodes[kb] = (pp[-1][0], pp[-1][1], pcs[i + 1][0], ("b", s, i, 1), net.group[s])
+    for came, left, banned, entered in sorted(bans):
+        if (came, left) in end_of and (banned, entered) in end_of:
+            (rec, piece), (where, to) = end_of[came, left], end_of[banned, entered]
+            if piece is not to and sum(ban[0] is piece for ban in rec.bans) < MOST_BANS:
+                rec.bans.append((piece, ("n", left), to, where))
     return recs
 
 
@@ -767,6 +788,9 @@ def size_of(u):
     return u.size_bytes()
 
 
+MOST_LAYOUTS = 30       # a unit never gets a smaller place than before, so it settles well before
+
+
 def assemble(factory, units, fixed, start):
     """Lay out units from `start`, filling up to each reserved range in `fixed`
     (sorted (lo, hi) pairs, e.g. the POI slab, the routing block and the background
@@ -842,7 +866,7 @@ def assemble(factory, units, fixed, start):
     for u in units:
         h, body, pl, codec = encode(u, lambda k: 0x01000101)
         est[u.key] = -(-(8 + len(body)) // PAGE) + (1 if codec == carin.ZLIB and (8 + len(body)) % PAGE > PAGE - 64 else 0)
-    for attempt in range(6):
+    for attempt in range(MOST_LAYOUTS):
         order, end = layout()
         grew = False
         for kind, pos, u in order:
@@ -900,17 +924,6 @@ class TileUnit:
 
     def logical(self, addr, unit_header):
         return self.rec.logical(self.net, addr, unit_header)
-
-
-class HNUnit:
-    def __init__(self, hn):
-        self.hn, self.key, self.table = hn, hn.key, 0x04
-
-    def size_bytes(self):
-        return 0x10 + 10 * self.hn.nroads
-
-    def logical(self, addr, unit_header):
-        return self.hn.logical(addr, unit_header)
 
 
 def make_labels(net, boundaries):
@@ -1071,7 +1084,8 @@ def snap_coarse_edges(tiles):
     return moved
 
 
-def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, airports=(frozenset(), ())):
+def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, airports=(frozenset(), ()),
+             addresses=()):
     levels, tiles, node_levels = build_levels(net, labels, factory)
     excl = isolated_roads(tiles)
     for _pass in range(6):
@@ -1079,6 +1093,8 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
             break
         log(f"leaving out roads in tiles with no neighbour: "
             + ", ".join(f"level {n}: {len(v):,}" for n, v in sorted(excl.items())) + "; rebuilding")
+        log("streets among them: " + ", ".join(sorted({", ".join(filter(None, (net.name[s], labels(s)[0])))
+                                                       for s in excl[6] if net.name[s]})))
         levels, tiles, node_levels = build_levels(net, labels, factory, excl)
         more = isolated_roads(tiles)
         for n, v in more.items():
@@ -1088,6 +1104,9 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
     log(f"coarse tile-edge nodes moved onto street nodes: {snap_coarse_edges(tiles)}")
     for rec in tiles.values():
         rec.prepare(net, labels, node_levels)
+    if addresses:
+        found = carin_numbers.number(net, tiles, *addresses)
+        log("house numbers: " + ", ".join(f"{k} {v:,}" for k, v in sorted(found.items())))
     # boundary node offsets, for the partner pointers
     boff = {}
     for key, rec in tiles.items():
@@ -1135,10 +1154,8 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
         for key in sorted(k for k in tiles if k[0] == num):
             rec = tiles[key]
             units.append(TileUnit(rec, net))
-            if rec.level.detail and WITH_HOUSE_NUMBERS:
-                hn = cw.HouseNumbers(key, len(rec.pieces))
-                rec.hn_key = hn.key
-                hns.append(HNUnit(hn))
+            if rec.numbers:
+                hns.append(cw.HouseNumbers(rec))
     units += hns
     grids = {}
     for num in (1, 2, 3, 6):
@@ -1203,6 +1220,11 @@ def main(argv=None):
                     "replace the factory ones (each linked to the road it sits on)")
     ap.add_argument("--ferries", help="car ferries from tools/carin_research/extract_ferries.py; "
                     "without them Tasmania and other islands lose their main roads")
+    ap.add_argument("--lanes", help="car-park lanes that some streets can only be reached by, from "
+                    "tools/carin_research/extract_lanes.py")
+    ap.add_argument("--restrictions", help="banned turns from tools/carin_research/extract_restrictions.py")
+    ap.add_argument("--addresses", nargs="+", default=(), help="house numbers from an OpenLion build: "
+                    "addr1_AU.pickle and, for the streets OSM has none on, gnaf1_AU.pickle")
     ap.add_argument("--airports", help="major airports and their terminals from tools/carin_research/"
                     "extract_airports.py; without them most are too far from a road to be kept")
     ap.add_argument("--states", help="state disc: full street detail only for these states, "
@@ -1228,9 +1250,13 @@ def main(argv=None):
     boundaries = pickle.load(open(a.boundaries, "rb")) if a.boundaries else None
     states = {STATES[x.strip().upper()] for x in a.states.split(",")} if a.states else None
     ferries = pickle.load(open(a.ferries, "rb")) if a.ferries else ()
+    lanes = c.ways + (pickle.load(open(a.lanes, "rb")) if a.lanes else [])
+    restrictions = pickle.load(open(a.restrictions, "rb")) if a.restrictions else ()
     net = cn.build_net(c.ways, bbox, progress=log, coverage=coverage, ferries=ferries,
-                       lanes=lanes_near(c.ways, boundaries, states))
-    del c
+                       lanes=lanes_near(lanes, boundaries, states), via=carin_turns.via_nodes(restrictions))
+    del c, lanes
+    net.bans = carin_turns.resolve(net, restrictions)
+    log(f"banned turns: {len(net.bans):,} from {len(restrictions):,} signs")
     log(f"network: {net.n_segs:,} roads, {len(net.x):,} nodes")
     labels = make_labels(net, boundaries)
     join_up(net, labels, states)
@@ -1239,7 +1265,8 @@ def main(argv=None):
     poi_cache = pickle.load(open(a.pois, "rb")) if a.pois else None
     units, grids, tiles = build_db(factory, net, labels, keep_poi=a.keep_factory_poi, states=states,
                                    poi_cache=poi_cache,
-                                   airports=pickle.load(open(a.airports, "rb")) if a.airports else (frozenset(), ()))
+                                   airports=pickle.load(open(a.airports, "rb")) if a.airports else (frozenset(), ()),
+                                   addresses=[pickle.load(open(path, "rb")) for path in a.addresses])
     from . import carin_search
     units += carin_search.build(factory, net, tiles, labels, build_db.poi_links)
     pinned = [g for gs in grids.values() for g in gs]

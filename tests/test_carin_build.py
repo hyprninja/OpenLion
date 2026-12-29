@@ -291,7 +291,7 @@ class Tiles(unittest.TestCase):
         net, tiles, _addr = self.build()
         runs = [r for v in cs.collect(net, tiles).values() for r in v]
         self.assertTrue(runs)
-        for centre, key, _off, _n in runs:
+        for centre, key, _off, _n, _numbers in runs:
             x0, y0, w, h = key[1]
             self.assertEqual(centre, (x0 + w // 2, y0 + h // 2))
 
@@ -376,6 +376,30 @@ class Network(unittest.TestCase):
         net = cn.build_net(ring + [self.way(9, (0, 0, 0), (50, -500, 0)), self.way(8, (2, 40, 40), (51, 900, 900))])
         forms = {net.cls[s] & 0xF for s in range(net.n_segs) if net.junction[s]}
         self.assertTrue(forms <= {0xB, 0xC}, forms)
+
+    def test_the_gap_in_a_divided_road_is_part_of_the_junction(self):
+        # factory: 98-99% of such short roads have junction type 9, whatever kind they are
+        def junction(width, *also, kind="primary"):
+            one = dict(highway=kind, oneway="yes")
+            net = cn.build_net([
+                self.way(1, (1, -900, 0), (2, 0, 0), **one), self.way(2, (2, 0, 0), (3, 900, 0), **one),
+                self.way(3, (4, 900, width), (5, 0, width), **one), self.way(4, (5, 0, width), (6, -900, width), **one),
+                self.way(5, (2, 0, 0), (5, 0, width), name="gap"), self.way(6, (5, 0, width), (7, 0, 900))] + list(also))
+            return {net.way[s]: net.junction[s] for s in range(net.n_segs)}
+        self.assertEqual(junction(20), {1: 0, 2: 0, 3: 0, 4: 0, 5: cn.INSIDE_JUNCTION, 6: 0})
+        self.assertEqual(set(junction(80).values()), {0})                       # too long
+        self.assertEqual(set(junction(20, kind="residential").values()), {0})   # not a divided main road
+
+    def test_a_short_road_beside_a_divided_one_is_not_inside_a_junction(self):
+        one = dict(highway="primary", oneway="yes")
+        net = cn.build_net([self.way(1, (1, -900, 0), (2, 0, 0), **one), self.way(2, (2, 0, 0), (3, 900, 0), **one),
+                            self.way(3, (2, 0, 0), (4, 0, 20)), self.way(4, (4, 0, 20), (5, 900, 20))])
+        self.assertEqual(set(net.junction), {0})
+        # a few metres of one carriageway between two side streets: only one half meets each end
+        net = cn.build_net([self.way(1, (1, -900, 0), (2, 0, 0), **one), self.way(2, (2, 0, 0), (3, 20, 0), **one),
+                            self.way(3, (3, 20, 0), (4, 900, 0), **one), self.way(4, (2, 0, 0), (5, 0, 500)),
+                            self.way(5, (3, 20, 0), (6, 20, 500))])
+        self.assertEqual(set(net.junction), {0})
 
     def test_no_road_is_longer_than_its_length_field_holds(self):
         # 150 km without a junction (factory: 65,496 m at most, the field holds 65,535)
@@ -823,13 +847,15 @@ class NationwideList(unittest.TestCase):
         self.assertEqual(self.airports([(self.X + 1650, self.Y, 90)], strip)[0], [("tooradin airstrip", x, False)])
 
     def test_country_record_layout(self):
-        # as on the factory: count and offset twice, then 12 bytes a list, 0x98 = "australia"
+        # as on the factory: count and offset twice, 12 bytes a list, then an entry that only
+        # says where the last list's brands end (none: they start and end at 0x98)
         record = bytearray(b"\xff" * 0x98) + b"australia\0"
-        cs.write_country_lists(record, [(0x34, ("unit", 24, 8))], lambda key: 0x01DB2812)
+        cs.write_country_lists(record, [(0x34, ("unit", 24, 8), [])], lambda key: 0x01DB2812)
         self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0x5C, 1))
         self.assertEqual(struct.unpack_from(">HH", record, 0x48), (0x5C, 1))
         self.assertEqual(record[0x5C:0x68].hex(), "01db28120018000800340098")
-        self.assertEqual(record[0x68:0x8C], bytes(36))
+        self.assertEqual(record[0x68:0x74].hex(), "000000000000000000000098")
+        self.assertEqual(record[0x74:0x98], bytes(36))
         cs.write_country_lists(record, [], None)
         self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0, 0))
         self.assertEqual(record[0x5C:0x8C], bytes(48))

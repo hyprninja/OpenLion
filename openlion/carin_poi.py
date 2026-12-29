@@ -17,6 +17,7 @@ import math
 import struct
 
 from . import carin_net as cn
+from . import carin_search
 
 # iQ category (osm_poi.RULES) -> CARiN category (docs/29). Missing = left out.
 CATEGORY = {
@@ -30,6 +31,11 @@ CATEGORY = {
 }
 # name for a POI OSM left unnamed, where the factory has the same habit ("petrol station 7")
 DEFAULT_NAME = {0x0C: "petrol station", 0x0E: "car park", 0x17: "atm"}
+
+BRANDED = (0x0C, 0x15, 0x3C)    # petrol, places to stay, car dealers and repairs: the only ones with brands
+WELL_KNOWN = 3                  # places a name needs, nationwide, to count as a brand
+LEFT, RIGHT, UNSURE = 0, 1, 2   # side of the road, travelling from its node A to node B
+ON_THE_ROAD = 2 / 0.02          # nearer than 2 m to the line there is no telling which side
 
 AIRPORT = 0x34
 MAX_LINK = 150 / 0.02          # 150 m in CARiN units (1 unit is about 2 cm)
@@ -46,7 +52,7 @@ PRIORITY = (0x0C, 0x29, 0x2A, 0x2E, 0x34, 0x33, 0x35, 0x15, 0x1F, 0x0E, 0x0D, 0x
 
 class Poi:
     __slots__ = ("cat", "x", "y", "name", "brand", "street", "house", "phone", "postcode",
-                 "city", "place", "state", "seg", "link", "s0_unit", "s0_off", "national")
+                 "city", "place", "state", "seg", "link", "side", "s0_unit", "s0_off", "national")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -55,6 +61,16 @@ class Poi:
 
 def _clean(s):
     return cn.ascii_name(s or "")[:60]
+
+
+def _brand(tags):
+    return _clean(tags.get("brand", "").split(";")[0])
+
+
+def well_known(pois):
+    """{(category, brand)} for the brands with several places."""
+    count = collections.Counter((CATEGORY.get(iq), _brand(tags)) for iq, _x, _y, tags in pois if "brand" in tags)
+    return {(cat, brand) for (cat, brand), n in count.items() if cat in BRANDED and brand and n >= WELL_KNOWN}
 
 
 def _phone(tags):
@@ -130,6 +146,7 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
     (x5, y5, size)) from tools/carin_research/extract_airports.py. Returns [Poi]."""
     major, terminals = airports
     placed = set()                  # major airports already on the disc (some are mapped twice)
+    brands = well_known(pois)
     idx = RoadIndex(net)
     if progress:
         progress(f"POIs: road index over {net.n_segs:,} roads")
@@ -164,7 +181,9 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
             dropped["its road isn't on this disc"] += 1
             continue
         home = states is None or state in states
-        out.append(Poi(cat=cat, x=x, y=y, name=name, brand=_clean(tags.get("brand")),
+        # many a branded place has the brand for a name and no brand tag
+        brand = next((b for b in (_brand(tags), name) if (cat, b) in brands), "")
+        out.append(Poi(cat=cat, x=x, y=y, name=name, brand=brand,
                        street=_clean(tags.get("addr:street")), house=_clean(tags.get("addr:housenumber"))[:10],
                        phone=_phone(tags), postcode="", city=_clean(tags.get("addr:city")) or place,
                        place=place, state=state, seg=seg, national=terminal is not None))
@@ -179,7 +198,7 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
 
 def link(pois, tiles, chain_of):
     """For each POI, the street-level piece of its road nearest to it: (tile key, road
-    offset). chain_of(seg) -> the first segment of the merged street-level road holding it."""
+    offset), and the side of it the POI is on. chain_of(seg) -> the first segment of the merged street-level road holding it."""
     by_chain = collections.defaultdict(list)
     for key, rec in tiles.items():
         if not rec.level.detail:
@@ -192,9 +211,18 @@ def link(pois, tiles, chain_of):
         if not cands:
             missing += 1
             continue
-        key, off, _pts = min(cands, key=lambda c: dist_to_line(poi.x, poi.y, c[2]))
+        key, off, pts = min(cands, key=lambda c: dist_to_line(poi.x, poi.y, c[2]))
         poi.link = (key, off)
+        poi.side = side_of(poi.x, poi.y, pts)
     return missing
+
+
+def side_of(x, y, pts):
+    """Which side of a road a place is on."""
+    if dist_to_line(x, y, pts) < ON_THE_ROAD:
+        return UNSURE
+    (x1, y1), (x2, y2) = min(zip(pts, pts[1:]), key=lambda stretch: dist_to_line(x, y, stretch))
+    return LEFT if (x2 - x1) * (y - y1) > (y2 - y1) * (x - x1) else RIGHT
 
 
 # ---- 0x10 POI units ---------------------------------------------------------------
@@ -244,7 +272,7 @@ class PoiUnit:
                              sp(p.brand), sp(p.street), sp(p.city), sp(p.state), sp("australia"),
                              0, sp(p.house), 0, 0, sp(p.phone), sp(p.postcode), 0, 0)
             tile, roff = p.link
-            struct.pack_into(">IHH", out, s4 + 8 * i, addr(tile), roff, 0)
+            struct.pack_into(">IHH", out, s4 + 8 * i, addr(tile), roff, p.side)
         return bytes(out) + sb
 
 
@@ -274,10 +302,26 @@ def nationwide(pois):
     return [copy.copy(p) for p in pois if p.national]
 
 
+class Listing:
+    """A list the driver can page through, with its search index: the places of a category in
+    a suburb, or those of one brand among them."""
+
+    def __init__(self, key, pois):
+        self.key = key
+        self.pois = sorted(pois, key=lambda p: (p.name, p.x, p.y))
+        self.trie = carin_search.make_trie([p.name for p in self.pois], 0, len(self.pois))
+
+    def leaves(self):
+        return [self.pois[lo:hi] for lo, hi in carin_search.leaves(self.trie)]
+
+    def target(self, span):
+        first = self.pois[span[0]]
+        return first.s0_unit, first.s0_off, span[1] - span[0]
+
+
 def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airports, progress=None):
-    """-> (units, POI tile keys, {(place, state): [(category, (trie unit, offset, count))]},
-    report). The POI grid is made by the caller from the tile keys."""
-    from . import carin_search as cs
+    """-> (units, POI tile keys, {(place, state): [(category, (trie unit, offset, count),
+    [(brand, (trie unit, offset, count))])]}, report). The POI grid is made by the caller from the tile keys."""
     pois, report = select(cache, net, on_disc, point_labels, states, progress, airports)
     missing = link(pois, tiles, chain_of)
     pois = [p for p in pois if p.link]
@@ -293,23 +337,20 @@ def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airp
     for p in pois:
         groups[(p.cat, p.place, p.state)].append(p)
     for p in nationwide(pois):
-        groups[(p.cat, *cs.COUNTRY)].append(p)
-    trie = cs.TrieWriter(0x11, "t11")
-    ordered = []                 # (group key, names, trie, leaves as poi lists)
-    for gk in sorted(groups):
-        grp = sorted(groups[gk], key=lambda p: (p.name, p.x, p.y))
-        names = [p.name for p in grp]
-        tr = cs.make_trie(names, 0, len(names))
-        ordered.append((gk, grp, tr, [grp[lo:hi] for lo, hi in cs.leaves(tr)]))
-    units = pack_units([leaf for _gk, _g, _tr, lv in ordered for leaf in lv])
+        groups[(p.cat, *carin_search.COUNTRY)].append(p)
+    lists = [Listing(gk, groups[gk]) for gk in sorted(groups)]
+    # a brand's list has its own copies of the records, after everybody's lists of a category
+    branded = {cat_list: [Listing(brand, [copy.copy(p) for p in cat_list.pois if p.brand == brand])
+                          for brand in sorted({p.brand for p in cat_list.pois if p.brand})] for cat_list in lists}
+    in_order = lists + [b for cat_list in lists for b in branded[cat_list]]
+    units = pack_units([leaf for listing in in_order for leaf in listing.leaves()])
+    trie = carin_search.TrieWriter(0x11, "t11")
+    where = {listing: trie.add(listing.trie, listing.target) for listing in in_order}
     links = collections.defaultdict(list)
-    for (cat, place, state), grp, tr, _lv in ordered:
-        if not place and (place, state) != cs.COUNTRY:
-            continue
-        spans = {}
-        for lo, hi in cs.leaves(tr):
-            spans[(lo, hi)] = (grp[lo].s0_unit, grp[lo].s0_off, hi - lo)
-        links[(place, state)].append((cat, trie.add(tr, spans.__getitem__)))
+    for cat_list in lists:
+        cat, place, state = cat_list.key
+        if place or (place, state) == carin_search.COUNTRY:
+            links[(place, state)].append((cat, where[cat_list], [(b.key, where[b]) for b in branded[cat_list]]))
     report["written"] = len(pois)
     report["home state"] = sum(1 for p in pois if states is None or p.state in states)
     return units + trie.units + ptiles, [t.key for t in ptiles], links, report
@@ -318,7 +359,7 @@ def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airp
 # ---- 0x06 POI tiles ----------------------------------------------------------------
 
 class PoiTile:
-    """0x06: (0x20, n), u32 0, bbox, 28-byte records."""
+    """0x06: (0x20, n), u32 0, bbox, 28-byte records, then the brands they name."""
 
     def __init__(self, rect):
         self.rect = rect
@@ -326,17 +367,28 @@ class PoiTile:
         self.table = 0x06
         self.pois = []
 
+    def brands(self):
+        """{brand: its offset in the tile}, in the order the records first name them."""
+        out, end = {}, 0x20 + 28 * len(self.pois)
+        for p in self.pois:
+            if p.brand and p.brand not in out:
+                out[p.brand] = end
+                end += len(p.brand) + 1
+        return out
+
     def size_bytes(self):
-        return 0x20 + 28 * len(self.pois)
+        return 0x20 + 28 * len(self.pois) + sum(len(brand) + 1 for brand in self.brands())
 
     def logical(self, addr, unit_header):
         x0, y0, w, h = self.rect
         out = bytearray(unit_header) + struct.pack(">HHI", 0x20, len(self.pois), 0)
         out += struct.pack(">iiii", x0, y0, x0 + w, y0 + h)
+        brands = self.brands()
         for p in self.pois:
-            out += struct.pack(">IHHHH", addr(p.s0_unit), p.s0_off, (p.x - x0) // cn.Q, (p.y - y0) // cn.Q, p.cat)
-            out += bytes(16)            # 28-byte record
-        return bytes(out)
+            out += struct.pack(">IHHHHH", addr(p.s0_unit), p.s0_off, (p.x - x0) // cn.Q, (p.y - y0) // cn.Q, p.cat,
+                               brands.get(p.brand, 0))
+            out += bytes(14)            # 28-byte record
+        return bytes(out) + b"".join(brand.encode("ascii") + b"\0" for brand in brands)
 
 
 POI_TILES_PER_CELL = 25        # the factory's busiest POI grid cell

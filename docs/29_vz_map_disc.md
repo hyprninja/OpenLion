@@ -129,7 +129,7 @@ Header after the bbox: `0x54 u32` the tile's house-number unit (0x04, detail onl
 | s7 | 6 B | shape point `u16 x, u16 y, u16 0` |
 | s8 | 4 B | child slot grid (levels 1-3): `(w / v) x (h / v)` u32 slots, v = header 0x5C, x-major (index = ix * ny + iy); each slot holds the finer tile covering the slot's centre (repeated where a big tile spans several slots), 0 where there is none. The factory never has more than 256 slots (level 3) or 128 (levels 1, 2) |
 | s9 | 8 B | neighbour tiles: `u32 address, u16 x, u16 y` of a point on the shared edge |
-| s10 | 8 B | `u32 own address, u16 road offset, u16 end (0/1)`, about 13% of roads on levels 1-3. Meaning not settled (probably turn handling); the writer leaves it empty |
+| s10 | 8 B | banned turns: `u32 tile, u16 road not to enter, u16 end (0/1) this road is left by` ([doc 35](35_turns_numbers_brands.md)) |
 | s14 | 4 B | name entries `u16 string offset, u16 flags` (0x200 place, 0x208/0x20A street name, 0x10/0x11 route number), then NUL-terminated, deduplicated strings |
 
 **Every in-tile reference is an absolute byte offset from the unit's first byte, not an
@@ -145,7 +145,7 @@ Road class (+10): the high byte looks like a typical speed in m/s with bit 7 mar
 
 ### House numbers (0x04)
 
-One unit per detail tile, one 10-byte record per road in tile order: `u16 left from, u16 right from, u16 left to, u16 right to` (0x7FFF = none), `u16 scheme` (2 = odd/even sides, 1 = none or mixed). Not used for routing.
+One unit per detail tile, one 10-byte record per road in tile order: `u16 left from, u16 right from, u16 left to, u16 right to` (0x7FFF = none), `u16 scheme` (2 = odd/even sides, 1 = none or mixed). Not used for routing. More in [doc 35](35_turns_numbers_brands.md).
 
 ### Search
 
@@ -168,7 +168,7 @@ The POI layer reuses the trie and record patterns of the search tables. All offs
 | 4 | u16 offset of the POI's name record (s0) in that unit |
 | 6, 8 | u16 x, y in 64-unit steps from the bbox minimum |
 | 10 | u16 category |
-| 12 | u16 brand code (car dealers, fuel, hotels only; 0 elsewhere) |
+| 12 | u16 offset of the brand's name, at the end of the tile (car dealers, fuel, hotels only; 0 elsewhere; [doc 35](35_turns_numbers_brands.md)) |
 | 14, 16 | 0 |
 | 18 | u16 running number (mostly town centres; 0 on 54,085 of 67,820 factory records) |
 | 20-27 | 0 |
@@ -188,13 +188,13 @@ The POI layer reuses the trie and record patterns of the search tables. All offs
 | 32, 34 | u16 phone ("+61891921250"), postcode |
 | 36, 38 | 0 |
 
-Road link (8 bytes): `u32 street-level tile, u16 road offset, u16 side/flag`. These are the ~140,000 references into the factory's road tiles, which is why the factory POIs can't be kept usefully on a rebuilt disc.
+Road link (8 bytes): `u32 street-level tile, u16 road offset, u16 side` (0 left, 1 right, 2 unsure). These are the ~140,000 references into the factory's road tiles, which is why the factory POIs can't be kept usefully on a rebuilt disc.
 
 **0x11 POI index.** `(0x0C, n)` trie entries, the same 12-byte form as 0x0D/0x0F: `u32 unit, u8 char, u8 leaf, u16 offset, u16 count, u16 0`. Leaves point at 0x10 name records.
 
 **Links into the index.**
-- 0x0A country record, s3: 12-byte `(u32 0x11 unit, u16 offset, u16 count, u16 category, u16 country name)`; the factory has four national lists, categories 0x1A, 0x23, 0x34, 0x3C.
-- 0x0C place, s3: 12-byte `(u32 0x11 unit, u16 offset, u16 count, u16 category, u16 offset of the place's brand lists in s5)`: one letter index per category per place.
+- 0x0A country record, s3: 12-byte `(u32 0x11 unit, u16 offset, u16 count, u16 category, u16 end of the brand lists (it has none))`; the factory has four national lists, categories 0x1A, 0x23, 0x34, 0x3C.
+- 0x0C place, s3: 12-byte `(u32 0x11 unit, u16 offset, u16 count, u16 category, u16 offset of the place's brand lists in s5)`: one letter index per category per place. One more entry, not counted, marks the end.
 - 0x0C, s5: 12-byte brand lists `(u32 0x11 unit, u16 offset, u16 count, u16 brand name, u16 0)` ("mobil", "mobil quix").
 
 **Categories** (named from the factory's own POIs; the names and icons live in the unit's firmware):
@@ -239,7 +239,8 @@ It takes the OSM caches an ordinary OpenLion build leaves in its work folder. Al
 | Network | `carin_net.py` | Drivable OSM ways (no tracks, service roads or busways) inside the database's world box (97.8-170.3°E, 52.6°S-19.8°N; the Cocos Islands fall outside it), split at junctions: 2.18 M roads. Coordinates are snapped to the 64-unit tile grid and nudged off tile edges. Class code, group and urban/rural come from the calibration above. Urban means `maxspeed` 60 or less, or 40+ junctions per 0xC000 cell where there's no telling speed |
 | Levels | `carin_build.py` | Detail: everything. Level 3: groups 0-2 (OSM rank 2+); level 2: groups 0-1; level 1: group 0. On levels 1-3, chains of same-class roads through plain pass-through nodes are merged and their shapes simplified. Result: 8.7 k / 36 k / 153 k roads (factory: 35 k / 67 k / 124 k) |
 | Tiles | `carin_net.py`, `carin_write.py` | Quadtree inside each grid cell, split by estimated bytes. Roads are clipped at tile edges into pieces joined by paired edge nodes. Roads are sorted by group, then by street. Names: country, suburb + state (OSM admin levels 9 and 4), street name and route numbers. Detail-tile header fields that aren't understood are copied from the factory tile at the same place |
-| House numbers | `carin_build.py` | None yet: detail tiles carry house-number address 0, as 2,297 factory tiles do (`WITH_HOUSE_NUMBERS` writes all-empty 0x04 units instead) |
+| Banned turns | `carin_turns.py` | OSM turn restrictions, on every level that has both roads ([doc 35](35_turns_numbers_brands.md)) |
+| House numbers | `carin_numbers.py` | OSM addresses, then G-NAF where OSM has none, matched to roads by street name and distance ([doc 35](35_turns_numbers_brands.md)) |
 | Grids, root | `carin_build.py` | New 0x08 / 0x09 grids for the four road layers and an empty POI layer. The root's layer pointers are patched |
 | Search | `carin_search.py` | Place trie, places (suburbs, shown with their state), a street trie per place, street records pointing at runs of road records, plus the `' *'` all-Australia list of `street, suburb` |
 | Layout | `carin_build.assemble` | Every unit is laid out with its final address, zlib-compressed, sized and re-laid until stable. The new units fill from 0x1200 up to the background block and carry on after the licensing block |
@@ -248,9 +249,7 @@ It takes the OSM caches an ordinary OpenLion build leaves in its work folder. Al
 Kept byte for byte: every file except `carindb`. Inside `carindb`: the volume header, metadata (0x13), the country trie (0x0B), the background block from 0x5168200 (coast, land and water at six scales, with their grids) and the C-IQ licensing block.
 
 Not carried over:
-- **POIs.** The factory POIs point at the old road tiles; the POI layer is empty.
-- **House numbers.** OSM has too few to be worth it yet; G-NAF could fill 0x04 later.
-- **Turn restrictions.** Where the disc keeps them isn't known; s10 is written empty.
+- **The factory's POIs.** They point at the old road tiles. `--pois` puts OSM's in their place.
 - **Postcode aliases** in place search.
 
 Offline checks (`tests/test_carin_build.py`, plus a full-database validator run on every build): every tile re-parses and re-serialises, every road/node pointer and circular list holds, both copies of each edge node point back at each other at the same position, parents, children and house-number units match, every tile is found through its grid, and every street in search leads to road records carrying that street's name.

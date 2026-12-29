@@ -10,6 +10,7 @@ import math
 import struct
 
 from . import carin_net as cn
+from . import carin_numbers
 from . import carin_tile as ct
 
 LEVELS = (
@@ -36,6 +37,7 @@ def level_of_group(g):
 MAX_GROUP = {1: 1, 2: 2, 3: 3, 6: 4}
 # node flags, bits 14-15: the coarsest level the node reaches (doc 32)
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 6: 0xC000}
+HAS_NUMBERS = 0x01         # road attributes +0x1C: the road has house numbers (all 1,057,700 on the factory)
 EDGE_NODE_FLAGS = 0x2500  # tile-edge node where one road is cut in two (98% of the factory's)
 
 
@@ -58,7 +60,7 @@ def in_level(g, lv):
 class Piece:
     """A road inside one tile. `line` is its full street-level line: the stored length and
     bearings come from that, not from the simplified shape a zoomed-out level draws."""
-    __slots__ = ("seg", "pts", "ka", "kb", "flip", "length", "bearing_a", "bearing_b")
+    __slots__ = ("seg", "pts", "ka", "kb", "flip", "length", "bearing_a", "bearing_b", "index")
 
     def __init__(self, seg, pts, ka, kb, line):
         self.seg, self.pts, self.ka, self.kb, self.flip = seg, pts, ka, kb, False
@@ -86,11 +88,12 @@ class TileRec:
         self.level, self.rect = level, rect          # rect = (x0, y0, w, h)
         self.pieces = []
         self.members = {}         # chain head seg -> the network roads it is made of
+        self.bans = []            # (piece, node key it is left by, banned piece, its tile record)
         self.bnodes = {}          # key -> (x, y, partner tile rect, partner key, group)
         self.key = (level.num, rect)
         self.children = []        # finer-level tile keys (overview)
         self.parent = None
-        self.hn_key = None        # house-number unit key (detail)
+        self.numbers = None       # detail: a house-number record per road (carin_numbers)
         self.head_words = (0, 0, 0)   # detail: header 0x60, 0x64, 0x68 (set by the builder)
         self.declination = 0          # detail: header 0x6C, compass correction in degrees (same)
         self.finest_child = None  # overview: smallest finer-level tile under this one
@@ -143,6 +146,8 @@ class TileRec:
             p.orient()
         self.pieces.sort(key=lambda p: (grp(p), street_of.get(p.seg, -1), p.seg))
         self.street_of = street_of
+        for i, p in enumerate(self.pieces):
+            p.index = i
         # nodes
         inc = collections.defaultdict(list)            # node key -> [(road idx, end)]
         for i, p in enumerate(self.pieces):
@@ -218,6 +223,7 @@ class TileRec:
         t.n8 = self.slots[0] * self.slots[1]
         t.s8 = bytes(4 * t.n8)
         t.n9, t.s9 = len(self.neigh), bytes(8 * len(self.neigh))
+        t.n10, t.s10 = len(self.bans), bytes(8 * len(self.bans))
         t.names = [(0, 0)] * (len(self.entries) if detail else 0)
         t.strings = self.strings if detail else b""
         self.tile = t
@@ -286,6 +292,16 @@ class TileRec:
             t.s2.append(struct.pack(">HHHHH", 0, 0, s1r(0), first_state, 4))
         else:
             name_ptr = self.end
+        # banned turns, in the order of the roads they belong to; each road points at its first
+        s10, ban_ptr = bytearray(), []
+        bans_of = collections.defaultdict(list)
+        for ban in self.bans:
+            bans_of[ban[0].index].append(ban)
+        for i in range(len(self.pieces) + 1):
+            ban_ptr.append(O[10] + len(s10))
+            for p, node, banned, where in bans_of[i]:
+                s10 += struct.pack(">IHH", addr(where.key), where.offs[4] + rs * banned.index, node == p.kb)
+        t.s10 = bytes(s10)
         # roads + shapes
         roads = bytearray(rs * (len(self.pieces) + 1))
         s7 = bytearray(6 * self.n7)
@@ -298,18 +314,20 @@ class TileRec:
             struct.pack_into(">HHHHHHHBBHHHHH", roads, rs * i,
                              node_off[p.ka], node_off[p.kb], O[7] + 6 * sp,
                              nxt[(i, 0)], nxt[(i, 1)], p.cls(net), p.length, p.bearing_a, p.bearing_b, flags,
-                             name_ptr, name_ptr, name_ptr, net.x24[s])
+                             ban_ptr[i], name_ptr, name_ptr, net.x24[s])
             if detail:
                 st = self.street_of.get(s)
                 srec = (O[2] + 10 * (st + 1)) if st is not None else O[2]
-                struct.pack_into(">HHH", roads, rs * i + 26, srec,
-                                 0x1080 if net.urban[s] else 0x1000, name_ptr)
+                attributes = 0x1080 if net.urban[s] else 0x1000
+                if self.numbers and self.numbers[i] != carin_numbers.EMPTY:
+                    attributes |= HAS_NUMBERS
+                struct.pack_into(">HHH", roads, rs * i + 26, srec, attributes, name_ptr)
             for q in p.pts[1:-1]:
                 struct.pack_into(">HHH", s7, 6 * sp, *rel(q), 0)
                 sp += 1
         fence = rs * len(self.pieces)
         struct.pack_into(">HHH", roads, fence, 0 if detail else O[5] + 8 * len(self.real), 0, O[7] + 6 * sp)
-        struct.pack_into(">HHH", roads, fence + 18, name_ptr, name_ptr, name_ptr)
+        struct.pack_into(">HHH", roads, fence + 18, ban_ptr[-1], name_ptr, name_ptr)
         if detail:
             struct.pack_into(">H", roads, fence + 30, name_ptr)
         t.roads, t.s7 = bytes(roads), bytes(s7)
@@ -366,8 +384,8 @@ class TileRec:
         if detail:
             # 0x60-0x68: distances to the level 1/2/3 network (builder); 0x70 = 0x01010000
             # only with a house-number unit (all 4,149 on the factory), else 0x00010000
-            extra = struct.pack(">IIIII", *self.head_words, self.declination << 16 | 10, 0x01010000 if self.hn_key else 0x00010000)
-            head = struct.pack(">II", addr(self.hn_key) if self.hn_key else 0, parent) + struct.pack(">I", 0) + extra
+            extra = struct.pack(">IIIII", *self.head_words, self.declination << 16 | 10, 0x01010000 if self.numbers else 0x00010000)
+            head = struct.pack(">II", addr(house_number_key(self.key)) if self.numbers else 0, parent) + struct.pack(">I", 0) + extra
         else:
             # 0x5C: the smallest tile of the next finer level under this one (the factory's
             # value on 83-96% of coarse tiles; when it differs it is smaller, never larger)
@@ -395,18 +413,22 @@ def cn_levels_above(lv):
     return COARSER[lv]
 
 
-class HouseNumbers:
-    """0x04 unit for a detail tile: one 'no numbers' record per road."""
+def house_number_key(tile_key):
+    return "hn", tile_key
 
-    def __init__(self, tile_key, nroads):
-        self.tile_key, self.nroads = tile_key, nroads
-        self.key = ("hn", tile_key)
+
+class HouseNumbers:
+    """0x04 unit: the house numbers of a street-level tile, one record per road."""
+    table = 0x04
+
+    def __init__(self, tile):
+        self.tile, self.key = tile, house_number_key(tile.key)
 
     def size_bytes(self):
-        return 0x14 + 10 * self.nroads
+        return 0x10 + 10 * len(self.tile.numbers)
 
     def logical(self, addr, unit_header):
-        out = bytearray(unit_header) + struct.pack(">HHI", 0x10, self.nroads, addr(self.tile_key))
-        for _ in range(self.nroads):
-            out += struct.pack(">5H", 0x7FFF, 0x7FFF, 0x7FFF, 0x7FFF, 1)
+        out = bytearray(unit_header) + struct.pack(">HHI", 0x10, len(self.tile.numbers), addr(self.tile.key))
+        for row in self.tile.numbers:
+            out += struct.pack(">5H", *row)
         return bytes(out)

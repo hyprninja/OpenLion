@@ -24,6 +24,13 @@ COMPASS_SLACK = 10          # tiles midway between two cities
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 0: 0xC000}
 
 
+NO_NUMBER = 0x7FFF
+NO_NUMBERS = (NO_NUMBER,) * 4
+CONSECUTIVE = 1                                 # house-number scheme: odd and even together
+BRANDED = (0x0C, 0x15, 0x3C)                    # place categories with brands
+ON_THE_ROAD = 2 / 0.02                          # 2 m: no telling which side a place is on
+
+
 class U:
     def __init__(self, off, table):
         self.off, self.table = off, table
@@ -91,6 +98,180 @@ def load_tiles(d):
     return out
 
 
+def check_bans(tiles, by, rule):
+    """Banned turns (section 10, doc 35)."""
+    bearing = lambda r, end: (r["rid"] if end else r["rid"] >> 8) & 0xFF
+    found = {L: set() for L in range(4)}            # (road left: point, bearing; road banned: the same)
+    leaving = {L: set() for L in range(4)}
+    for m in tiles:
+        where, (first, count) = hex(m.u.off), struct.unpack_from(">HH", m.b, 0x30)
+        at = {o: m.abs(nd["x"], nd["y"]) for o, nd in m.nodes.items()}
+        starts = [r["ptrs"][0] for r in m.roads]
+        starts.append(struct.unpack_from(">H", m.b, m.offs[4] + (32 if m.L == 0 else 26) * len(m.roads) + 18)[0])
+        rule("banned turns: the roads' lists make up the tile's", not count or (starts[0], starts[-1]) == (first, first + 8 * count), where)
+        for r, start, stop in zip(m.roads, starts, starts[1:]):
+            leaving[m.L] |= {(at[r["A"]], bearing(r, 0)), (at[r["B"]], bearing(r, 1))}
+            if stop > start:
+                rule("banned turns: three at most on one road", stop - start <= 24, where)
+            for p in range(start, stop, 8):
+                address, offset, end = struct.unpack_from(">IHH", m.b, p)
+                there = by.get(address >> 8 << 8)
+                banned = there.road_at.get(offset) if there else None
+                fine = banned is not None and there.L == m.L and end in (0, 1) and banned is not r
+                rule("banned turns: name another road of the same level", fine, where)
+                if not fine:
+                    continue
+                left = at[r["B" if end else "A"]]
+                point = lambda no: there.abs(there.nodes[no]["x"], there.nodes[no]["y"])
+                open_ends = [(math.dist(left, point(banned[k])), n, point(banned[k])) for n, k in enumerate("AB")
+                             if banned["cls"] >> 4 & 3 != (1 if n else 2)]
+                rule("banned turns: a car could leave the one road and enter the other",
+                     open_ends and r["cls"] >> 4 & 3 != (2 if end else 1), where)
+                if not open_ends:
+                    continue
+                _far, enter, entered = min(open_ends)
+                found[m.L].add((left, bearing(r, end), entered, bearing(banned, enter)))
+    for ban in found[0]:
+        for L in (3, 2, 1):
+            if ban[:2] in leaving[L] and ban[2:] in leaving[L]:
+                rule("banned turns: on every level that has both roads (~99%)", ban in found[L], ban)
+
+
+def still_joined(tiles):
+    """Roads of a level that can be both reached and left without making a banned turn, and
+    all of them. A driver turns round only at a dead end."""
+    number, ends, spots = {}, [], {}
+    for m in tiles:
+        at = {o: spots.setdefault(m.abs(nd["x"], nd["y"]), len(spots)) for o, nd in m.nodes.items()}
+        for r in m.roads:
+            number[m.u.off, r["off"]] = len(ends)
+            ends.append((at[r["A"]], at[r["B"]], r["cls"] >> 4 & 3))
+    banned = set()
+    for m in tiles:
+        stops = [r["ptrs"][0] for r in m.roads[1:]] + [struct.unpack_from(">H", m.b, 0x30)[0] + 8 * m.t.n10]
+        for r, stop in zip(m.roads, stops):
+            for p in range(r["ptrs"][0], stop, 8):
+                address, offset, end = struct.unpack_from(">IHH", m.b, p)
+                came, to = number[m.u.off, r["off"]], number.get((address >> 8 << 8, offset))
+                if to is not None and ends[came][end] in ends[to][:2]:
+                    banned.add((came, to, ends[came][end]))
+    # a drive is 2 x road going from A to B, and 1 more going from B to A
+    legal = [ends[drive >> 1][2] != (1 if drive & 1 else 2) for drive in range(2 * len(ends))]
+    leaving = collections.defaultdict(list)
+    for drive in filter(legal.__getitem__, range(len(legal))):
+        leaving[ends[drive >> 1][drive & 1]].append(drive)
+    onward, back = {}, collections.defaultdict(list)
+    for drive in filter(legal.__getitem__, range(len(legal))):
+        came, spot = drive >> 1, ends[drive >> 1][1 - (drive & 1)]
+        steps = [o for o in leaving[spot] if o >> 1 != came and (came, o >> 1, spot) not in banned]
+        onward[drive] = steps or [drive ^ 1] * legal[drive ^ 1]
+        for o in onward[drive]:
+            back[o].append(drive)
+
+    def reached(start, step):
+        seen, stack = {start}, [start]
+        while stack:
+            for drive in step.get(stack.pop(), ()):
+                if drive not in seen:
+                    seen.add(drive)
+                    stack.append(drive)
+        return seen
+    best = set()
+    for start in onward:
+        if start not in best:
+            best = max(best, reached(start, onward) & reached(start, back), key=len)
+            if len(best) > len(ends) / 2:
+                break
+    return len({drive >> 1 for drive in best}), len(ends)
+
+
+def house_numbers(d, tiles, by, rule):
+    """{tile: its number records}; checks the 0x04 units (doc 35)."""
+    out = {}
+    for m in tiles:
+        address = struct.unpack_from(">I", m.b, 0x54)[0] if m.L == 0 else 0
+        records = []
+        if address:
+            b = carin.decode(d.db, d.unit(address))
+            first, count, back = struct.unpack_from(">HHI", b, 8)
+            rule("house numbers: one record a road, and the unit names its tile",
+                 count == len(m.roads) and by.get(back >> 8 << 8) is m, hex(m.u.off))
+            records = [struct.unpack_from(">5H", b, first + 10 * k) for k in range(count)]
+            rule("house numbers: a unit has some", any(row[:4] != NO_NUMBERS for row in records), hex(m.u.off))
+        out[m.u.off] = records
+        for k, r in enumerate(m.roads if m.L == 0 else ()):
+            flag = m.b[r["off"] + 0x1D] & 1
+            rule("house numbers: the road's flag says whether it has any",
+                 flag == bool(records and records[k][:4] != NO_NUMBERS), hex(m.u.off))
+    return out
+
+
+def search_range(records):
+    """Lowest and highest even and odd number on a run of roads."""
+    seen = []
+    for *ends, scheme in records:
+        there = [n for n in ends if n != NO_NUMBER]
+        seen += range(min(there), max(there) + 1) if there and scheme == CONSECUTIVE else there
+    out = ()
+    for parity in (0, 1):
+        these = [n for n in seen if n % 2 == parity]
+        out += (min(these), max(these)) if these else (NO_NUMBER, NO_NUMBER)
+    return out
+
+
+def check_places(d, by, rule):
+    """Place lists, brands and the side of the road (doc 35)."""
+    text = lambda b, at: b[at:b.index(b"\0", at)]
+    units = collections.defaultdict(list)
+    for u in d.units:
+        if u.table in (0x06, 0x0C, 0x10) and u.codec != carin.CODEC_E:
+            units[u.table].append((u, carin.decode(d.db, u)))
+    for u, b in units[0x0C]:
+        (links, count), (brands, brand_count) = struct.unpack_from(">HH", b, 0x14), struct.unpack_from(">HH", b, 0x1C)
+        if not count:
+            continue
+        rows = [struct.unpack_from(">IHHHH", b, links + 12 * k) for k in range(count + 1)]
+        rule("place lists: an end mark after the last", rows[-1][:4] == (0, 0, 0, 0)
+             and (not brand_count or rows[-1][4] == brands + 12 * brand_count), hex(u.off))
+        for row, after in zip(rows, rows[1:]):
+            size = after[4] - row[4]
+            rule("place lists: brands only for petrol, lodging and cars",
+                 size == 0 or size > 0 and size % 12 == 0 and row[3] in BRANDED, hex(u.off))
+        for k in range(brand_count):
+            address, _offset, n, name, zero = struct.unpack_from(">IHHHH", b, brands + 12 * k)
+            rule("place lists: a brand has a name and an index entry",
+                 d.unit(address).table == 0x11 and n > 0 and zero == 0 and len(text(b, name)) > 0, hex(u.off))
+    for u, b in units[0x06]:
+        first, count = struct.unpack_from(">HH", b, 8)
+        named = [struct.unpack_from(">HH", b, first + 28 * k + 10) for k in range(count)]
+        rule("map places: brands only on petrol, lodging and cars", all(cat in BRANDED for cat, brand in named if brand), hex(u.off))
+        pool, end = list(dict.fromkeys(brand for _cat, brand in named if brand)), first + 28 * count
+        for brand in pool:
+            rule("map places: brand names follow the records in order of first use", brand == end, hex(u.off))
+            end = brand + len(text(b, brand)) + 1
+    for u, b in units[0x10]:
+        details, count = struct.unpack_from(">HH", b, 0x0C)
+        for k in range(count):
+            x, y, link, links = struct.unpack_from(">iiHH", b, details + 40 * k)
+            sides = [struct.unpack_from(">IHH", b, link + 8 * n) for n in range(links)]
+            rule("places: side of the road is 0, 1 or 2 (unsure)", all(row[2] <= 2 for row in sides), hex(u.off))
+            address, offset, side = sides[0]
+            m = by[address >> 8 << 8]
+            line = road_line(m, m.road_at[offset])
+            away, cross = min((away_from(x, y, *ends), k) for k, ends in enumerate(zip(line, line[1:])))
+            if side < 2 and away > ON_THE_ROAD:
+                (x1, y1), (x2, y2) = line[cross], line[cross + 1]
+                rule("places: on the side of the road it says (~97%)",
+                     side == ((x2 - x1) * (y - y1) < (y2 - y1) * (x - x1)), hex(u.off))
+
+
+def away_from(x, y, start, end):
+    """Distance from a point to a straight stretch of road."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    along = max(0, min(1, ((x - start[0]) * dx + (y - start[1]) * dy) / (dx * dx + dy * dy or 1)))
+    return math.hypot(x - start[0] - along * dx, y - start[1] - along * dy)
+
+
 def check(path):
     d = Disc(path)
     R = collections.defaultdict(lambda: [0, 0])
@@ -124,11 +305,18 @@ def check(path):
         rs = 32 if L == 0 else 26
         w, h = (m.bbox[2] - m.bbox[0]) // 64, (m.bbox[3] - m.bbox[1]) // 64
         inc = collections.defaultdict(list)
+        at_node = collections.defaultdict(list)
+        for r in m.roads:
+            at_node[r["A"]].append(r)
+            at_node[r["B"]].append(r)
         for r in m.roads:
             a, b = m.nodes[r["A"]], m.nodes[r["B"]]
             rule(f"{lvname(m)}: road runs west to east", (a["x"], a["y"]) <= (b["x"], b["y"]), where)
             rule("no zero-length road", len(set(road_line(m, r))) > 1, where)
             rule("no road over 65,500 m", r["rid"] >> 16 <= LONGEST_ROAD, where)
+            halves = lambda no: sum(o is not r and o["cls"] & 0xF == 4 and o["cls"] & 0x30 != 0 for o in at_node[no])
+            if L == 0 and r["rid"] >> 16 < 50 and not (a["edge"] or b["edge"]) and min(halves(r["A"]), halves(r["B"])) >= 2:
+                rule("short road between divided roads has junction type 9 (~99%)", r["fl"] & 0xF == 9, where)
             if r["fl"] & 0xF in (5, 6):
                 rule("roundabouts are ordinary roads (form 0xB or 0xC)", r["cls"] & 0xF in (0xB, 0xC), where)
             if L == 0:
@@ -224,15 +412,24 @@ def check(path):
     for L in (1, 2, 3):
         pieces = road_networks([m for m in tiles if m.L == L])
         R[f"level {L}: roads in the one joined network"] = [pieces[0], sum(pieces)]
-    # street search: each run names a street tile by its centre
+    for L in (0, 1, 2, 3):
+        R[f"{f'level {L}' if L else 'street'}: roads no banned turn cuts off (99.7% or more)"] = still_joined([m for m in tiles if m.L == L])
+    check_bans(tiles, by, rule)
+    check_places(d, by, rule)
+    numbers = house_numbers(d, tiles, by, rule)
+    # street search: each run names a street tile by its centre, and its house numbers
     for u in d.units:
         if u.table != 0x0E or u.codec == carin.CODEC_E:
             continue
         b = carin.decode(d.db, u)
         first, count = struct.unpack_from(">HH", b, 16)
         for k in range(count):
-            x, y, *_numbers, tile = struct.unpack_from(">iiHHHHI", b, first + 24 * k)
-            x0, y0, x1, y1 = by[tile >> 8 << 8].bbox
+            x, y, *own, tile, road, roads = struct.unpack_from(">iiHHHHIHH", b, first + 24 * k)
+            m = by[tile >> 8 << 8]
+            x0, y0, x1, y1 = m.bbox
+            start = (road - m.offs[4]) // 32
+            rule("street search: the house numbers of its roads",
+                 tuple(own) == search_range(numbers[m.u.off][start:start + roads]), hex(u.off))
             rule("street search names the tile by its centre", (x, y) == ((x0 + x1) // 2, (y0 + y1) // 2), hex(u.off))
     # grids: empty cells
     f = d

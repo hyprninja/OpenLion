@@ -5,6 +5,7 @@
 Reads the PBF directly (standard library only) and opens just the blocks that mention a
 ferry, so it takes seconds, not the minutes a full read does.
 """
+import bisect
 import os
 import pickle
 import struct
@@ -86,15 +87,19 @@ def carries_cars(tags):
     return next((tags[k] in CAR_YES for k in CAR_KEYS if k in tags), False)
 
 
+def strings(block):
+    return [v.decode() for k, v in fields(next(v for k, v in fields(block) if k == 1)) if k == 1]
+
+
 def tagged(block, kinds):
     """(fields, tags) of the block's ways and relations, whichever kinds are asked for."""
-    strings = [v for k, v in fields(next(v for k, v in fields(block) if k == 1)) if k == 1]
+    words = strings(block)
     for group in groups(block):
         for kind, body in fields(group):
             if kind not in kinds:
                 continue
             body = dict(fields(body))
-            text = lambda f: [strings[i].decode() for i in packed(body.get(f, b""))]
+            text = lambda f: [words[i] for i in packed(body.get(f, b""))]
             yield body, dict(zip(text(2), text(3)))
 
 
@@ -112,21 +117,24 @@ def first_id(dense):
     return running([varint(dense[1], 0)[0]])[0]
 
 
-def ways_and_nodes(extract, word, find):
-    """[what find(block) yields from the blocks mentioning word: (way id, tags, node ids)] and
-    where those nodes are, {node id: (longitude, latitude)} in 1e-5 degrees."""
+def ways_and_nodes(extract, relevant, find, choose=lambda ways: ways):
+    """[what find(block) yields from the relevant blocks: (way id, tags, node ids)] and where
+    those nodes are, {node id: (longitude, latitude)} in 1e-5 degrees. relevant(block) is a
+    quick look at the raw bytes, so that few blocks have to be read in full; choose(ways)
+    picks the ones to keep once all are found."""
     ways, node_blocks = [], []
     for block in blocks(extract):
         dense = dense_nodes(block)
         if dense:
             node_blocks.append((first_id(dense[0]), zlib.compress(block, 1)))
-        elif word in block:
+        elif relevant(block):
             ways += find(block)
+    ways = choose(ways)
     wanted = sorted({i for _w, _t, ids in ways for i in ids})
     places = {}
     for k, (start, squeezed) in enumerate(node_blocks):
         end = node_blocks[k + 1][0] if k + 1 < len(node_blocks) else wanted[-1] + 1
-        here = {i for i in wanted if start <= i < end}
+        here = set(wanted[bisect.bisect_left(wanted, start):bisect.bisect_left(wanted, end)])
         if not here:
             continue
         for dense in dense_nodes(zlib.decompress(squeezed)):
@@ -138,7 +146,7 @@ def ways_and_nodes(extract, word, find):
 
 
 def main(extract, out):
-    ways, places = ways_and_nodes(extract, b"ferry", ferry_ways)
+    ways, places = ways_and_nodes(extract, lambda block: b"ferry" in block, ferry_ways)
     ferries = []
     for way, tags, ids in ways:
         ids = [i for i in ids if i in places]

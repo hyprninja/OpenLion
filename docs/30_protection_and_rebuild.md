@@ -307,7 +307,7 @@ Disc G (`discG_melbourne_zlib_grids.iso`) is F with zlib grids; its only stored 
 
 ## Fitting the map: state discs
 
-Disc 11 showed the unit can't read past the licensing block, so everything must fit in the space before the background block: 77.6 MB with the factory POI slab kept, 85.3 MB without it.
+Everything is kept in the space before the background block: 77.6 MB with the factory POI slab kept, 85.3 MB without it. This was put down to disc 11 showing that the unit can't read past the licensing block. **Corrected: disc 11 doesn't show that.** It moved the street grid as well as crossing the block, and every disc with a moved street grid lost its streets, disc 7 among them with nothing past the block. Discs 10 and 12 had place-search and street units past it and still loaded. Whether the unit can read out there hasn't been tested on its own.
 
 Lossless savings first: merging street-level roads that pass through a node no other road touches, when name, route numbers, class, suburb and urban/rural all match (2.18 M → 1.93 M roads); suburbs sharing street-search units instead of one mostly empty unit each; a larger street-level tile budget (largest tile 23 KB, under the 32 KB ceiling). All of Australia went from 164 MB to 148 MB of `carindb`, still about 53 MB over. For scale, the factory fitted about 1.06 M street-level roads in 32.7 MB using the 0x0E codec (about 31 B a road); OSM has twice the roads and zlib manages about 50 B a road.
 

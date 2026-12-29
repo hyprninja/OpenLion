@@ -1,0 +1,309 @@
+"""Banned turns on a VY/VZ disc: reading them from OSM, matching them to roads, writing them
+into the tiles. Synthetic data only."""
+import os
+import struct
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "tools", "carin_research")]
+from openlion import carin_build as cb, carin_net as cn, carin_connect, carin_tile as ct, carin_turns  # noqa: E402
+import extract_restrictions as er  # noqa: E402
+import test_carin_build  # noqa: E402
+
+
+NORTH, EAST, SOUTH, WEST = 11, 12, 13, 14           # ways into the crossroads at node 1
+MIDDLE = cn.to_carin(test_carin_build.Network.X, test_carin_build.Network.Y)         # where that is
+
+
+def crossroads(**tags):
+    """Four streets meeting at node 1; tags: {"way11": {...}} to change one of them."""
+    ends = {NORTH: (0, 700), EAST: (700, 0), SOUTH: (0, -700), WEST: (-700, 0)}
+    way = test_carin_build.Network().way
+    return [way(w, (w + 100, *ends[w]), (1, 0, 0), **dict({"name": f"street {w}"}, **tags.get(f"way{w}", {})))
+            for w in ends]
+
+
+def divided():
+    """A divided road, eastbound (21, 22) and westbound (23, 24), with a gap (25) between."""
+    way = test_carin_build.Network().way
+    one = dict(highway="primary", oneway="yes", name="divided road")
+    return [way(21, (1, -900, 0), (2, 0, 0), **one), way(22, (2, 0, 0), (3, 900, 0), **one),
+            way(23, (4, 900, 20), (5, 0, 20), **one), way(24, (5, 0, 20), (6, -900, 20), **one),
+            way(25, (2, 0, 0), (5, 0, 20), name="gap"), way(26, (5, 0, 20), (7, 0, 900), name="side street")]
+
+
+def bans_of(ways, *restrictions):
+    """[(from way, banned way)] and the network."""
+    net = cn.build_net(ways, via=carin_turns.via_nodes(restrictions))
+    bans = carin_turns.resolve(net, restrictions)
+    return net, sorted((net.way[came], net.way[to]) for came, _n, to, _m in bans), bans
+
+
+class Matching(unittest.TestCase):
+    def test_a_ban_names_the_road_left_and_the_road_not_to_enter(self):
+        net, ways, bans = bans_of(crossroads(), (False, WEST, 1, NORTH))
+        self.assertEqual(ways, [(WEST, NORTH)])
+        (_came, left, _to, entered), = bans
+        self.assertEqual((net.x[left], net.y[left]), MIDDLE)
+        self.assertEqual(left, entered)
+
+    def test_only_this_way_bans_every_other_way_on(self):
+        _net, ways, _bans = bans_of(crossroads(), (True, WEST, 1, EAST))
+        self.assertEqual(ways, [(WEST, NORTH), (WEST, SOUTH)])
+
+    def test_turns_a_one_way_street_already_rules_out_are_not_banned_again(self):
+        # north runs towards the crossroads only; none of the factory's bans is against the arrow
+        inwards = {"way11": {"oneway": "yes"}}
+        self.assertEqual(bans_of(crossroads(**inwards), (False, WEST, 1, NORTH))[1], [])
+        self.assertEqual(bans_of(crossroads(**inwards), (True, WEST, 1, EAST))[1], [(WEST, SOUTH)])
+        outwards = {"way14": {"oneway": "-1"}}
+        self.assertEqual(bans_of(crossroads(**outwards), (False, WEST, 1, NORTH))[1], [])
+
+    def test_a_road_is_never_banned_from_itself(self):
+        # 0 of 30,550 on the factory
+        self.assertEqual(bans_of(crossroads(), (False, WEST, 1, WEST))[1], [])
+
+    def test_a_road_running_through_the_junction_is_ambiguous(self):
+        way = test_carin_build.Network().way
+        through = way(30, (2, -700, 0), (1, 0, 0), (3, 700, 0))
+        side = way(31, (1, 0, 0), (4, 0, 700))
+        self.assertEqual(bans_of([through, side], (False, 30, 1, 31))[1], [])
+
+    def test_missing_roads_and_junctions_are_ignored(self):
+        self.assertEqual(bans_of(crossroads(), (False, WEST, 1, 99), (False, 99, 1, WEST), (False, WEST, 77, NORTH),
+                                 (False, WEST, (98, 99), NORTH), (True, WEST, 1, 99))[1], [])
+
+    def test_u_turn_through_the_gap_in_a_divided_road(self):
+        net, ways, bans = bans_of(divided(), (False, 21, (25,), 24))
+        self.assertEqual(ways, [(21, 24)])
+        (came, left, to, entered), = bans
+        self.assertEqual((left, entered), (net.b[came], net.a[to]))
+        self.assertNotEqual(left, entered)
+
+    def test_only_this_way_across_a_gap(self):
+        self.assertEqual(bans_of(divided(), (True, 21, (25,), 26))[1], [(21, 24)])
+
+    def test_two_roads_too_far_apart_are_left_out(self):
+        # the factory's are at most 69 m apart on 99%; here the gap is 200 m
+        way = test_carin_build.Network().way
+        far = [way(1, (1, -900, 0), (2, 0, 0)), way(2, (2, 0, 0), (3, 0, 200)), way(3, (3, 0, 200), (4, 900, 200)),
+               way(4, (2, 0, 0), (5, 900, 0)), way(5, (3, 0, 200), (6, -900, 200))]
+        self.assertEqual(bans_of(far, (False, 1, (2,), 5))[1], [])
+
+
+class Settling(unittest.TestCase):
+    def settle(self, ways, *restrictions, without=()):
+        net, _ways, bans = bans_of(ways, *restrictions)
+        on_disc = {s for s in range(net.n_segs) if net.way[s] not in without}
+        return sorted((net.way[c], net.way[t]) for c, _n, t, _m in carin_turns.settle(net, bans, on_disc))
+
+    def test_both_roads_must_be_on_the_disc(self):
+        ban = (False, WEST, 1, NORTH)
+        self.assertEqual(self.settle(crossroads(), ban), [(WEST, NORTH)])
+        self.assertEqual(self.settle(crossroads(), ban, without={NORTH}), [])
+        self.assertEqual(self.settle(crossroads(), ban, without={WEST}), [])
+
+    def test_a_road_always_keeps_one_way_on(self):
+        bans = [(False, WEST, 1, to) for to in (NORTH, EAST, SOUTH)]
+        self.assertEqual(len(self.settle(crossroads(), *bans)), 2)
+        # "only straight on", but the road straight on isn't on the disc
+        self.assertEqual(len(self.settle(crossroads(), (True, WEST, 1, EAST), without={EAST})), 1)
+
+    def test_a_road_always_keeps_one_way_in(self):
+        bans = [(False, came, 1, NORTH) for came in (WEST, EAST, SOUTH)]
+        self.assertEqual(len(self.settle(crossroads(), *bans)), 2)
+
+
+class WaysRound(unittest.TestCase):
+    """A main road is not cut off from the zoomed-out levels by a turn that is banned there."""
+
+    def network(self, *restrictions, north=9000, block=200, wide=400):
+        # the highway (1-2-3) and the only way to the main road north (4) is a turn at node 2.
+        # Beyond it the north road ends in a loop, so a driver can come back
+        way, main = test_carin_build.Network().way, dict(highway="primary")
+        ways = [way(1, (1, -9000, 0), (2, 0, 0), **main), way(2, (2, 0, 0), (3, 9000, 0), **main),
+                way(3, (2, 0, 0), (4, 0, north / 3), name="north road", **main),
+                way(4, (4, 0, north / 3), (5, 0, north), name="north road", **main),
+                way(5, (3, 9000, 0), (6, 9900, 0), **main), way(6, (1, -9000, 0), (7, -9900, 0), **main),
+                way(7, (2, 0, 0), (8, wide, -block), name="round the block"),
+                way(8, (8, wide, -block), (9, 2 * wide, 0), name="round the block"),
+                way(9, (9, 2 * wide, 0), (4, 0, north / 3), name="back street"),
+                way(10, (8, wide, -block), (10, wide, -block - 700), name="another street")]
+        net, _ways, net.bans = bans_of(ways, *restrictions)
+        carin_connect.join_levels(net)
+        carin_connect.join_turns(net, net.bans)
+        return {net.name[s] for s in range(net.n_segs) if net.group[s] <= 1}
+
+    def test_nothing_moves_without_bans(self):
+        self.assertEqual(self.network(), {"test street", "north road"})
+
+    def test_a_ban_with_another_way_on_the_level_moves_nothing(self):
+        self.assertEqual(self.network((False, 1, 2, 3)), {"test street", "north road"})
+
+    def test_the_way_round_moves_up(self):
+        both = [(False, 1, 2, 3), (False, 2, 2, 3)]
+        self.assertEqual(self.network(*both), {"test street", "north road", "round the block", "back street"})
+
+    def test_a_scrap_shorter_than_the_way_round_moves_down_instead(self):
+        # as join_levels does: a 300 m stub isn't worth 1.3 km of lesser streets on the level
+        both = [(False, 1, 2, 3), (False, 2, 2, 3)]
+        self.assertEqual(self.network(*both, north=300), {"test street"})
+        # a longer road stays, however far the way round
+        self.assertIn("north road", self.network(*both, north=1500, block=2000))
+        # and so does a short one, when the way round is shorter still
+        self.assertIn("north road", self.network(*both, north=800, block=50, wide=50))
+
+    def test_a_ban_across_a_gap_moves_nothing(self):
+        # the unit still offers the two turns the ban is made of one at a time
+        net, _ways, net.bans = bans_of(divided(), (False, 21, (25,), 24))
+        before = list(net.group)
+        carin_connect.join_turns(net, net.bans)
+        self.assertEqual([(left == entered) for _c, left, _b, entered in net.bans], [False])
+        self.assertEqual(net.group, before)
+
+    def test_every_step_on_is_a_step_back(self):
+        # one-way roads, dead ends and a banned turn, each seen from both sides
+        def turns(ways, *restrictions):
+            net, _ways, bans = bans_of(ways, *restrictions)
+            drives = carin_connect._Drives(net, {(came, banned, left) for came, left, banned, _entered in bans})
+            legal = [d for d in range(2 * net.n_segs) if drives.legal(d)]
+            on = {(d, after) for d in legal for after in drives.onward(d)}
+            self.assertEqual(on, {(before, d) for d in legal for before in drives.back(d)})
+            return {(net.way[d >> 1], net.way[after >> 1]) for d, after in on}
+        banned = turns(crossroads(), (False, WEST, 1, NORTH))
+        self.assertIn((WEST, EAST), banned)
+        self.assertNotIn((WEST, NORTH), banned)
+        self.assertIn((WEST, WEST), banned)         # turning round at the end of the street
+        one_way = turns(divided())
+        self.assertIn((21, 22), one_way)
+        self.assertNotIn((22, 21), one_way)
+
+
+class InTheTiles(unittest.TestCase):
+    """What the unit reads back: for each level, (road left, end it is left by, banned road)."""
+
+    def written(self, ways, *restrictions):
+        net, _ways, net.bans = bans_of(ways, *restrictions)
+        labels = lambda s: ("testville", "test state")
+        _levels, tiles, node_levels = cb.build_levels(net, labels, test_carin_build.FakeFactory())
+        for rec in tiles.values():
+            rec.prepare(net, labels, node_levels)
+            rec.partner_off = lambda key, rect: 0
+        number = {key: (k + 1) << 8 | 1 for k, key in enumerate(sorted(tiles))}
+        key_of = {n: key for key, n in number.items()}
+        found = {}
+        for key, rec in tiles.items():
+            rs = ct.road_size(key[0] == 6)
+            raw = rec.logical(net, lambda k: number.get(k, 0), bytes(8))
+            tile = ct.parse(raw, key[0] == 6)
+            self.assertEqual(ct.write(tile, raw[:8]), raw)
+            first = [struct.unpack_from(">H", tile.roads, rs * i + 18)[0] for i in range(tile.nroads + 1)]
+            self.assertEqual(first[-1], tile.offsets[10] + 8 * tile.n10)
+            for i, p in enumerate(rec.pieces):
+                for at in range(first[i], first[i + 1], 8):
+                    where, road, end = struct.unpack_from(">IHH", raw, at)
+                    target = tiles[key_of[where]]
+                    self.assertEqual(key_of[where][0], key[0])
+                    banned = target.pieces[(road - target.offs[4]) // rs]
+                    a_first = (net.x[net.a[p.seg]], net.y[net.a[p.seg]]) == (p.pts[0] if not p.flip else p.pts[-1])
+                    self.assertTrue(a_first)
+                    found.setdefault(key[0], []).append((net.way[p.seg], p.pts[-1 if end else 0], net.way[banned.seg]))
+        return {level: sorted(rows) for level, rows in found.items()}
+
+    def test_the_record_says_which_end_and_which_road(self):
+        rows = self.written(crossroads(), (False, WEST, 1, NORTH), (False, EAST, 1, SOUTH))
+        self.assertEqual(rows, {6: [(EAST, MIDDLE, SOUTH), (WEST, MIDDLE, NORTH)]})
+
+    def test_a_ban_is_on_every_level_that_has_both_roads(self):
+        # factory: 12,667 of 12,667 on level 3, 7,565 of 7,565 on level 2, 3,758 of 3,758 on level 1
+        main = {f"way{w}": {"highway": "primary"} for w in (WEST, NORTH)}
+        rows = self.written(crossroads(**main), (False, WEST, 1, NORTH), (False, WEST, 1, SOUTH))
+        self.assertEqual(rows[6], [(WEST, MIDDLE, NORTH), (WEST, MIDDLE, SOUTH)])
+        coarse = {level: found for level, found in rows.items() if level != 6}
+        self.assertTrue(coarse)
+        # the two main roads would otherwise be drawn as one, with no junction to ban a turn at
+        self.assertEqual(set(map(tuple, coarse.values())), {((WEST, MIDDLE, NORTH),)})
+
+    def test_a_u_turn_is_banned_across_the_gap(self):
+        rows = self.written(divided(), (False, 21, (25,), 24))
+        self.assertEqual([(came, to) for came, _at, to in rows[6]], [(21, 24)])
+
+    def test_the_roads_of_a_ban_across_a_gap_stay_apart_from_the_gap(self):
+        # nothing else meets the road where the gap starts, so the two would be drawn as one road
+        way = test_carin_build.Network().way
+        road = dict(name="divided road", oneway="yes")
+        ways = [way(21, (1, -900, 0), (2, 0, 0), **road), way(25, (2, 0, 0), (5, 0, 20), **road),
+                way(24, (5, 0, 20), (6, -900, 20), **road), way(26, (5, 0, 20), (7, 0, 900), name="side street")]
+        rows = self.written(ways, (False, 21, (25,), 24))
+        self.assertEqual([(came, to) for came, _at, to in rows[6]], [(21, 24)])
+
+    def test_a_road_that_comes_round_to_its_own_start_is_not_banned_from_itself(self):
+        # a one-way loop whose two ends are a few metres apart: on the disc it is one road
+        way = test_carin_build.Network().way
+        loop = [way(1, (1, 0, 20), (2, 400, 300), (3, 0, 600), name="loop", oneway="yes"),
+                way(2, (3, 0, 600), (4, -400, 300), (5, 0, 0), name="loop", oneway="yes"), way(3, (5, 0, 0), (1, 0, 20))]
+        self.assertEqual(self.written(loop + [way(4, (5, 0, 0), (6, 900, 0)), way(5, (1, 0, 20), (7, 900, 20))],
+                                      (False, 2, (3,), 1)), {})
+
+    def test_a_u_turn_a_level_has_no_gap_for_cuts_no_road_there(self):
+        net, _ways, net.bans = bans_of(divided(), (False, 21, (25,), 24))
+        labels = lambda s: ("testville", "test state")
+        count = {}
+        for bans in (net.bans, set()):
+            net.bans = bans
+            _levels, tiles, _nodes = cb.build_levels(net, labels, test_carin_build.FakeFactory())
+            count[len(bans)] = [sum(len(r.pieces) for k, r in tiles.items() if k[0] == lv) for lv in (3, 6)]
+        self.assertEqual(count[1], count[0])
+
+    def test_a_road_carries_at_most_three(self):
+        way = test_carin_build.Network().way
+        star = [way(1, (1, -900, 0), (2, 0, 0))] + [
+            way(10 + k, (2, 0, 0), (10 + k, 900, 200 * k), name=f"street {k}") for k in range(6)]
+        rows = self.written(star, *[(False, 1, 2, 10 + k) for k in range(5)])
+        self.assertEqual(len(rows[6]), 3)
+
+    def test_no_bans_leave_the_tile_as_it_was(self):
+        self.assertEqual(self.written(crossroads()), {})
+
+
+class Reading(unittest.TestCase):
+    def test_which_signs_count(self):
+        rule = lambda **tags: er.rule(dict({"type": "restriction"}, **tags))
+        self.assertIs(rule(restriction="no_right_turn"), False)
+        self.assertIs(rule(restriction="only_straight_on"), True)
+        self.assertIs(rule(**{"restriction": "no_left_turn", "except": "bus;bicycle"}), False)
+        for tags in ({"restriction:conditional": "no_right_turn @ (07:00-09:00)"}, {"restriction:hgv": "no_left_turn"},
+                     {"restriction": "no_u_turn", "except": "motorcar"}, {"restriction": "no_u_turn", "except": "bus,motor_vehicle"},
+                     {"restriction": "no_right_turn @ (07:00-09:00)"},
+                     {"restriction": "no_left_turn", "hour_on": "07:00", "hour_off": "09:00"}, {"restriction": "give_way"}):
+            self.assertIsNone(rule(**tags), tags)
+        self.assertIsNone(er.rule({"restriction": "no_right_turn"}))
+
+    def test_members_become_ways_and_a_junction(self):
+        def varint(n):
+            out = bytearray()
+            while n > 0x7F:
+                out.append(n & 0x7F | 0x80)
+                n >>= 7
+            return bytes(out + bytes([n]))
+        part = lambda number, body: varint(number << 3 | 2) + varint(len(body)) + body
+        zigzag = lambda n: n * 2 if n >= 0 else -n * 2 - 1
+        words = ["", "type", "restriction", "no_right_turn", "from", "via", "to"]
+
+        def relation(members):
+            ids, last = b"", 0
+            for _role, i, _kind in members:
+                ids, last = ids + varint(zigzag(i - last)), i
+            return (varint(1 << 3) + varint(5) + part(2, bytes([1, 2])) + part(3, bytes([2, 3]))
+                    + part(8, bytes(words.index(r) for r, _i, _k in members)) + part(9, ids)
+                    + part(10, bytes(k for _r, _i, k in members)))
+        rows = [relation([("from", 900, 1), ("via", 77, 0), ("to", 800, 1)]),
+                relation([("to", 800, 1), ("via", 5, 1), ("via", 6, 1), ("from", 900, 1)]),
+                relation([("from", 900, 1), ("to", 800, 1)])]
+        block = part(1, b"".join(part(1, w.encode()) for w in words)) + part(2, b"".join(part(4, r) for r in rows))
+        self.assertEqual(list(er.restrictions(block)), [(False, 900, 77, 800), (False, 900, (5, 6), 800)])
+
+
+if __name__ == "__main__":
+    unittest.main()

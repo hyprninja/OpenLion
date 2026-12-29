@@ -61,7 +61,8 @@ Nothing here comes from it.
     can leave it along the target road.
 - 7,605 targets don't share a node; 7,024 of those connect through one road between
   them, e.g. no U-turn through a median gap.
-- Content, not structure. OSM turn-restriction relations would fill it.
+- Content, not structure. OSM turn-restriction relations fill it: [doc 35](35_turns_numbers_brands.md),
+  which also has the way `end` is read and the repeats on every level.
 
 ### Shape-point third word: grade separation
 
