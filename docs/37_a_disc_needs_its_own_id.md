@@ -138,6 +138,26 @@ with the original in.
 It isn't proof. A unit left in a bad state by any refused disc could also lock up on the next one. Whether
 the original locked up after the earlier refused discs isn't recorded.
 
+## #3 loaded (29 Dec 2026)
+
+`fresh_start_3_factory_id_vic_tas` went in with **no media error and no lock-up**. Map opened, but at the
+200 m scale it stayed blank, with the position marker and an hourglass that never stopped. #4 hasn't been
+tried. Not known: whether the power was pulled first, how long it was left, and what other scales show.
+
+So a rebuilt disc with the original's number can load. Fresh Start, with the same number, was refused
+twice. Between the two are the later map corrections, a different burn, and whatever the unit held in
+memory. Which of them mattered isn't known.
+
+The blank map is the same picture as disc 5's, whose street index was unusable. #3's isn't: read with the
+unit's own lookup, the area around the car has every index, tile and linked block, at 0.5, 1 and 3 km.
+With parts of the original's blocks laid over it, it fails in 27 to 29 of 30 tries.
+
+BMW's unit does notice such a clash. `db_bh_read` 0x1790 compares each start-up block's own address and
+size with what was asked for, and returns 5 if they differ; `db_con` 0x4370 makes the same comparison. Run on
+#3, that check passes #3's own blocks, and refuses 1,489 of 1,500 of the original's street tile and index
+addresses. How Holden's unit then behaves (an endless wait, or a media error) isn't known. An address
+left over from the original would look to it like a disc it can't read.
+
 ## What to test next
 
 Two discs with exactly the same map, differing only in the five digits of `CD-ID`:
@@ -146,7 +166,7 @@ Two discs with exactly the same map, differing only in the five digits of `CD-ID
 - **#4**, `fresh_start_4_new_id_vic_tas`: 30086. This is the disc [doc 35](35_turns_numbers_brands.md) and
   [doc 36](36_the_units_own_code.md) call `fresh_start_3_vic_tas`, renamed.
 
-In the car, after the original: #3, #4, #3, #4, original.
+In the car, after the original: #3, #4, #3, #4, original. #3 has been in once; #4 is next.
 
 | Step | If the shared number is the cause | If it isn't |
 |---|---|---|
