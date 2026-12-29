@@ -158,7 +158,27 @@ size with what was asked for, and returns 5 if they differ; `db_con` 0x4370 make
 addresses. How Holden's unit then behaves (an endless wait, or a media error) isn't known. An address
 left over from the original would look to it like a disc it can't read.
 
-## What to test next
+## Keeping the number: could leftovers be made harmless?
+
+#4 is on hold. VDO no longer issues C-IQ codes, so if a new number did ask for one, there would be no way
+back. That makes a disc that keeps 11175 and survives leftovers worth more than one with a new number.
+
+Trying #3 at a town far from home doesn't avoid the leftovers. With the original's blocks for the car's area and
+its saved destination held, all ten other towns tried in Victoria and Tasmania fail too (12 or 13 of 13 tries), because
+the index pages at the top cover everywhere.
+
+Those pages could match the original's. Measured on #3 against the original:
+
+- All 23 index pages (0x08) are at the original's addresses already, and all 91,427 entries are filled on both.
+- The entries lead to 4,893 area lists (0x09) on the original and 7,836 on ours. 4,218 of the original's
+  match one of ours that fits in its space. 3 match one that is too big.
+- 672 of the original's lists, one page each, stand for several of ours (33 at worst) and would need them merged.
+
+If every list kept the original's address, the index pages would be the original's byte for byte, and only the
+lists and tiles of places the unit had already shown could be wrong. Not built. Places already shown, home
+above all, would still need an answer.
+
+## The test with a new number (on hold)
 
 Two discs with exactly the same map, differing only in the five digits of `CD-ID`:
 
