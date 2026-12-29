@@ -99,7 +99,7 @@ the active products as "47041, Australia Whereis" and "47041, Australia C-IQ Inf
 map edition. On the disc it appears as text in `ABSTRACT` and in the map's description block (0x13),
 and nowhere readable next to `CD-ID` 11175; the unit may well take it from the encrypted `DAYTON`. Our
 discs keep all of those unchanged. Not ruled out: that `DAYTON` also holds 11175 and the unit compares
-the two. The three Fresh Start 3 discs (30086 for VIC and TAS) have a new number. None has been in a car.
+the two. The three state discs built last (30086 for VIC and TAS) have a new number. None has been in a car.
 
 C-IQ doesn't explain the refusals. Every disc, loaded or refused, had the original's number and its
 licensing files byte for byte (disc 4 apart), and H, 5, 7, 10 and 12 loaded with a rebuilt map.
@@ -140,14 +140,25 @@ the original locked up after the earlier refused discs isn't recorded.
 
 ## What to test next
 
-Fresh Start 3 (own number), then the already burned Fresh Start (the original's number), then Fresh Start 3
-again, then the original. No two discs in a row share a number, so nothing should be reused:
+Two discs with exactly the same map, differing only in the five digits of `CD-ID`:
 
-| Step | If the memory is the cause | If it isn't |
+- **#3**, `fresh_start_3_factory_id_vic_tas`: the original's 11175.
+- **#4**, `fresh_start_4_new_id_vic_tas`: 30086. This is the disc [doc 35](35_turns_numbers_brands.md) and
+  [doc 36](36_the_units_own_code.md) call `fresh_start_3_vic_tas`, renamed.
+
+In the car, after the original: #3, #4, #3, #4, original.
+
+| Step | If the shared number is the cause | If it isn't |
 |---|---|---|
-| Fresh Start 3 after the original | loads, or asks for a C-IQ code | refused |
-| Fresh Start after Fresh Start 3 | loads | refused, as before |
-| Original after Fresh Start 3 | works, no lock-up | may lock up |
+| #3 after the original | refused, as Fresh Start was | same result as #4 |
+| #4 after #3 | loads, or asks for a C-IQ code | same result as #3 |
+| #3 after #4 | loads | same result as the first time |
+| Original after #4 | works, no lock-up | may lock up |
+
+One result alone doesn't settle it: #3 refused with a software error could be the number or our map.
+#3 refused **and** #4 accepted points to the number or a bad burn of #3; #3 then loading after #4 rules out
+the burn. If #3 loads straight after the original, the
+number isn't needed, and what stopped Fresh Start was its map (since corrected) or its burn.
 
 Not known: whether a disc with another number can disturb the original's activation.
 
