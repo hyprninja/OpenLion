@@ -1,10 +1,12 @@
 """House-number ranges (report 24): encoding, number parsing, fitting, outliers."""
+import collections
 import os
 import sys
+import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import mapwrite, osm_addr  # noqa: E402
+from openlion import mapwrite, osm_addr, osm_names  # noqa: E402
 
 
 class RangeEncoding(unittest.TestCase):
@@ -64,6 +66,71 @@ class Numbers(unittest.TestCase):
         b = pickle.loads(pickle.dumps(a))
         b.add("A STREET", 1, 2, [7])
         self.assertEqual((b.names, list(b.num), list(b.street)), (["A STREET"], [3, 5, 7], [0, 0, 0]))
+
+
+SUBURB = 7
+
+
+def roads(*named):
+    """A graph of straight east-west roads, about 900 m long: (name, y) each. -> graph, road groups."""
+    n = len(named)
+    g = types.SimpleNamespace(n_segs=n, node_xy=[(x, y) for _, y in named for x in (0, 1000)],
+                              seg_a=list(range(0, 2 * n, 2)), seg_b=list(range(1, 2 * n, 2)),
+                              seg_shape=[()] * n, seg_len=[2950] * n)
+    return g, osm_names.road_groups(g, [SUBURB] * n, [osm_names.normalise(name) for name, _ in named])
+
+
+def houses(*streets):
+    """Ten houses 20 units north of a road: (street name, y of the road, first number) each.
+    assign() stretches their numbers to the road's ends: 1 to 19 becomes 1 to 21."""
+    a = osm_addr.Addresses()
+    for name, y, first in streets:
+        for k in range(10):
+            a.add(osm_names.normalise(name), 50 + 100 * k, y + 20, [first + 2 * k])
+    return a
+
+
+class StreetNames(unittest.TestCase):
+    """OSM and the official address files punctuate street names differently."""
+
+    def numbers(self, road, address):
+        return osm_addr.assign(*roads((road, 0)), houses((address, 0, 1)))[1]
+
+    def test_spaces_and_punctuation_make_no_difference(self):
+        for road, address in (("O'Brien Street", "OBRIEN STREET"),
+                              ("Frankston-Flinders Road", "FRANKSTON FLINDERS ROAD"),
+                              ("Beenleigh-Redland Bay Road", "BEENLEIGH - REDLAND BAY ROAD"),
+                              ("She-Oak Avenue", "SHEOAK AVENUE")):
+            for a, b in ((road, address), (address, road)):
+                with self.subTest(road=a, address=b):
+                    self.assertEqual(self.numbers(a, b), {(SUBURB, osm_names.normalise(a), 0): (1, 21)})
+
+    def test_other_letters_or_digits_are_another_street(self):
+        for road, address in (("O'Brien Street", "OBRIAN STREET"), ("O'Brien Street", "OBRIEN ROAD"),
+                              ("1st Avenue", "21ST AVENUE")):
+            with self.subTest(road=road, address=address):
+                self.assertEqual(self.numbers(road, address), {})
+
+    def test_a_name_without_letters_or_digits_matches_nothing(self):
+        for road, address in (("-", "&"), ("", "-")):
+            with self.subTest(road=road, address=address):
+                self.assertEqual(self.numbers(road, address), {})
+
+    def test_both_spellings_number_one_road(self):
+        # OSM has every second house, the official file the rest
+        addresses = osm_addr.Addresses()
+        for k in range(10):
+            addresses.add("OBRIEN STREET" if k % 2 else "O'BRIEN STREET", 50 + 100 * k, 20, [1 + 2 * k])
+        stats = collections.Counter()
+        _, numbers = osm_addr.assign(*roads(("O'Brien Street", 0)), addresses, stats)
+        self.assertEqual(stats["addresses: matched"], 10)
+        self.assertEqual(numbers, {(SUBURB, "O'BRIEN STREET", 0): (1, 21)})
+
+    def test_nearby_roads_with_different_spellings_stay_apart(self):
+        g, groups = roads(("Sea View Road", 0), ("Seaview Road", 200))
+        self.assertEqual(groups, {(SUBURB, "SEA VIEW ROAD", 0): [0], (SUBURB, "SEAVIEW ROAD", 0): [1]})
+        _, numbers = osm_addr.assign(g, groups, houses(("SEA VIEW ROAD", 0, 1), ("SEAVIEW ROAD", 200, 101)))
+        self.assertEqual(numbers, {(SUBURB, "SEA VIEW ROAD", 0): (1, 21), (SUBURB, "SEAVIEW ROAD", 0): (99, 121)})
 
 
 if __name__ == "__main__":

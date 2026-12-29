@@ -25,7 +25,7 @@ Units and flats at one street number (a block of 40 units at "12") become one po
 
 ## OSM first
 
-`gov_addr.combine()` starts from the OSM addresses and adds each G-NAF number unless OSM already has **the same number on a street of the same name within ~330 m**. Everything after that is report 24's code unchanged: stray-number filter, matching to the nearest same-named segment, ranges per segment side.
+`gov_addr.combine()` starts from the OSM addresses and adds each G-NAF number unless OSM already has **the same number on a street of the same name within ~330 m** (letters and digits compared, see below). Everything after that is report 24's code unchanged: stray-number filter, matching to the nearest same-named segment, ranges per segment side.
 
 The extra volume turned up two things report 24's OSM data never hit:
 
@@ -79,6 +79,22 @@ Time and memory (44-thread PC, OSM reads cached):
 
 The merge first used tuples and sets keyed by street name (roads stage 4.0 GB). Packing each OSM point into one integer keyed by street id and number brought it to 3.2 GB with the same result. Two runs give byte-identical tables.
 
+## Spaces and punctuation in street names
+
+Added 29 December 2026. Names used to be compared with their spaces and punctuation, so numbers under `OBRIEN STREET` or `FRANKSTON FLINDERS ROAD` never reached "O'Brien Street" or "Frankston-Flinders Road". `osm_addr.spelling()` now keeps only letters and digits on both sides of the comparison, in `assign()` and `combine()`. The names on the map and in the search are unchanged, and two spellings of a road stay two road records.
+
+Australia, December 2026 OSM extract and November 2026 G-NAF release, `combine()` and `assign()` run on the same cached reads:
+
+| | before | after |
+|---|---|---|
+| G-NAF numbers already in OSM | 3,735,661 | 3,777,847 |
+| matched to a street | 10,138,021 | 10,185,165 (+47,144) |
+| no street of that name nearby | 433,029 | 336,783 |
+| numbered segments | 1,316,047 | 1,326,368 |
+| numbered streets | 464,677 | 467,870 |
+
+With OSM's numbers alone, 37,096 more are matched. Where OSM writes one road two ways along its length (`MORNINGTON - TYABB ROAD`, `MORNINGTON-TYABB ROAD`), each number now goes to the nearest piece whichever way it's written, so 24 road records gave all their numbers to the other spelling. LINZ's addresses go through the same two functions; that is covered by a test, not measured on the full New Zealand data.
+
 ## In the app
 
 A **House Numbers** step comes after Road Warnings and before Voice (`HouseNumbersStep.cs`, `OpenLion.Core/Addresses/Gnaf.cs`):
@@ -95,5 +111,5 @@ Tested in the app (developer build, separate data folder): the catalogue check f
 
 ## Limits
 
-- **Street names:** G-NAF streets match OSM roads by normalised name only. Where the two spell a name differently (`ST GEORGES ROAD` vs `SAINT GEORGES ROAD`), the G-NAF numbers find no street.
+- **Street names:** G-NAF streets match OSM roads by the letters and digits of their names. Where the two abbreviate a name differently (`ST GEORGES ROAD` vs `SAINT GEORGES ROAD`, `MT ALEXANDER ROAD` vs `MOUNT ALEXANDER ROAD`), the G-NAF numbers find no street.
 - **In-car behaviour** of search with house numbers is still untested (report 24).

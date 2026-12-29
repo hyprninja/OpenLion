@@ -5,10 +5,11 @@ import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import alerts, gov_nz  # noqa: E402
+from openlion import alerts, gov_addr, gov_nz, osm_addr  # noqa: E402
 from openlion.osm_import import WayPoints  # noqa: E402
 
 X, Y = 15160000, -3280000           # near Maitland, NSW
@@ -152,6 +153,23 @@ class Linz(unittest.TestCase):
             a = gov_nz.read_addresses(p)
         got = sorted((a.names[a.street[i]], a.num[i]) for i in range(len(a)))
         self.assertEqual(got, [("MAIN ROAD", 12), ("MAIN ROAD", 20), ("MAIN ROAD", 24), ("TE AWA STREET", 5)])
+
+    def test_addresses_match_osm_whatever_the_punctuation(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.csv.gz")
+            with gzip.open(p, "wt", encoding="utf-8") as f:
+                f.write("lon,lat,number,high,road_id,road\n")
+                f.write("175.00100,-37.69990,1,,9,OConnell Street\n")      # in OSM too
+                f.write("175.00500,-37.69990,9,,9,OConnell Street\n")
+            linz = gov_nz.read_addresses(p)
+        osm = osm_addr.Addresses()
+        osm.add("O'CONNELL STREET", 17500100, -3769990, [1])
+        both = gov_addr.combine(osm, linz)
+        self.assertEqual(sorted(both.num), [1, 9])
+        g = types.SimpleNamespace(node_xy=[(17500000, -3770000), (17501000, -3770000)], seg_a=[0], seg_b=[1],
+                                  seg_shape=[()], seg_len=[2950])
+        key = (7, "O'CONNELL STREET", 0)
+        self.assertEqual(osm_addr.assign(g, {key: [0]}, both)[1], {key: (1, 17)})
 
     def test_suburbs_town_and_holes(self):
         sq = lambda x0, y0, s: [(x0, y0), (x0 + s, y0), (x0 + s, y0 + s), (x0, y0 + s), (x0, y0)]  # noqa: E731

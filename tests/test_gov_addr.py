@@ -104,6 +104,25 @@ class GnafRead(unittest.TestCase):
         self.assertEqual(sum(1 for r in got if r[1] == 5), 2)                                # far apart: both kept
         self.assertEqual(len(c), 2 + len(g) - 1)
 
+    def test_combine_ignores_punctuation(self):
+        for ours, theirs in (("O'BRIEN STREET", "OBRIEN STREET"), ("FRANKSTON-FLINDERS ROAD", "FRANKSTON FLINDERS ROAD")):
+            with self.subTest(ours):
+                osm, official = osm_addr.Addresses(), osm_addr.Addresses()
+                osm.add(ours, 14900000, -3500000, [1])
+                official.add(theirs, 14900003, -3500002, [1])       # the same house
+                official.add(theirs, 14900020, -3500002, [3])       # one OSM doesn't have
+                self.assertEqual(self.rows(gov_addr.combine(osm, official)),
+                                 sorted([(ours, 1, 14900000, -3500000), (theirs, 3, 14900020, -3500002)]))
+
+    def test_combine_finds_every_osm_spelling(self):
+        # one street, two spellings within OSM itself: both hold numbers the official file repeats
+        osm, official = osm_addr.Addresses(), osm_addr.Addresses()
+        osm.add("O'BRIEN STREET", 14900000, -3500000, [1])
+        osm.add("OBRIEN STREET", 14900020, -3500000, [3])
+        for ours in ("O'BRIEN STREET", "OBRIEN STREET", "O BRIEN STREET"):
+            official.add(ours, 14900000, -3500000, [1, 3])
+        self.assertEqual(self.rows(gov_addr.combine(osm, official)), self.rows(osm))
+
 
 if __name__ == "__main__":
     unittest.main()

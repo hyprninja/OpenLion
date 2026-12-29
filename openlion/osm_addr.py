@@ -2,10 +2,11 @@
 
 read():   every node / building with addr:housenumber and addr:street, as compact
           arrays (street name normalised like the road names).
-assign(): each address goes to the nearest segment of a street with the same name
-          (within MAX_DIST), on the side of the road it lies on. Per segment side the
-          numbers become one range: base at the segment's left end (seg_a), base +
-          delta at its right end, with the side's parity (even / odd / mixed).
+assign(): each address goes to the nearest segment of a street with the same name,
+          whatever its spaces and punctuation (within MAX_DIST), on the side of the
+          road it lies on. Per segment side the numbers become one range: base at the
+          segment's left end (seg_a), base + delta at its right end, with the side's
+          parity (even / odd / mixed).
 
 The factory card stores the same thing: one short_addr (or long_addr) link per
 numbered side instead of the plain abs_addr link, and the street's min / max number
@@ -121,6 +122,12 @@ def read(pbf_path, bbox=None, node_index="flex_mem"):
             continue
         out.add(street, x, y, nums)
     return out
+
+
+def spelling(name):
+    """A normalised street name's letters and digits, to compare names by. OSM and the official
+    address files differ on the rest: "O'BRIEN STREET" and "OBRIEN STREET"."""
+    return "".join(filter(str.isalnum, name))
 
 
 def merge(parts):
@@ -250,10 +257,11 @@ def _stray(addr, idx, k=6, radius=150, cell=150):
 
 
 def _by_street(addr):
-    """{street id: [address indices]}"""
+    """{street name's spelling: [address indices]}"""
+    spellings = [spelling(n) for n in addr.names]
     out = collections.defaultdict(list)
     for i, s in enumerate(addr.street):
-        out[s].append(i)
+        out[spellings[s]].append(i)
     return out
 
 
@@ -273,15 +281,16 @@ def assign(g, groups, addr, stats=None):
     stats = stats if stats is not None else collections.Counter()
     if not addr or not len(addr):
         return {}, {}
-    segs_of_name = collections.defaultdict(list)     # street id -> [(key, segments)]
+    by_street = _by_street(addr)
+    segs_of_name = collections.defaultdict(list)     # spelling -> [(key, segments)]
     for key, segs in groups.items():
-        n = addr._ids.get(key[1]) if key[1] else None
-        if n is not None:
+        n = spelling(key[1])
+        if n and n in by_street:
             segs_of_name[n].append((key, segs))
     ranges, numbers_of = {}, {}
     lim = MAX_DIST * MAX_DIST
     X, Y, N = addr.x, addr.y, addr.num
-    for n, idx in sorted(_by_street(addr).items()):
+    for n, idx in sorted(by_street.items()):
         keyed = segs_of_name.get(n)
         if not keyed:
             stats["addresses: no street of that name nearby"] += len(idx)

@@ -23,7 +23,7 @@ import io
 import re
 import zipfile
 
-from .osm_addr import Addresses, MAX_NUMBER
+from .osm_addr import Addresses, MAX_NUMBER, spelling
 
 ATTRIBUTION = ("Incorporates or developed using G-NAF © Geoscape Australia licensed by the "
                "Commonwealth of Australia under the Open Geo-coded National Address File (G-NAF) "
@@ -136,23 +136,26 @@ def read(zip_path, bbox=None, states=STATES, stats=None):
 
 def combine(osm, gnaf, stats=None):
     """OSM addresses plus the G-NAF ones OSM doesn't have: a G-NAF number is dropped when
-    OSM has the same number on a street of the same name within SAME_RADIUS."""
+    OSM has the same number on a street of the same name (spaces and punctuation aside)
+    within SAME_RADIUS."""
     stats = stats if stats is not None else collections.Counter()
+    ids = {}                    # spelling -> street, the same for every way OSM writes it
+    osm_street = [ids.setdefault(spelling(n), len(ids)) for n in osm.names]
     # OSM points by (street, number), packed into ints to keep this small (4.4M for Australia)
     pts = {}
     for i in range(len(osm)):
-        k = osm.street[i] << 20 | osm.num[i]
+        k = osm_street[osm.street[i]] << 20 | osm.num[i]
         p = (osm.x[i] + (1 << 27)) << 28 | (osm.y[i] + (1 << 27))
         old = pts.get(k)
         pts[k] = p if old is None else (old + (p,) if isinstance(old, tuple) else (old, p))
     out = Addresses()
     out.extend(osm)
     r2 = SAME_RADIUS * SAME_RADIUS
-    sid = osm._ids
+    gnaf_street = [ids.get(spelling(n)) for n in gnaf.names]
     mask = (1 << 28) - 1
     for i in range(len(gnaf)):
         s, n, x, y = gnaf.names[gnaf.street[i]], gnaf.num[i], gnaf.x[i], gnaf.y[i]
-        o = sid.get(s)
+        o = gnaf_street[gnaf.street[i]]
         hit = pts.get(o << 20 | n) if o is not None else None
         if hit is not None:
             for p in (hit if isinstance(hit, tuple) else (hit,)):
