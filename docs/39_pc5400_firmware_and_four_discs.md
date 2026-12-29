@@ -20,8 +20,8 @@ evidence than a pass on BMW's code, and still not a pass in the car.
 | Most street tiles in one grid cell | 267 | 173 | 276 | 256 |
 | Units in the place index (0x0D) | 1 | 1 | 1 | 1 |
 
-`carin.edition()` tells them apart, and `carin.read_db()` reads all four. The builder writes the
-original's layout only: from release 32 on, 20 to 30 record sizes differ and there are extra tables.
+`carin.edition()` tells them apart, and `carin.read_db()` reads all four. The builder writes whichever
+layout the disc it's given has ([doc 40](40_one_disc_for_each_year.md)).
 
 The packed `carindb` starts with `FFFFFFFF`, 0, the plain chunk size (32,768), the header size (24), where the
 first chunk starts and the number of index entries, then where each chunk starts. The last entry is the end of the file.
@@ -55,6 +55,64 @@ Blocks go in exactly as they are on the disc; BMW's code needed addresses and co
 
 It doesn't explain everything. Disc 11 (the original with its street grid moved past the licensing block), H and
 Fresh Start 3 all pass, and all failed in the car.
+
+## Planning a route
+
+The unit's whole route planner (`rpmod`) runs on the Mac: it is given a position and a destination, and answers with the route
+it would drive, road by road. All four genuine discs plan every trip tried, from Melbourne to Malvern (14 km) to Adelaide to
+Melbourne (726 km), within a few percent of the real distance.
+
+It works in two steps. A search over the zoomed-out road levels finds the way, and then each main-road stretch is
+turned back into streets by a second search (0x31CE8). A genuine stretch takes that search 2 to 6 steps.
+
+### The trip that never finished
+
+Melbourne to Geelong never came back on our discs: the second search passed 4,800 steps on one stretch. The cause is a "no left turn" sign.
+
+- Both searches ask 0x47910 whether a road is on the ban list of the road the driver comes from. They ask it
+  for the next road **and for every road after it for as long as the roads are marked as inside a junction** (the low
+  four bits of the road's byte at 0x11).
+- A level can only show a ban if it has the banned road. Here the zoomed-out levels didn't, so the first search went straight
+  on, round the median and back to the corner. On the street level that way is refused, so the second search kept
+  looking for another.
+
+In a car this would probably look like a unit that has frozen. That is inferred.
+
+Before the fix the Victoria and Tasmania map had 1,088 such places. Three rules now remove them, all in `carin_turns.py`:
+
+| Rule | What the genuine discs do |
+|---|---|
+| `mark_gaps`: the roads between the two of a ban are marked as inside a junction | 7,815 of the original's 7,817 are |
+| `without_slip_lanes`: no left-turn ban at a crossroads of two divided roads where a slip lane takes the turn | 677 of the original's 703 such corners have none; ours had one on 38% |
+| `show_on_levels`: a banned road is on every zoomed-out level that has a way round to it | the original has 15 places where a turn is hidden, and about 360 where a U-turn is |
+
+Left to run on the old map, the unit was still searching after 25 minutes and 37,810 steps.
+
+## Driving a route
+
+On the way the unit's other programs never read the disc themselves. They send numbered requests to `dbq`, which answers about 90
+kinds (the switch is at 0x108C). These are the ones a drive needs:
+
+| Request | Asked by | Answer | Routine |
+|---|---|---|---|
+| 0xD5 | Positioning (`dp`) | Every road in a square around the car, with shape and banned turns | 0xF340 |
+| 0xC8 | Guidance (`gd_bjl`) | A road and the others at its far end: names, shape, signs | 0xFA34 |
+| 0xC9 | Guidance | The place a road is in | 0xF130 |
+| 0xDB | Guidance | A road's record and shape | 0xF9E4 |
+
+So a trip can be followed as the car would: plan it, then send those requests for each road of the route in turn. Melbourne to
+Malvern, by the names the unit answers:
+
+- Original: Elizabeth Street, Collins Street, Exhibition Street, Batman Avenue, South Eastern Freeway, M1, Burke Road exit.
+- Victoria and Tasmania, the build before the fix above: Bourke Street, Queen Street, Flinders Street, Kings Way, M1, Burke Road off ramp, Burke Road,
+  Princes Highway, Dandenong Road.
+- V19: Bourke Street, Collins Street, M1, Burke Road.
+
+Every request was answered on each, and the car's road was among those near it at every point checked. Discs 10 and 12, which
+drew no streets in the car, refuse 0xD5 everywhere. Disc 11 and Fresh Start 3 answer it properly, so this doesn't explain them.
+
+What this leaves out: `gd_bjl` and `gd_man` themselves (when to speak and which arrow to show) and `dp`'s choice between the
+roads it is given. Their code isn't changed by a map; only the answers they get are.
 
 ## The place index is one unit
 

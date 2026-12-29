@@ -1,0 +1,43 @@
+# 40. One disc for each year
+
+The builder can put its map on any of the four genuine discs in [doc 39](39_pc5400_firmware_and_four_discs.md): the original (2004),
+V12 (2005), V14 (2007) and V19 (2012). It takes the layout from the disc it is given.
+
+```sh
+python3 -m openlion.carin_build GENUINE.iso OUT.iso --roads … [--states VIC,TAS] [--allow-overflow]
+```
+
+## A disc describes itself
+
+The first unit in `carindb` (table 0x12) lists the size of every record type and where each table is; the root (table 0x07)
+lists the map layers. The unit reads everything by those two. `carin_layout.Layout.of()` does the same, so the builder
+has no table of years, only of the releases it has been checked against: 27, 32 and 34.
+
+| | Original | V12 | V14 | V19 |
+|---|---|---|---|---|
+| Map release | 27 | 32 | 34 | 34 |
+| Street, zoomed-out, place and POI tiles | same | same | same | same |
+| Header of a search unit (0x0A, 0x0C, 0x0E, 0x10) | 0x28 | 0x30 | 0x30 | 0x30 |
+| Place record | 20 | 24 | 24 | 24 |
+| Country record | 44 | 56 | 56 | 56 |
+| Street record | 4 | 6 | 8 | 8 |
+| House-number ranges | with the streets | with the streets | table 0x29 | table 0x29 |
+| Map layer record | 24, from 0x10 | 24, from 0x10 | 28, from 0x14 | 28, from 0x14 |
+| Side of the square the grids cover | 0x18000000 | 0x28000000 | 0x30000000 | 0x30000000 |
+| Street cell | - | 0x140000 | 0x180000 | 0x180000 |
+| Pages in a grid unit | 48 | 48 | 48 | 64 |
+| Empty grid cell | an empty unit | 0 | 0 | 0 |
+| Room before the background tables | 85.4 MB | 137.6 MB | 143.7 MB | 204.3 MB |
+| `carindb` in the image | plain | packed | packed | packed |
+
+Two fields are written as 0 because what they hold isn't known:
+
+- The last four bytes of a place record, which V12 has as 0 too.
+- The last two bytes of a release 34 street record. They are 0 in the genuine discs' nationwide list, and up to about 211 in the lists for one place.
+
+## What was checked before building
+
+- The layout read from the original equals the values that used to be fixed in the code.
+- The country record and index, rebuilt from what the builder reads, are byte for byte those of the original, V12 and V14. V19's
+  differ only in having no New Zealand: our map is Australia.
+- Unpacking V12, V14 and V19 and packing them again gives the same `carindb` and the same disc image, byte for byte.
