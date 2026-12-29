@@ -80,9 +80,24 @@ sample, so city streets showed only their number on every disc up to Fresh Start
 
 ## House numbers
 
-`dbq` 0x36BA8 takes a street from the search list and a number, and gives back the road and the side. Asked for numbers that
-our reading of the disc says are there, it named a road that has the number every time: 501 of 501 on the original,
-543 of 543 on V12, 22,822 of 22,822 on Fresh Start 5. V14 and V19 keep the ranges in a newer form that the test doesn't read.
+`dbq` 0x36BA8 takes a street from the search list and a number, and gives back the road and the side. Asked for numbers
+that are on a road of that street:
+
+| Disc | Right road |
+|---|---|
+| Original | 567 of 567 |
+| V12 | 621 of 621 |
+| V14 | 772 of 772 |
+| V19 | 2,613 of 2,620 |
+| Fresh Start 5 | 22,822 of 22,822 |
+
+V19's seven are its own data: the road has an even number at one end of a side and an odd one at the other, the unit
+chooses a side by odd or even, and offers the nearest number instead.
+
+Release 34 (V14, V19) moved the number ranges out of the street lists into table 0x29. A street record's run header there is
+`(u16 where the first 0x29 address is, u16 offset in that unit, u16 count)`. The ranges are 16 bytes: the four numbers,
+`u32` tile, `u16` first road, `u16` count. They run on into the next unit, whose address is at +4 of the unit's own header at 8.
+Releases 27 and 32 use 24 bytes, with the tile's centre first. The number records in 0x04 are the same on all four.
 
 ## Service roads with a name
 
