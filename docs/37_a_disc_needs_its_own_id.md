@@ -7,6 +7,8 @@ like D, E, G, I and K. This went back to how the unit recognises a disc.
 disc through a disc change and a power-off, and reuses them when the next disc has the same ID. It
 does the same with the last route. BMW's build keeps both in flash, so they outlast a mains power pull.
 **Not proven:** that this is why our discs are refused, or that Holden's unit does the same.
+**Tried:** the same map loaded with the original's number (#3) and was refused with its own (#4). An own
+number is not the cure; see [#4 was refused](#4-was-refused-29-dec-2026).
 
 ## What the unit's code does
 
@@ -99,7 +101,8 @@ the active products as "47041, Australia Whereis" and "47041, Australia C-IQ Inf
 map edition. On the disc it appears as text in `ABSTRACT` and in the map's description block (0x13),
 and nowhere readable next to `CD-ID` 11175; the unit may well take it from the encrypted `DAYTON`. Our
 discs keep all of those unchanged. Not ruled out: that `DAYTON` also holds 11175 and the unit compares
-the two. The three state discs built last (30086 for VIC and TAS) have a new number. None has been in a car.
+the two. The three state discs built last (30086 for VIC and TAS) have a new number. The VIC and TAS one was refused
+with a media error, and no request for a code was reported.
 
 C-IQ doesn't explain the refusals. Every disc, loaded or refused, had the original's number and its
 licensing files byte for byte (disc 4 apart), and H, 5, 7, 10 and 12 loaded with a rebuilt map.
@@ -158,9 +161,37 @@ size with what was asked for, and returns 5 if they differ; `db_con` 0x4370 make
 addresses. How Holden's unit then behaves (an endless wait, or a media error) isn't known. An address
 left over from the original would look to it like a disc it can't read.
 
+## #4 was refused (29 Dec 2026)
+
+`fresh_start_4_new_id_vic_tas`: media error, no Navigation or Map option. No request for a code was reported.
+Its map is #3's byte for byte, and #3 had loaded.
+
+**The test had a fault.** The original's number is on the disc in four places, and `with_own_id` changes one:
+
+| Where | Text | On #4 |
+|---|---|---|
+| Disc header (sector 16), system identifier | `MAPCD_11175_EHV` | still 11175 |
+| Its copy in sector 17 | `MAPCD_11175_EHV` | still 11175 |
+| `ABSTRACT`, "CD number" | `MAPCD_11175_EHV` | still 11175 |
+| `BIBLIOGR` | `CD-ID  11175` | 30086 |
+
+BMW's `dbd` checks the volume identifier (`NAV_DB` or `CARIN`), not the system identifier, so it wouldn't notice.
+Holden's may. The encrypted `DAYTON` may hold the number as well.
+
+What could have refused #4, none of it shown:
+
+- **The number**: a mismatch with the header or `DAYTON`, or any number the unit doesn't know.
+- **The burn**: neither disc has been compared with its image.
+- **Our map**: with a new number BMW's unit throws its leftovers away and reads everything afresh. If Holden's
+  does too, leftovers can't be what refused #4, and a fault in our map or its burn could be.
+- **The unit's state**: which disc was in before #4, and whether the power was pulled, isn't known.
+
+What it does settle: an own number isn't enough for our disc to be accepted. #3 going in again tells more
+than another new number would: if #3 is now refused too, the number isn't what separated them.
+
 ## Keeping the number: could leftovers be made harmless?
 
-#4 is on hold. VDO no longer issues C-IQ codes, so if a new number did ask for one, there would be no way
+VDO no longer issues C-IQ codes, so if a new number did ask for one, there would be no way
 back. That makes a disc that keeps 11175 and survives leftovers worth more than one with a new number.
 
 Trying #3 at a town far from home doesn't avoid the leftovers. With the original's blocks for the car's area and
@@ -178,7 +209,7 @@ If every list kept the original's address, the index pages would be the original
 lists and tiles of places the unit had already shown could be wrong. Not built. Places already shown, home
 above all, would still need an answer.
 
-## The test with a new number (on hold)
+## The test with a new number, as planned
 
 Two discs with exactly the same map, differing only in the five digits of `CD-ID`:
 
@@ -186,7 +217,7 @@ Two discs with exactly the same map, differing only in the five digits of `CD-ID
 - **#4**, `fresh_start_4_new_id_vic_tas`: 30086. This is the disc [doc 35](35_turns_numbers_brands.md) and
   [doc 36](36_the_units_own_code.md) call `fresh_start_3_vic_tas`, renamed.
 
-In the car, after the original: #3, #4, #3, #4, original. #3 has been in once; #4 is next.
+In the car, after the original: #3, #4, #3, #4, original. Done so far: #3 once (loaded, blank map), #4 once (refused).
 
 | Step | If the shared number is the cause | If it isn't |
 |---|---|---|
@@ -204,7 +235,8 @@ Not known: whether a disc with another number can disturb the original's activat
 
 ## How a disc gets its number
 
-`carin_iso.with_own_id` replaces the five digits, and nothing else on the disc. The number comes from
+`carin_iso.with_own_id` replaces the five digits in `BIBLIOGR`, and nothing else on the disc: the header and
+`ABSTRACT` keep the original's number (see #4 above). The number comes from
 the map itself, so a rebuilt map, or another state's disc, always looks like a different disc. That
 matters between our own discs too: swapping VIC for NSW would mix them in the same way. It stays
 between 20000 and 32767: five digits as on the original, and the unit compares it as a signed 16 bits.
