@@ -111,6 +111,22 @@ Same data as above, only the streets with `MT` or `MOUNT` in their name (the rul
 
 Most of the G-NAF numbers under `MT` were houses OSM already had under `MOUNT`, so they now count as already in OSM instead of finding no street.
 
+## St and Saint
+
+`spelling()` also writes `ST` out as `SAINT`, but only as the first word: later in a name it can be Street (`ALEXANDER ST BALFOUR`). All 734 names in the Australian data that start with `ST` are saints or places named that way. Writing it out also keeps `ST ANTON STREET` apart from `STANTON STREET`, which are the same letters.
+
+In 24 places a road is written both ways close together. 18 of those pairs join. For five of the other six, G-NAF has only one of the spellings there; it lists the last, St Conel Street, under both with the same numbers, 1 to 76. So they look like one street each.
+
+Same data, measured after the `MT` rule, only the streets the rule can touch:
+
+| | before | after |
+|---|---|---|
+| G-NAF numbers already in OSM | 12,746 | 15,122 |
+| matched to a street | 31,226 | 35,748 (+4,522) |
+| no street of that name nearby | 7,714 | 909 |
+| numbered segments | 4,012 | 4,533 |
+| numbered streets | 1,102 | 1,290 |
+
 ## In the app
 
 A **House Numbers** step comes after Road Warnings and before Voice (`HouseNumbersStep.cs`, `OpenLion.Core/Addresses/Gnaf.cs`):
@@ -127,5 +143,5 @@ Tested in the app (developer build, separate data folder): the catalogue check f
 
 ## Limits
 
-- **Street names:** G-NAF streets match OSM roads by the letters and digits of their names, with `MT` read as `MOUNT`. Where the two abbreviate a name another way (`ST GEORGES ROAD` vs `SAINT GEORGES ROAD`), the G-NAF numbers find no street.
+- **Street names:** G-NAF streets match OSM roads by the letters and digits of their names, with `MT` read as `MOUNT` and a leading `ST` as `SAINT`. Where the two write a name another way (`MARYBOROUGH-ST ARNAUD ROAD` vs `MARYBOROUGH-SAINT ARNAUD ROAD`), the G-NAF numbers find no street.
 - **In-car behaviour** of search with house numbers is still untested (report 24).

@@ -125,10 +125,11 @@ def read(pbf_path, bbox=None, node_index="flex_mem"):
 
 
 def spelling(name):
-    """A normalised street name's letters and digits, with MT written out, to compare names by.
-    OSM and the official address files differ on the rest: "O'BRIEN STREET" and "OBRIEN STREET",
-    "MOUNT ALEXANDER ROAD" and "MT ALEXANDER ROAD"."""
-    return "".join(filter(str.isalnum, re.sub(r"\bMT\b", "MOUNT", name)))
+    """A normalised street name's letters and digits, with MT and a leading ST written out, to
+    compare names by. OSM and the official address files differ on the rest: "O'BRIEN STREET" and
+    "OBRIEN STREET", "MOUNT ALEXANDER ROAD" and "MT ALEXANDER ROAD". Later in a name ST can be Street."""
+    name = re.sub(r"\bMT\b", "MOUNT", re.sub(r"^ST\b", "SAINT", name))
+    return "".join(filter(str.isalnum, name))
 
 
 def merge(parts):
