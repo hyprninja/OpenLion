@@ -380,6 +380,45 @@ class RoundTheMiddle(unittest.TestCase):
             carin_turns.show_on_levels(net, bans)
             self.assertEqual(net.group[seg[42]], expected)
 
+    def test_a_road_moved_up_shows_the_bans_at_its_other_end(self):
+        # no entry from "in" to "first", nor from "first" to "second", each with a ring to come round by:
+        # once "first" is on level 1, level 1 needs "second" too
+        way = test_carin_build.Network().way
+        ring = [way(20 + n, *([(n, x, 0), (n + 10, x, 30)][::step]), oneway="yes", highway="primary", name=f"ring {n}{step}")
+                for n, x in ((2, 0), (3, 900)) for step in (1, -1)]
+        ways = [way(1, (1, -900, 0), (2, 0, 0), name="in"), way(2, (2, 0, 0), (3, 900, 0), name="first"),
+                way(3, (3, 900, 0), (4, 1800, 0), name="second")] + ring
+        net, _ways, bans = bans_of(ways, (False, 1, 2, 2), (False, 2, 3, 3))
+        self.assertEqual(len(bans), 2)
+        for s in range(net.n_segs):
+            on_ring = net.way[s] > 20
+            net.junction[s], net.group[s] = cn.INSIDE_JUNCTION if on_ring else 0, 1 if on_ring or net.way[s] == 1 else 3
+        carin_turns.show_on_levels(net, bans)
+        self.assertEqual({net.way[s]: net.group[s] for s in range(net.n_segs) if net.way[s] < 20}, {1: 1, 2: 1, 3: 1})
+
+    def test_the_builder_marks_gaps_and_leaves_out_needless_bans(self):
+        way = test_carin_build.Network().way
+        net = cn.build_net(divided_crossroads(slip=True), via={1})
+        self.assertEqual(carin_turns.for_disc(net, [self.NO_LEFT]), set())
+        gap = [way(1, (1, -900, 0), (2, 0, 0)), way(2, (2, 0, 0), (3, 0, 30)), way(3, (3, 0, 30), (4, -900, 30)),
+               way(4, (2, 0, 0), (5, 900, 0)), way(5, (3, 0, 30), (6, 900, 30))]
+        net = cn.build_net(gap)
+        self.assertEqual(len(carin_turns.for_disc(net, [(False, 1, (2,), 3)])), 1)
+        self.assertEqual([net.way[s] for s in range(net.n_segs) if net.junction[s] == cn.INSIDE_JUNCTION], [2])
+
+    def test_joining_up_shows_the_bans_on_every_level(self):
+        way, main = test_carin_build.Network().way, dict(highway="primary")
+        ring = dict(main, oneway="yes")
+        net, _ways, net.bans = bans_of(
+            [way(1, (1, -900, 0), (2, 0, 0), name="in", **main), way(2, (2, 0, 0), (3, 900, 0), name="on", **main),
+             way(3, (2, 0, 0), (4, 0, 900), name="banned", highway="residential"),
+             way(21, (2, 0, 0), (5, 0, -30), name="ring", **ring), way(22, (5, 0, -30), (2, 0, 0), name="ring back", **ring)],
+            (False, 1, 2, 3))
+        for s in range(net.n_segs):
+            net.junction[s] = cn.INSIDE_JUNCTION if net.way[s] > 20 else 0
+        cb.join_up(net, lambda s: ("testville", "test state"), None)
+        self.assertEqual({way: net.group[s] for s, way in enumerate(net.way)}, {1: 1, 2: 1, 3: 1, 21: 1, 22: 1})
+
 
 class InTheTiles(unittest.TestCase):
     """What the unit reads back: for each level, (road left, end it is left by, banned road)."""

@@ -52,6 +52,24 @@ Each street tile carries the magnetic declination of its place (0x6C). Two of th
 | V14 | 340 in Brisbane and Cairns, 327 in Sydney, 337 inland: 20 to 33 degrees west. The truth, and the other discs, say 10 to 13 east | the nearest tile's that is possible for Australia: 12 in Sydney and Brisbane |
 | V19 | 0, then 0xFFFF where the others have 10, in every tile: no correction given | the same |
 
+## Kinds of place
+
+The root unit lists the kinds of place its disc has: `(offset, count)` at 0x08, then 6 bytes each, the kind first. All four genuine
+discs use only the kinds they list, and all of them. Asked for a kind that isn't listed, V9.80 stops with error 0x1A8 and shows
+no places at all, of any kind it was asked for with it.
+
+V19 no longer has five of the kinds our map uses, so on that disc the builder puts them where VDO did (`carin_poi.STAND_IN`):
+
+| Kind on the other three | On V19 | Evidence on the genuine V19 |
+|---|---|---|
+| 0x17 bank | 0x1E, with cash machines | 2,264 names with "bank" there |
+| 0x2D doctor, medical centre | 0x29, with hospitals | 240 medical centres, 105 clinics |
+| 0x3C car dealer, repairs | 0x0B | Repco, Toyota, Holden, Ford |
+| 0x24 place of worship | 0x18, community groups | few are left at all; 58 churches and the Salvation Army are there |
+| 0x19 library | 0x2B, council offices | few are left at all; 10 of them are there |
+
+Our first V19 build kept the old numbers for 27,287 places, and the symbols were refused at 1 spot in 4. `carin_check.py` now looks for it.
+
 ## Checking a disc
 
 `tools/carin_check.py` and `tools/carin_research/check_rules.py` read the layout from the disc too, so they check any year's. Two limits:

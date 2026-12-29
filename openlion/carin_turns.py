@@ -178,6 +178,16 @@ def mark_gaps(net, bans):
             net.junction[s] = net.junction[s] or cn.INSIDE_JUNCTION
 
 
+def for_disc(net, restrictions, log=lambda text: None):
+    """The bans to build with, from OSM restrictions, and the gaps they reach across marked."""
+    bans = resolve(net, restrictions)
+    log(f"banned turns: {len(bans):,} from {len(restrictions):,} signs")
+    mark_gaps(net, bans)
+    bans = without_slip_lanes(net, bans)
+    log(f"banned turns: {len(bans):,} without those a slip lane takes at a crossroads of divided roads")
+    return bans
+
+
 def without_slip_lanes(net, bans):
     """The bans, less those at a crossroads of divided roads where a slip lane takes the turn.
     With the ban, the unit would refuse to go round the middle and back to the same corner,

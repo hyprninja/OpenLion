@@ -1207,6 +1207,12 @@ class LaterLayout(unittest.TestCase):
         grids, _cells = cb.make_grid(6, 0x180000, [], 64)
         self.assertEqual({len(g.keys) for g in grids[:-1]}, {8188})
 
+    def test_the_root_says_how_many_pages_a_grid_unit_has(self):
+        factory = cb.Factory.__new__(cb.Factory)
+        for address, pages in ((0x123440, 64), (0x123430, 48), (0x123405, 48)):     # V19, the others, a single short unit
+            factory.layer = lambda i: (address, 0, 0)
+            self.assertEqual(factory.grid_pages(0), pages)
+
     def test_tiles_are_halves_of_the_grid_cell(self):
         self.assertEqual([cb.biggest_tile(cell, 0x300000) for cell in (0x140000, 0x300000, 0xA00000, 0x1800000)],
                          [0x140000, 0x300000, 0x280000, 0x300000])

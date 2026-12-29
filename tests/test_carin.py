@@ -7,8 +7,10 @@ import os
 import struct
 import sys
 import tempfile
+import types
 import unittest
 import zlib
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from openlion import carin, carin_build  # noqa: E402
@@ -133,6 +135,18 @@ class BuildFromAnUnknownDisc(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "release 36"):
                 carin_build.main([disc, out, "--roads", "unused"])
             self.assertFalse(os.path.exists(out))
+
+    def test_the_map_is_placed_in_the_discs_own_world(self):
+        text = b"CD-ID  21373\rDB-CA-REL  34\rBSW-CA-REL 11\r"
+        factory = types.SimpleNamespace(layout=types.SimpleNamespace(world=(1, 2, 3)), street_cell=lambda: 4)
+        with tempfile.TemporaryDirectory() as folder:
+            disc = os.path.join(folder, "v19.iso")
+            with open(disc, "wb") as f:
+                f.write(iso_with([(b"BIBLIOGR", text), (b"carindb", packed(sample_db()))]))
+            with mock.patch.object(carin_build, "Factory", return_value=factory), \
+                 mock.patch.object(carin_build.cn, "use_world") as use_world, self.assertRaises(FileNotFoundError):
+                carin_build.main([disc, os.path.join(folder, "out.iso"), "--roads", os.path.join(folder, "none")])
+        use_world.assert_called_once_with((1, 2, 3), 4)
 
 
 class Chain(unittest.TestCase):

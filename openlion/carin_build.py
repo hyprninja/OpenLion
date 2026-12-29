@@ -1232,7 +1232,8 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
         poi_cell = factory.grid_cached(1)[0]
         pu, ptiles, poi_links, report = carin_poi.build(
             net, tiles, lambda seg: seg in lv.on_disc, lambda seg: lv.chain_of[seg], labels.point,
-            states, poi_cache, poi_cell, airports, progress=log, header=factory.layout.header)
+            states, poi_cache, poi_cell, airports, progress=log,
+            header=factory.layout.header, kinds=factory.layout.kinds)
         log("POIs: " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
         g, cells = make_grid("poi", poi_cell, ptiles, factory.grid_pages(1))
         grids[1] = g
@@ -1328,11 +1329,7 @@ def main(argv=None):
     net = cn.build_net(c.ways, bbox, progress=log, coverage=coverage, ferries=ferries,
                        lanes=lanes_near(lanes, boundaries, states), via=carin_turns.via_nodes(restrictions))
     del c, lanes
-    net.bans = carin_turns.resolve(net, restrictions)
-    log(f"banned turns: {len(net.bans):,} from {len(restrictions):,} signs")
-    carin_turns.mark_gaps(net, net.bans)
-    net.bans = carin_turns.without_slip_lanes(net, net.bans)
-    log(f"banned turns: {len(net.bans):,} without those a slip lane takes at a crossroads of divided roads")
+    net.bans = carin_turns.for_disc(net, restrictions, log)
     log(f"network: {net.n_segs:,} roads, {len(net.x):,} nodes")
     labels = make_labels(net, boundaries)
     join_up(net, labels, states)

@@ -33,6 +33,7 @@ class Layout:
     street_size: int
     numbers_apart: bool         # house-number ranges are in table 0x29
     world: tuple                # (x, y, size) of the square the grids cover
+    kinds: frozenset            # the kinds of place it has (carin_poi)
 
     @classmethod
     def of(cls, db):
@@ -50,13 +51,18 @@ class Layout:
         apart = NUMBER_TABLE in tables
         return cls(where[0x07].off, where[0x0B].off, where[0x0A].off, where[0x0D].off, layers, sizes[LAYER],
                    sizes[SEARCH_HEADER], sizes[PLACE], sizes[COUNTRY], SPLIT_STREET if apart else sizes[STREET],
-                   apart, (x0, y0, x1 - x0))
+                   apart, (x0, y0, x1 - x0), kinds_of_place(root))
 
 
 def record_sizes(unit):
     """{record type: bytes}"""
     start, count = struct.unpack_from(">HH", unit, 0x28)
     return dict(struct.unpack_from(">HH", unit, start + 4 * k) for k in range(count))
+
+
+def kinds_of_place(root):
+    start, count = struct.unpack_from(">HH", root, 8)
+    return frozenset(struct.unpack_from(">H", root, start + 6 * k)[0] for k in range(count))
 
 
 def table_list(unit):
@@ -66,4 +72,6 @@ def table_list(unit):
 
 ORIGINAL = Layout(root=0xC00, country_index=0xE00, country=0x1000, start=0x1200, layers=0x10, layer_size=24, header=0x28,
                   place_size=20, country_size=44, street_size=4, numbers_apart=False,
-                  world=(0x2A518800, 0xEE924000 - (1 << 32), 0x18000000))
+                  world=(0x2A518800, 0xEE924000 - (1 << 32), 0x18000000),
+                  kinds=frozenset([*range(0x0C, 0x0F), *range(0x14, 0x18), 0x19, 0x1A, 0x1D, *range(0x1F, 0x36),
+                                   *range(0x37, 0x3A), 0x3C, 0x3D]))

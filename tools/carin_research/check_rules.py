@@ -25,7 +25,7 @@ LONGEST_ROAD = 65500                            # metres (factory 65,496; the fi
 COMPASS = {(115.9, -32.0): 359, (130.8, -12.5): 4, (138.6, -34.9): 8, (145.8, -16.9): 7,
            (153.0, -27.5): 11, (145.0, -37.8): 12, (151.2, -33.9): 13, (147.3, -42.9): 14}
 COMPASS_SLACK = 10          # tiles midway between two cities
-NO_COMPASS = b"\0\0\xFF\xFF"                # V19: no correction given
+NO_COMPASS = b"\0\0\xFF\xFF"                # V19 only: no correction given
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 0: 0xC000}
 
 
@@ -33,12 +33,13 @@ DEAD_END = 0x0100                               # node flags: one road here, cou
 PAGE = 512
 SECTOR = carin.SECTOR
 HEADER_SECTORS = (16, 17)
-GENUINE_NUMBERS = ([11175] * 4, [15210], [19408], [21373])    # the original, V12, V14 and V19 (doc 40)
+ORIGINAL, V19 = [11175] * 4, [21373]
+GENUINE_NUMBERS = (ORIGINAL, [15210], [19408], V19)      # in the order of doc 40, V12 and V14 between them
 GRID_HEADER = 16
 NO_NUMBER = 0x7FFF
 NO_NUMBERS = (NO_NUMBER,) * 4
 CONSECUTIVE = 1                                 # house-number scheme: odd and even together
-BRANDED = (0x0C, 0x15, 0x3C)                    # place categories with brands
+BRANDED = (0x0C, 0x15, 0x3C, 0x0B)              # place categories with brands (0x0B: V19's car dealers)
 LENGTH_SAMPLE = 5000                            # zoomed-out roads followed on the street level, a level
 LENGTH_SLACK = 60                               # metres past the stored length to look
 ON_THE_ROAD = 2 / 0.02                          # 2 m: no telling which side a place is on
@@ -383,7 +384,8 @@ def check(path):
         R[name][1] += 1
         if not ok and name not in ex and where is not None:
             ex[name] = where
-    rule("disc number is a genuine disc's everywhere (doc 37)", disc_numbers(d.img) in GENUINE_NUMBERS)
+    numbers_on_disc = disc_numbers(d.img)
+    rule("disc number is a genuine disc's everywhere (doc 37)", numbers_on_disc in GENUINE_NUMBERS)
     rule("place index is one unit (doc 39)", sum(u.table == 0x0D for u in d.units) == 1)
     tiles = load_tiles(d)
     by = {m.u.off: m for m in tiles}
@@ -473,7 +475,8 @@ def check(path):
         s5 = [o for o in sorted(m.nodes) if not m.nodes[o]["edge"]]
         if L == 0:
             rule(f"street: compass word within {COMPASS_SLACK} degrees of the nearest city's",
-                 m.b[0x6C:0x70] == NO_COMPASS or compass_off(m) <= COMPASS_SLACK and m.b[0x6E:0x70] == b"\0\x0A", where)
+                 m.b[0x6C:0x70] == NO_COMPASS if numbers_on_disc == V19 else
+                 compass_off(m) <= COMPASS_SLACK and m.b[0x6E:0x70] == b"\0\x0A", where)
         g = collections.defaultdict(lambda: 9)
         for r in m.roads:
             for e in (r["A"], r["B"]):
@@ -565,7 +568,9 @@ def check(path):
             if c != prev:
                 runs[c] += 1
             prev = c
-        runs.pop(0, None)                   # an empty cell on the later discs
+        no_unit = runs.pop(0, 0)
+        rule("every grid cell has a unit on the original (later discs may leave an empty one out)",
+             not no_unit or numbers_on_disc != ORIGINAL)
         for c, n in runs.items():
             b = carin.decode(d.db, d.unit(c))
             k = struct.unpack_from(">H", b, 14)[0]
@@ -576,9 +581,8 @@ def check(path):
                     rule("empty zoomed-out cell: sub-cell <= 0x300000", sub <= 0x300000, hex(c))
     # country record
     b = carin.decode(d.db, d.by[d.layout.country])
-    _o, n = struct.unpack_from(">HH", b, 0x14)
-    lists = d.layout.header + 8 + d.layout.country_size
-    rule("country record POI lists: counted or cleared", n > 0 or b[lists:lists + 48] == bytes(48), hex(d.layout.country))
+    lists_at, n = struct.unpack_from(">HH", b, 0x14)
+    rule("country record POI lists: counted or cleared", (lists_at > 0) == (n > 0), hex(d.layout.country))
     return R, ex
 
 

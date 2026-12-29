@@ -30,6 +30,9 @@ CATEGORY = {
     46: 0x23, 47: 0x2E, 48: 0x2D, 49: 0x1D, 53: 0x2F, 61: 0x2F, 62: 0x2B, 65: 0x2F,
     66: 0x2F, 67: 0x15, 68: 0x2F, 69: 0x2F, 70: 0x2F,
 }
+# on a disc whose root doesn't list a kind, where VDO's 2012 disc puts such places: banks with cash
+# machines, libraries with council offices, churches with community groups, doctors with hospitals
+STAND_IN = {0x17: 0x1E, 0x19: 0x2B, 0x24: 0x18, 0x2D: 0x29, 0x3C: 0x0B}
 # name for a POI OSM left unnamed, where the factory has the same habit ("petrol station 7")
 DEFAULT_NAME = {0x0C: "petrol station", 0x0E: "car park", 0x17: "atm"}
 
@@ -47,8 +50,8 @@ POI_RECORDS_PER_TILE = 850     # the factory's largest POI tile (24 KB at 28 B a
 UNIT_BYTES = 24000
 # when a smallest-size POI tile still holds too many, the most useful are kept
 PRIORITY = (0x0C, 0x29, 0x2A, 0x2E, 0x34, 0x33, 0x35, 0x15, 0x1F, 0x0E, 0x0D, 0x2C, 0x30,
-            0x17, 0x2D, 0x16, 0x39, 0x14, 0x20, 0x31, 0x24, 0x2B, 0x19, 0x38, 0x1A, 0x1D,
-            0x28, 0x23, 0x26, 0x25, 0x27, 0x32, 0x37, 0x22, 0x21, 0x3C, 0x2F, 0x3D)
+            0x17, 0x1E, 0x2D, 0x16, 0x39, 0x14, 0x20, 0x31, 0x24, 0x18, 0x2B, 0x19, 0x38, 0x1A, 0x1D,
+            0x28, 0x23, 0x26, 0x25, 0x27, 0x32, 0x37, 0x22, 0x21, 0x3C, 0x0B, 0x2F, 0x3D)
 
 
 class Poi:
@@ -141,10 +144,11 @@ def terminal_of(airport, terminals):
     return max(near, key=lambda t: t[2])[:2] if near else None
 
 
-def select(pois, net, on_disc, point_labels, states, progress=None, airports=(frozenset(), ())):
+def select(pois, net, on_disc, point_labels, states, progress=None, airports=(frozenset(), ()),
+           kinds=carin_layout.ORIGINAL.kinds):
     """pois: the read cache. on_disc(seg) -> True if the road is in the street level.
     point_labels(x5, y5) -> (suburb, state). airports: (names of the major ones, terminals as
-    (x5, y5, size)) from tools/carin_research/extract_airports.py. Returns [Poi]."""
+    (x5, y5, size)) from tools/carin_research/extract_airports.py. kinds: those the disc has. Returns [Poi]."""
     major, terminals = airports
     placed = set()                  # major airports already on the disc (some are mapped twice)
     brands = well_known(pois)
@@ -184,7 +188,7 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
         home = states is None or state in states
         # many a branded place has the brand for a name and no brand tag
         brand = next((b for b in (_brand(tags), name) if (cat, b) in brands), "")
-        out.append(Poi(cat=cat, x=x, y=y, name=name, brand=brand,
+        out.append(Poi(cat=cat if cat in kinds else STAND_IN[cat], x=x, y=y, name=name, brand=brand,
                        street=_clean(tags.get("addr:street")), house=_clean(tags.get("addr:housenumber"))[:10],
                        phone=_phone(tags), postcode="", city=_clean(tags.get("addr:city")) or place,
                        place=place, state=state, seg=seg, national=terminal is not None))
@@ -321,10 +325,10 @@ class Listing:
 
 
 def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airports, progress=None,
-          header=carin_layout.ORIGINAL.header):
+          header=carin_layout.ORIGINAL.header, kinds=carin_layout.ORIGINAL.kinds):
     """-> (units, POI tile keys, {(place, state): [(category, (trie unit, offset, count),
     [(brand, (trie unit, offset, count))])]}, report). The POI grid is made by the caller from the tile keys."""
-    pois, report = select(cache, net, on_disc, point_labels, states, progress, airports)
+    pois, report = select(cache, net, on_disc, point_labels, states, progress, airports, kinds)
     missing = link(pois, tiles, chain_of)
     pois = [p for p in pois if p.link]
     report["no street-level piece found"] += missing

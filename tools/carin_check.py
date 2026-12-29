@@ -11,6 +11,7 @@ Checks, per table:
   grids 0x08/0x09  every cell address resolves to a 0x09 unit, sub-grid not larger
                    than its section, offset and address sections inside the unit
   search 0x0A-0x11 sections on 4-byte boundaries, leaf offsets inside their target units
+  places 0x06      every place is of a kind that the root lists
   root   0x07      all 12 layer entries resolve to 0x08 units
 In-tile references are absolute byte offsets into the tile (not indices). Node
 references may legitimately point into s5 (interior nodes) or s6 (edge nodes).
@@ -159,6 +160,10 @@ def main(argv):
                 o, c = struct.unpack_from(">HH", b, 8 + 4 * k)
                 if c and (o % 4 or o > len(b)):
                     out["search_section_misplaced"] += 1
+        elif u.table == 0x06:
+            o, c = struct.unpack_from(">HH", b, 8)
+            out["place_of_a_kind_not_listed"] += sum(struct.unpack_from(">H", b, o + 28 * k + 10)[0] not in layout.kinds
+                                                     for k in range(c))
         elif u.table == 0x0F:
             o, c = struct.unpack_from(">HH", b, 8)
             for k in range(c):
@@ -175,7 +180,7 @@ def main(argv):
 
     total = sum(out.values())
     print(f"{argv[0]}: {len(by) - 1} units, {total} problem(s)")
-    for k, v in sorted(out.items()):
+    for k, v in sorted((+out).items()):
         print(f"  {k}: {v}")
     return 1 if total else 0
 

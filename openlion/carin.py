@@ -295,7 +295,7 @@ def replace_db(img: bytes, db: bytes) -> bytes:
     licensing files, stays byte for byte."""
     f, old = read_db(img)
     if f.size != len(old):
-        raise ValueError("this disc's carindb is packed, and packing isn't written yet")
+        raise ValueError("this disc's carindb is packed: carin_iso.replace_db writes those")
     if len(db) != len(old):
         raise ValueError("carindb must keep its size (relocation not written yet)")
     start = f.lba * SECTOR

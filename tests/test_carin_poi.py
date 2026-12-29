@@ -6,7 +6,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
-from openlion import carin_build as cb, carin_net as cn, carin_poi, carin_search as cs  # noqa: E402
+from openlion import carin_build as cb, carin_layout, carin_net as cn, carin_poi, carin_search as cs  # noqa: E402
 import test_carin_build  # noqa: E402
 
 X, Y = test_carin_build.Network.X, test_carin_build.Network.Y
@@ -24,7 +24,7 @@ def servos(brand, count, east=100, **tags):
     return places(*[(PETROL, east + 10 * k, 20, dict({"brand": brand, "name": f"{brand} {k}"}, **tags)) for k in range(count)])
 
 
-def built(pois):
+def built(pois, kinds=carin_layout.ORIGINAL.kinds):
     """(all units, POI tiles, links) on one street that runs 1 km east from the test spot."""
     net = cn.build_net([test_carin_build.Network().way(1, (1, 0, 0), (2, 1000, 0))])
     levels, tiles, node_levels = cb.build_levels(net, labels, test_carin_build.FakeFactory())
@@ -33,8 +33,42 @@ def built(pois):
     street = levels[6]
     units, _keys, links, _report = carin_poi.build(
         net, tiles, street.on_disc.__contains__, street.chain_of.__getitem__, labels.point, None, pois,
-        0x300000, (frozenset(), ()))
+        0x300000, (frozenset(), ()), kinds=kinds)
     return units, [u for u in units if u.table == 0x06], links
+
+
+class Kinds(unittest.TestCase):
+    """A disc's root lists the kinds of place it has. Asked for any other, the unit stops there and
+    shows none at all (V9.80: error 0x1A8; doc 40)."""
+    BANK, HOSPITAL, DOCTOR, CAR_DEALER = 9, 19, 48, 2
+    V19 = frozenset(carin_layout.ORIGINAL.kinds - {0x17, 0x19, 0x24, 0x2D, 0x3C} | {0x0B, 0x18, 0x1E})
+
+    def kinds_of(self, pois, kinds):
+        _units, tiles, links = built(pois, kinds)
+        return {p.name: p.cat for t in tiles for p in t.pois}, sorted(cat for lists in links.values() for cat, *_ in lists)
+
+    def test_a_kind_the_disc_has_no_more_goes_under_the_one_that_took_its_places(self):
+        pois = places((self.BANK, 100, 20, {"name": "bank"}), (self.HOSPITAL, 200, 20, {"name": "hospital"}),
+                      (self.DOCTOR, 300, 20, {"name": "doctor"}), (PETROL, 400, 20, {"name": "servo"}))
+        self.assertEqual(self.kinds_of(pois, carin_layout.ORIGINAL.kinds)[0],
+                         {"bank": 0x17, "hospital": 0x29, "doctor": 0x2D, "servo": 0x0C})
+        kinds, listed = self.kinds_of(pois, self.V19)
+        self.assertEqual(kinds, {"bank": 0x1E, "hospital": 0x29, "doctor": 0x29, "servo": 0x0C})
+        self.assertEqual(listed, [0x0C, 0x1E, 0x29])            # one list of hospitals and doctors
+
+    def test_car_dealers_keep_their_brands_there(self):
+        dealers = places(*[(self.CAR_DEALER, 100 + 10 * k, 20, {"brand": "Holden", "name": f"dealer {k}"}) for k in range(3)])
+        _units, tiles, _links = built(dealers, self.V19)
+        self.assertEqual({(p.cat, p.brand) for t in tiles for p in t.pois}, {(0x0B, "holden")})
+
+    def test_every_kind_has_a_place_on_every_disc(self):
+        for kind in set(carin_poi.CATEGORY.values()):
+            self.assertIn(kind, carin_layout.ORIGINAL.kinds)
+            self.assertIn(kind if kind in self.V19 else carin_poi.STAND_IN[kind], self.V19)
+
+    def test_the_root_lists_a_discs_kinds(self):
+        root = b"unithead" + struct.pack(">HH", 0x14, 2) + bytes(8) + struct.pack(">HHHHHH", 0x0C, 0x30, 0, 0x1E, 0x31, 0)
+        self.assertEqual(carin_layout.kinds_of_place(root), {0x0C, 0x1E})
 
 
 class Brands(unittest.TestCase):
