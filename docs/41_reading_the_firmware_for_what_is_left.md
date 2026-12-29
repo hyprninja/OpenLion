@@ -74,9 +74,17 @@ minute with no disc in, then insert the new disc. The same when going back, and 
   with nothing refused. Its turn angles match the roads, apart from merged double junctions and U-turns, on genuine discs as on ours. Over the same
   7 trips it gives 86 instructions in 2,406 km on the original and 78 in 2,410 km on ours. Every value it passes on to the announcements
   (`gd_man`) occurs on the genuine discs too.
+- **One junction announced as two.** Of the short roads inside junctions that the original marks (type 9, 13,513 in Melbourne), ours marks about 40%.
+  To see whether a driver would notice, 40 random trips across Melbourne were planned on both and put through `gd_bjl` (33 had a route on each):
+  238 instructions on the original and 219 on ours, with 3 and 8 of them within 60 m of the one before. Looked at one by one, none of the 8 is
+  such a junction. Six are off-ramps that split just before the road, so "keep right" is followed by "turn right".
 - **The positioning program's memory** (`dp`, in `NAVBOOT`). It keeps the roads near the car in at most 32 blocks of 3,072 bytes and drops them all
   when they run out. For the largest square it asks for, about 500 m each way, the densest spots take up to 17 blocks on the original and V19
   and 16 on ours. It finds a road in them by halving, which needs each tile once and its roads in falling order: so in all 3,345 tile lists tried.
+- **How many tiles a grid square lists.** Ours goes past every genuine disc on four counts: 289 street tiles in one square (276 at most on
+  the genuine ones), 63 on level 2 (35), 76 on level 3 (62), and a tile with 11 neighbours (10). The reader looks up each tile singly
+  (`dbq` 0x30244) and chains them in a sorted list of any length (0x56b40). Neither the planner, on two trips, nor any of the reader's
+  requests reads the list of neighbours.
 - **Division by a road's length**, which guidance does without checking for 0: no road on any disc, genuine or ours, has a length of 0.
 - **How much a screen of map takes**: at every street zoom no more than on the genuine discs. Zoomed out, within the range of V14 and V19.
 - **Every field of every street road**, street by street against roads of the same name on the original and V19. That is how the
@@ -96,6 +104,7 @@ Known differences from the genuine discs that the code handles:
 - Traffic messages show their place but aren't tied to roads.
 - V19 marks unsealed roads (0x0400 at a road's +0x18). The other three discs don't, V9.80 doesn't read it, and ours has none.
 - The genuine discs mark roads that seem not to have been fully surveyed (0x8000 at +0x10, inferred: whole holiday towns have it). Ours has none.
+- 98.2% of the directions on level 1 (the widest road map) can be driven both into and out of; 99.2% on the original. Every long trip tried still plans.
 - Lane counts (+0x1C) are on motorways only on the original and on all roads on V19. Ours follows the original.
 
 ## Not covered

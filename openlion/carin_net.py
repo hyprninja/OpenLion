@@ -278,7 +278,8 @@ class Net:
 
     def mark_inside_junctions(self):
         """A short road with both ends on divided roads: at least two of their one-way halves
-        meet it there. 98-99% of the factory's such roads are marked, and few others."""
+        meet it there. 98-99% of the factory's such roads are marked. The factory marks others too, at
+        ordinary crossings, by a rule not worked out; guidance doesn't miss them (doc 41)."""
         halves = collections.Counter()
         divided = [self.cls[s] & 0xF == 4 and self.cls[s] & 0x30 != 0 and self.group[s] < LANE_GROUP
                    for s in range(self.n_segs)]
