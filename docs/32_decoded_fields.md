@@ -80,7 +80,7 @@ Nothing here comes from it.
 | 0x200 | 2, 9 | exit |
 | 0x300 | 3, A | connector |
 
-100% on the original. Bits 0x400 and 0x1000 are rare (≈0.1%) and not decoded.
+100% on the original. Bit 0x400 is an unsealed road on V19 ([doc 41](41_reading_the_firmware_for_what_is_left.md)). Bit 0x1000 is rare and not decoded.
 
 ### Road form (class low nibble), checked against how the roads connect
 
@@ -104,6 +104,10 @@ Nothing here comes from it.
 - 0x10 = traffic flows A to B; 0x20 = B to A. Confirmed with divided roads: Australia
   drives on the left, so the eastbound carriageway is the northern one.
 - J uses the same convention.
+
+### Toll road (class bit 6, 0x40)
+
+What "avoid toll roads" goes by, on all four genuine discs. Ours set it since doc 41.
 
 ### Street-road attribute word (+28)
 
@@ -204,7 +208,7 @@ Nothing here comes from it.
 - ~~0x6C (4, 8, 10-14 or 359) in the street header.~~ Magnetic declination in degrees
   (doc 34).
 - Node flag 0x200 (≈1%; not roundabouts or signals).
-- Road +24 bits 0x400 / 0x1000.
+- Road +24 bit 0x1000.
 - Attribute bits 0x30 / 0xA00 (4 roads).
 
 ## New faults on disc J found by this decoding

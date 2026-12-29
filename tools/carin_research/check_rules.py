@@ -29,6 +29,7 @@ NO_COMPASS = b"\0\0\xFF\xFF"                # V19 only: no correction given
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 0: 0xC000}
 
 
+TOLL = 0x40                                     # road class: what "avoid toll roads" goes by
 DEAD_END = 0x0100                               # node flags: one road here, counting every street
 PAGE = 512
 SECTOR = carin.SECTOR
@@ -539,6 +540,8 @@ def check(path):
         roads, directions = still_joined([m for m in tiles if m.L == L])
         R[f"{level}: roads no banned turn cuts off (99.5% or more)"] = roads
         R[f"{level}: directions that can be driven into and out of (99.1% or more)"] = directions
+        rule("every level marks its toll roads (docs/41)",
+             any(r["cls"] & TOLL for m in tiles if m.L == L for r in m.roads), level)
     check_levels(tiles, rule)
     check_bans(tiles, by, rule)
     check_grids(d, rule)

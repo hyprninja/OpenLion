@@ -14,6 +14,7 @@ software 0910, which we don't have. So this says what V9.80 does. That his unit 
 | Empty squares of the V12 grid had sub-squares that don't divide the square | near the edge the unit reads past the end of the list | V12 | an empty square is a zero, as on the genuine later discs |
 | Two of three points of interest had no street | shown without one | all | they take their road's name, as on the genuine discs |
 | Small towns, leafy suburbs and city motorways weren't marked as in town | the mark sets the speed a street is reckoned at (22 km/h for a back street in town, 40 in the country) and which name leads (street or route number), and guidance is told it at every turn | all | [see below](#in-town-or-not) |
+| No road was marked as a toll road | with "avoid toll roads" on, the planner makes a road with this mark dearer. Without the marks the setting did nothing | all | [see below](#toll-roads) |
 
 ### In town or not
 
@@ -31,6 +32,20 @@ The original's country side is the weaker yardstick: suburbs have been built the
 square, is right for 1 to 2 streets more in every 100. It wasn't worth the extra code.
 
 Motorways take the same test, whatever their sign: the original marks 1,586 km of motorway in town, and the builder marked almost none.
+
+### Toll roads
+
+Bit 0x40 of a road's class byte (+0x0B) says toll road. All four genuine discs have it on 1,300 to 2,900 pieces of road: CityLink and its
+tunnels, EastLink, the Sydney motorways, the Logan and Gateway motorways. The builder now sets it where OpenStreetMap says `toll=yes`,
+on every zoom level. It is a flag of its own, not part of a fixed list of road types: V19 has it with dozens of speeds and forms that the
+original never pairs it with. Planned with V9.80's own planner, with "avoid toll roads" off and then on:
+
+| Trip | Original (2004) | V19 (2012) | Ours before |
+|---|---|---|---|
+| Melbourne Airport to Malvern: km on toll roads | 18.8, then 0 | 18.5, then 0 | same route both times |
+| Ringwood to Frankston | not built yet | 34.0, then 0 | same route both times |
+
+"Avoid ferries" already worked: Melbourne to Hobart changes on ours as it does on the original.
 
 ### The block memory
 
@@ -64,6 +79,8 @@ minute with no disc in, then insert the new disc. The same when going back, and 
   and 16 on ours. It finds a road in them by halving, which needs each tile once and its roads in falling order: so in all 3,345 tile lists tried.
 - **Division by a road's length**, which guidance does without checking for 0: no road on any disc, genuine or ours, has a length of 0.
 - **How much a screen of map takes**: at every street zoom no more than on the genuine discs. Zoomed out, within the range of V14 and V19.
+- **Every field of every street road**, street by street against roads of the same name on the original and V19. That is how the
+  in-town and toll marks were found. What still differs is under [Left as it is](#left-as-it-is).
 - **Every field of every record type** compared across the four genuine discs and ours: where each pointer leads and which values occur.
 - **The answers guidance and positioning work from** (0xC8, 0xC9, 0xDB, 0xD5) at the busiest tiles: road shapes, surroundings and
   the roads near the car are no bigger on ours than on the genuine discs. The longest road (255 points, 2,092 bytes) and the biggest
@@ -77,6 +94,9 @@ Known differences from the genuine discs that the code handles:
   "melbourne" lists only the streets of the suburb of that name, and a route list on ours splits at every suburb.
 - No bridge and tunnel marks on bend points, no second names or route numbers in the street search, no postcodes for points of interest.
 - Traffic messages show their place but aren't tied to roads.
+- V19 marks unsealed roads (0x0400 at a road's +0x18). The other three discs don't, V9.80 doesn't read it, and ours has none.
+- The genuine discs mark roads that seem not to have been fully surveyed (0x8000 at +0x10, inferred: whole holiday towns have it). Ours has none.
+- Lane counts (+0x1C) are on motorways only on the original and on all roads on V19. Ours follows the original.
 
 ## Not covered
 
@@ -91,4 +111,5 @@ Known differences from the genuine discs that the code handles:
 
 - `carin_check.py`: a traffic place points at a street tile that is there, or at none; a square is a whole number of sub-squares across.
 - `check_rules.py`: every street road is in a place with a name (the original: all but 71 of 1,161,715).
+- `check_rules.py`: every zoom level has toll roads (4 of 4 on the original, none on our earlier discs).
 - `carin_envelope.py`: blocks that could be taken for the original's.

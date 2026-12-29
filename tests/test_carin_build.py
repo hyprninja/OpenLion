@@ -584,6 +584,17 @@ class Network(unittest.TestCase):
         self.assertEqual(in_town(farms, highway="motorway", maxspeed="100"), {False})
         self.assertEqual(in_town(suburb, highway="primary", maxspeed="100"), {False})
 
+    def test_toll_roads_are_marked(self):
+        # what the unit's "avoid toll roads" goes by: bit 0x40 (doc 41)
+        toll = dict(highway="motorway", oneway="yes", maxspeed="100")
+        net = cn.build_net([self.way(1, (1, 0, 0), (2, 5000, 0), **toll), self.way(2, (2, 5000, 0), (3, 5300, 0), toll="yes", **toll),
+                            self.way(3, (3, 5300, 0), (4, 9000, 0), toll="no", **toll)])
+        net.group = [1] * 3
+        free, paid, not_paid = net.cls
+        self.assertEqual((free & 0x40, paid, not_paid), (0, free | 0x40, free))
+        cb.even_out_classes(net)
+        self.assertEqual(net.cls, [free, paid, free])       # a short toll road stays one, and its neighbours don't become one
+
     def test_roundabouts_carry_the_factory_junction_type(self):
         # 6 a roundabout, 5 a small one (a ring up to 66 m round), 0 any other road
         def ring(first, size):

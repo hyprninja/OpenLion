@@ -762,9 +762,10 @@ def even_out_classes(net):
     """Speed limits and the town/country estimate change for a few hundred metres at a time,
     and every change cuts a zoomed-out road in two: level 1 had 9,790 mid-road junctions to
     the factory's 4,202 (doc 34). A run shorter than SHORT_RUN takes the type of the longer
-    road beside it. One-way direction, ramps and divided roads stay as they are."""
+    road beside it. One-way direction, ramps, divided and toll roads stay as they are."""
     plain = (0xB, 0xC)
-    alike = lambda o, s: (net.group[o] == net.group[s] and net.cls[o] & 0x30 == net.cls[s] & 0x30
+    fixed = 0x30 | cn.TOLL
+    alike = lambda o, s: (net.group[o] == net.group[s] and net.cls[o] & fixed == net.cls[s] & fixed
                           and (net.cls[o] & 0xF == net.cls[s] & 0xF
                                or (net.cls[o] & 0xF in plain and net.cls[s] & 0xF in plain)))
     for top in (1, 2, 3):

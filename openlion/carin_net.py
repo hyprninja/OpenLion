@@ -134,6 +134,7 @@ SMALL_ROUNDABOUT_METRES = 66
 # turn across them, not two
 INSIDE_JUNCTION = 9
 INSIDE_JUNCTION_METRES = 50
+TOLL = 0x40           # class bit the unit's "avoid toll roads" goes by, on all four genuine discs (doc 41)
 MINOR = {"residential", "unclassified", "living_street", "road", "service", "track"}
 SLIP_TYPE = {0x1: 1, 0x8: 1, 0x2: 2, 0x9: 2, 0x3: 3, 0xA: 3}
 
@@ -168,11 +169,13 @@ def class_code(tags, direction, urban, slip_form=None):
     else:
         form = 0xC if urban or hw in MINOR else 0xB
     dbits = 0x10 if direction > 0 else 0x20 if direction < 0 else 0
-    return factory_class(((0x80 if urban else 0) | speed) << 8 | dbits | form)
+    code = factory_class(((0x80 if urban else 0) | speed) << 8 | dbits | form)
+    return code | TOLL if tags.get("toll") == "yes" else code
 
 
 # Every road class code on the factory disc (all four levels): high byte -> low bytes.
 # A generated code outside this set is moved to the nearest one the unit is known to use.
+# The toll bit goes on afterwards: the 2012 disc has it on many codes the original doesn't (doc 41).
 FACTORY_CLASSES = {
     0x03: (0x3C, 0x3E, 0x0E), 0x0B: (0x1C, 0x0C),
     0x11: (0x11, 0x12, 0x13, 0x14, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x21, 0x22, 0x23, 0x24,
