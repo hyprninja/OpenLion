@@ -5,7 +5,8 @@ like D, E, G, I and K. This went back to how the unit recognises a disc.
 
 **Found:** every disc we have made says it is the original. The unit keeps map blocks from the last
 disc through a disc change and a power-off, and reuses them when the next disc has the same ID.
-**Not yet proven:** that this is why our discs are refused. That needs a car.
+**Not proven, and weaker than first thought:** that this is why our discs are refused. Fresh Start went
+in first after a mains power pull and was refused anyway.
 
 ## What the unit's code does
 
@@ -51,14 +52,32 @@ What separates this from a fault in the map is the order the discs went in:
 - B, D, E and G went in straight after a working disc, and were refused. G has the same grid fault as
   7, 10 and 12, which loaded.
 
-Not known: whether Holden's unit keeps its cache in memory that a power pull clears, and whether
-Fresh Start went in cold. If it did, and a power pull clears the cache, this isn't the cause.
+Against it: Fresh Start went in after a power pull, before any other disc, and was refused. If a power
+pull clears the cache, this isn't the cause. BMW's build can keep the cache in memory or in flash (a
+setting, `save_flash`); which one Holden's unit uses isn't known. 10, 11 and 12 loading cold may
+only mean that their street index was unusable, so no street tile was reached.
+
+## What can mark a disc as bad
+
+In BMW's build only the program that watches the drive, `dbd`, ever does (0x86C). It checks that sector
+16 can be read, the volume names (`NAV_DB`, `CARIN`), the release numbers in `BIBLIOGR` and that the
+map file opens. It doesn't look at the map. All of that is the same on our working and refused
+discs. The other programs contain the routine that sets the status, and none of them calls it.
+
+If Holden's works the same way, a refusal at load comes from something the unit remembers, from an
+address that sends the drive somewhere it can't read, or from the burned disc itself. No disc
+known to be good has been tried since November, and no burned disc has been read back and
+compared with its image.
 
 ## Each disc now gets a number
 
 Fresh Start 3 is the first: 30086 for VIC and TAS. The unit's own code reads it and calls it a
-"changed disc". The next test is that disc, put in straight after the original; only if it's refused,
-again after a power pull.
+"changed disc". Before burning it, three checks that need no new disc:
+
+- Read the burned Fresh Start back on a computer and compare it with its image.
+- Try a disc that worked in November (1, A or C). Refused now: the burning, the blanks or the drive.
+- Put 12 or 7, which loaded cold, in straight after the original. Refused now: what the unit
+  remembers decides it.
 
 `carin_iso.with_own_id` replaces the five digits, and nothing else on the disc. The number comes from
 the map itself, so a rebuilt map, or another state's disc, always looks like a different disc. That
