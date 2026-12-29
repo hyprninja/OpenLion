@@ -60,8 +60,9 @@ only mean that their street index was unusable, so no street tile was reached.
 ## What can mark a disc as bad
 
 In BMW's build only the program that watches the drive, `dbd`, ever does (0x86C). It checks that sector
-16 can be read, the volume names (`NAV_DB`, `CARIN`), the release numbers in `BIBLIOGR` and that the
-map file opens. It doesn't look at the map. All of that is the same on our working and refused
+16 can be read, the volume names (`NAV_DB`, `CARIN`), the release line in `BIBLIOGR`, and that a file
+called `carindb` is listed. It doesn't open the map. This step can't be quite the same in Holden's unit:
+BMW's looks for lines starting `DB-REL` or `BSW-REL`, and our disc has `DB-CA-REL` and `BSW-CA-REL`. All of that is the same on our working and refused
 discs. The other programs contain the routine that sets the status, and none of them calls it.
 
 If Holden's works the same way, a refusal at load comes from something the unit remembers, from an
