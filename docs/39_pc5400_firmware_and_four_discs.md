@@ -88,6 +88,14 @@ Before the fix the Victoria and Tasmania map had 1,088 such places. Three rules 
 
 Left to run on the old map, the unit was still searching after 25 minutes and 37,810 steps.
 
+Two side effects, both measured on the whole-country map (30 December):
+
+- `show_on_levels` leaves 103 short one-way roads on level 1, about 44 m each, that lead nowhere on that level. They do no harm: of 175
+  trips from or to 89 of them, 163 were planned. The other 12 have their other end at a random point, mostly at sea, and all 11 of the roads
+  concerned were reached from elsewhere. 10 of the 11 starting points fail on the original disc too, and the last only needs longer.
+  Joining up the levels once more just moves the roads down again.
+- `without_slip_lanes` also drops 12 right-turn bans of about 17,900, at crossings with an odd shape.
+
 ### Two roads that leave a junction alike
 
 On some trips the planner found a way and then dropped it: no route at all. Perth to Fremantle was one, and 1 in 22 random trips across Perth.

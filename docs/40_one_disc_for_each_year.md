@@ -84,3 +84,21 @@ Our first V19 build kept the old numbers for 27,287 places, and the symbols were
 - The country record and index, rebuilt from what the builder reads, are byte for byte those of the original, V12 and V14. V19's
   differ only in having no New Zealand: our map is Australia.
 - Unpacking V12, V14 and V19 and packing them again gives the same `carindb` and the same disc image, byte for byte.
+
+## The five discs, one by one
+
+Each was built, checked, and put through the PC5400's V9.80 code (30 December 2026). This says that the maps are sound and that this
+unit's code reads them. It doesn't say that a car with older software will: earlier discs passed here and failed in the car.
+
+| | VIC and TAS, 2004 | Australia, 2004 | Australia, 2005 (V12) | Australia, 2007 (V14) | Australia, 2012 (V19) |
+|---|---|---|---|---|---|
+| Trips between towns and suburbs planned | 32 of 32 | 32 of 32 | 32 of 32 | 32 of 32 | 32 of 32 |
+| Of those, followed road by road | 22, none wrong | 22, none wrong | 22, none wrong | 22, none wrong | 22, none wrong |
+| Random city trips planned | 46 of 47 | 159 of 161 | 142 of 144 | 156 of 158 | 166 of 168 |
+| House numbers found | 23,553 of 23,553 | 64,953 of 64,953 | 67,700 of 67,700 | 36,378 of 36,378 | 36,200 of 36,200 |
+| Names typed letter by letter | 48,486, all right | 83,928, all right | 83,472, all right | 77,823, all right | 89,946, all right |
+| Positions matched to a road | 7,500 of 7,500 | 7,500 of 7,500 | 7,500 of 7,500 | 7,500 of 7,500 | 7,500 of 7,500 |
+| Structure problems | 0 | 0 | 0 | 0 | 0 |
+| Licensing tables as on the genuine disc | yes | yes | yes | yes | yes |
+
+The random trips that fail are the same two each time. One starts in the Derwent and one in Botany Bay, and both fail on the original disc.
