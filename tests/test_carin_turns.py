@@ -291,11 +291,102 @@ class WaysRound(unittest.TestCase):
         self.assertNotIn((22, 21), one_way)
 
 
+def divided_crossroads(slip=False, east="primary", gap=20):
+    """Two divided roads crossing, seen from the driver who comes from the north on 31 and may not turn left
+    into 42 (eastbound). The four short roads between the halves (51-54) run round the middle. slip: a
+    slip lane (61) from 30 to 43 cuts the corner. Traffic keeps left."""
+    way = test_carin_build.Network().way
+    one = dict(oneway="yes")
+    ns, ew = dict(one, highway="primary", name="north road"), dict(one, highway=east, name="east road")
+    ne, se, sw, nw = (1, gap, gap), (2, gap, 0), (3, 0, 0), (4, 0, gap)
+    north, off = (10, gap, gap + 40), (11, gap + 40, gap)
+    return [way(30, (12, gap, 900), north, **ns), way(31, north, ne, **ns), way(42, ne, off, **ew),
+            way(43, off, (13, 900, gap), **ew), way(33, se, (14, gap, -900), **ns),
+            way(34, (15, 0, -900), sw, **ns), way(35, nw, (16, 0, 900), **ns),
+            way(44, (17, 900, 0), se, **ew), way(45, sw, (18, -900, 0), **ew), way(46, (19, -900, gap), nw, **ew),
+            way(51, ne, se, **ns), way(52, se, sw, **ew), way(53, sw, nw, **ns), way(54, nw, ne, **ew)] + (
+            [way(61, north, off, highway=f"{east}_link", oneway="yes")] if slip else [])
+
+
+class RoundTheMiddle(unittest.TestCase):
+    """The unit refuses a banned road not only at the corner but over any marked roads that follow it
+    (rpmod 0x47910, doc 39), so both must hold on every level a route can take."""
+    NO_LEFT = (False, 31, 1, 42)
+
+    def test_a_slip_lane_makes_the_corner_ban_needless(self):
+        # factory: 677 of the 703 such corners with a slip lane carry no ban
+        net, ways, bans = bans_of(divided_crossroads(slip=True), self.NO_LEFT)
+        self.assertEqual(ways, [(31, 42)])
+        self.assertEqual(carin_turns.without_slip_lanes(net, bans), set())
+
+    def test_without_a_slip_lane_the_ban_stays(self):
+        net, _ways, bans = bans_of(divided_crossroads(), self.NO_LEFT)
+        self.assertEqual(carin_turns.without_slip_lanes(net, bans), bans)
+
+    def test_a_slip_lane_at_a_plain_crossroads_leaves_the_ban(self):
+        # factory: 16,970 of its bans have a slip lane beside them; only the round-the-middle ones go
+        way = test_carin_build.Network().way
+        ways = [way(1, (2, 0, 900), (3, 0, 40)), way(2, (3, 0, 40), (1, 0, 0)), way(3, (1, 0, 0), (4, 40, 0)),
+                way(4, (4, 40, 0), (5, 900, 0)), way(5, (1, 0, 0), (6, 0, -900)), way(6, (3, 0, 40), (4, 40, 0))]
+        net, _ways, bans = bans_of(ways, (False, 2, 1, 3))
+        self.assertEqual(carin_turns.without_slip_lanes(net, bans), bans)
+
+    def test_a_long_way_round_is_no_slip_lane(self):
+        way = test_carin_build.Network().way
+        ways = divided_crossroads() + [way(61, (10, 20, 60), (20, 400, 400)), way(62, (20, 400, 400), (11, 60, 20))]
+        net, _ways, bans = bans_of(ways, self.NO_LEFT)
+        self.assertEqual(carin_turns.without_slip_lanes(net, bans), bans)
+
+    def test_the_gap_a_ban_reaches_across_is_marked(self):
+        # factory: 7,815 of 7,817 are across marked roads only; without the mark the unit lets the turn through
+        way = test_carin_build.Network().way
+        plain = [way(1, (1, -900, 0), (2, 0, 0)), way(2, (2, 0, 0), (3, 0, 30)), way(3, (3, 0, 30), (4, -900, 30)),
+                 way(4, (2, 0, 0), (5, 900, 0)), way(5, (3, 0, 30), (6, 900, 30))]
+        net, ways, bans = bans_of(plain, (False, 1, (2,), 3))
+        self.assertEqual(ways, [(1, 3)])
+        self.assertEqual({net.junction[s] for s in range(net.n_segs)}, {0})
+        carin_turns.mark_gaps(net, bans)
+        self.assertEqual([net.way[s] for s in range(net.n_segs) if net.junction[s] == cn.INSIDE_JUNCTION], [2])
+
+    def test_a_roundabout_keeps_its_own_mark(self):
+        way = test_carin_build.Network().way
+        ring = dict(junction="roundabout", oneway="yes")
+        ways = [way(1, (1, -900, 0), (2, 0, 0)), way(2, (2, 0, 0), (3, 0, 30), **ring),
+                way(3, (3, 0, 30), (2, 0, 0), **ring), way(4, (3, 0, 30), (4, 900, 30))]
+        net, ways, bans = bans_of(ways, (False, 1, (2,), 4))
+        self.assertEqual(ways, [(1, 4)])
+        carin_turns.mark_gaps(net, bans)
+        self.assertNotIn(cn.INSIDE_JUNCTION, net.junction)
+
+    def test_a_banned_road_is_on_every_level_a_route_could_come_round_to_it(self):
+        # the main road and the middle on level 1, the banned road on level 3 only: level 1 would send a car
+        # round the middle, and the unit then finds no way to drive that (Geelong, doc 39)
+        net, _ways, bans = bans_of(divided_crossroads(east="tertiary"), self.NO_LEFT)
+        seg = {way: s for s, way in enumerate(net.way)}
+        for s in range(net.n_segs):
+            net.junction[s] = cn.INSIDE_JUNCTION if net.way[s] in (51, 52, 53, 54) else 0
+            net.group[s] = 3 if net.way[s] in (42, 43, 44, 45, 46) else 1
+        carin_turns.show_on_levels(net, bans)
+        self.assertEqual(net.group[seg[42]], 1)
+        self.assertEqual({net.group[seg[w]] for w in (43, 44, 45, 46)}, {3})
+
+    def test_only_levels_that_have_the_way_round_need_the_banned_road(self):
+        net, _ways, bans = bans_of(divided_crossroads(east="tertiary"), self.NO_LEFT)
+        seg = {way: s for s, way in enumerate(net.way)}
+        for middle, expected in ((2, 2), (3, 3), (4, 3)):
+            for s in range(net.n_segs):
+                net.junction[s] = cn.INSIDE_JUNCTION if net.way[s] in (51, 52, 53, 54) else 0
+                net.group[s] = middle if net.way[s] in (51, 52, 53, 54) else 3 if net.way[s] in (42, 43) else 1
+            carin_turns.show_on_levels(net, bans)
+            self.assertEqual(net.group[seg[42]], expected)
+
+
 class InTheTiles(unittest.TestCase):
     """What the unit reads back: for each level, (road left, end it is left by, banned road)."""
 
     def written(self, ways, *restrictions):
         net, _ways, net.bans = bans_of(ways, *restrictions)
+        carin_turns.mark_gaps(net, net.bans)
         labels = lambda s: ("testville", "test state")
         _levels, tiles, node_levels = cb.build_levels(net, labels, test_carin_build.FakeFactory())
         for rec in tiles.values():
@@ -366,6 +457,16 @@ class InTheTiles(unittest.TestCase):
             _levels, tiles, _nodes = cb.build_levels(net, labels, test_carin_build.FakeFactory())
             count[len(bans)] = [sum(len(r.pieces) for k, r in tiles.items() if k[0] == lv) for lv in (3, 6)]
         self.assertEqual(count[1], count[0])
+
+    def test_a_ban_across_a_gap_is_on_every_level_that_has_the_gap(self):
+        # nothing else meets the road where the gap starts, so the two would be drawn as one road
+        way = test_carin_build.Network().way
+        road = dict(name="divided road", oneway="yes", highway="primary")
+        ways = [way(21, (1, -9000, 0), (2, 0, 0), **road), way(25, (2, 0, 0), (5, 0, 20), **road),
+                way(24, (5, 0, 20), (6, -9000, 20), **road), way(26, (5, 0, 20), (7, 0, 9000), name="side street")]
+        rows = self.written(ways, (False, 21, (25,), 24))
+        self.assertEqual({level: [(came, to) for came, _at, to in found] for level, found in rows.items()},
+                         {level: [(21, 24)] for level in (2, 3, 6)})
 
     def test_a_road_carries_at_most_three(self):
         way = test_carin_build.Network().way

@@ -19,11 +19,12 @@ import unicodedata
 
 from . import osm_import
 
-OX, OY = 0x2A518800, 0xEE924000 - (1 << 32)    # world origin (root bbox)
+OX, OY = 0x2A518800, 0xEE924000 - (1 << 32)    # world origin (root bbox) of the 2004 disc; use_world() sets another's
 WORLD = 0x18000000
 Q = 64                                          # tile coordinate step
 EDGE_GRID = 0x6000                              # every tile edge is a multiple of this (the
                                                 # smallest tile is 0xC000 x 0x6000)
+SMALLEST_EDGE = 64                              # of a street-level grid cell's side
 
 SKIP = {"track", "busway", "service"}
 LANE_GROUP = 5          # off the disc, unless carin_connect needs the road to join up streets
@@ -356,8 +357,21 @@ class Net:
 
 
 # the database's world box in deg * 1e5 (Cocos Islands fall outside it, to the west)
-WORLD_5 = (round((OX * 1.8e-7 - 30) * 1e5) + 1, round(OY * 1.8e-7 * 1e5) + 1,
-           round(((OX + WORLD) * 1.8e-7 - 30) * 1e5) - 1, round((OY + WORLD) * 1.8e-7 * 1e5) - 1)
+def world_box():
+    return (round((OX * 1.8e-7 - 30) * 1e5) + 1, round(OY * 1.8e-7 * 1e5) + 1,
+            round(((OX + WORLD) * 1.8e-7 - 30) * 1e5) - 1, round((OY + WORLD) * 1.8e-7 * 1e5) - 1)
+
+
+WORLD_5 = world_box()
+
+
+def use_world(world, street_cell):
+    """Work in the square (x, y, size) another disc's grids cover, with its street-level grid cell.
+    Called once, before anything is placed: a point's position is rounded to that square's steps."""
+    global OX, OY, WORLD, WORLD_5, EDGE_GRID
+    OX, OY, WORLD = world
+    WORLD_5 = world_box()
+    EDGE_GRID = street_cell // SMALLEST_EDGE
 
 
 # Longer OSM roads get pass-through nodes. The unit counts a road's points, both ends included,

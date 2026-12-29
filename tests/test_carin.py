@@ -123,14 +123,14 @@ class PackedMap(unittest.TestCase):
             carin.replace_db(iso_with([(b"carindb", packed(sample_db()))]), sample_db())
 
 
-class BuildFromANewerDisc(unittest.TestCase):
+class BuildFromAnUnknownDisc(unittest.TestCase):
     def test_the_builder_says_it_cannot(self):
-        text = b"CD-ID  21373\rDB-CA-REL  34\rBSW-CA-REL 11\r"
+        text = b"CD-ID  999\rDB-CA-REL  36\rBSW-CA-REL 11\r"
         with tempfile.TemporaryDirectory() as folder:
-            disc, out = os.path.join(folder, "v19.iso"), os.path.join(folder, "out.iso")
+            disc, out = os.path.join(folder, "later.iso"), os.path.join(folder, "out.iso")
             with open(disc, "wb") as f:
                 f.write(iso_with([(b"BIBLIOGR", text), (b"carindb", packed(sample_db()))]))
-            with self.assertRaisesRegex(SystemExit, "V19"):
+            with self.assertRaisesRegex(SystemExit, "release 36"):
                 carin_build.main([disc, out, "--roads", "unused"])
             self.assertFalse(os.path.exists(out))
 

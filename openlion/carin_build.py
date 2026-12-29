@@ -22,6 +22,7 @@ import zlib
 
 from . import carin
 from . import carin_connect
+from . import carin_layout
 from . import carin_net as cn
 from . import carin_numbers
 from . import carin_tile as ct
@@ -38,6 +39,7 @@ STORED_TILES = False
 # detail-level shape tolerance in tile steps (1 step = 64 units, about 1.3 m)
 DETAIL_SHAPE_TOL = 1.5
 EMPTY = "empty"
+NO_CELL = 0             # what later discs have in a grid for an empty cell; the 2004 disc has an empty unit
 
 
 def log(msg, t0=[time.time()]):
@@ -51,7 +53,8 @@ class Factory:
         self.db = db
         self.units = carin.units(db)
         self.by = {u.off: u for u in self.units}
-        self.root = carin.decode(db, self.by[0xC00])
+        self.layout = carin_layout.Layout.of(db)
+        self.root = carin.decode(db, self.by[self.layout.root])
         self._grids = {}
 
     def raw(self, addr):
@@ -60,9 +63,19 @@ class Factory:
 
     def layer(self, i):
         """Root entry i: (t08 address, level, scale)."""
-        a, = struct.unpack_from(">I", self.root, 0x10 + 24 * i)
-        lvl, sc = struct.unpack_from(">HH", self.root, 0x10 + 24 * i + 20)
+        at = self.layout.layers + self.layout.layer_size * i
+        a, = struct.unpack_from(">I", self.root, at)
+        lvl, sc = struct.unpack_from(">HH", self.root, at + 20)
         return a, lvl, sc
+
+    def grid_pages(self, i):
+        """The page count of a grid's units in the root. Only a grid of several units needs it: a
+        single one can be shorter than the map's cells once were, so it counts as a full one."""
+        return max(self.layer(i)[0] & 0xFF, GridUnit.PAGES)
+
+    def street_cell(self):
+        """Side of a street-level grid cell."""
+        return struct.unpack_from(">I", self.raw(self.layer(0)[0]), 12)[0]
 
     def grid(self, i):
         """Root entry i -> (cell size, [t09 address per cell], [t08 units])."""
@@ -88,6 +101,8 @@ class Factory:
         cx, cy = (x - cn.OX) // cell, (y - cn.OY) // cell
         if not (0 <= cx < n and 0 <= cy < n):
             return None
+        if cells[cx * n + cy] == NO_CELL:
+            return None
         b = self.raw(cells[cx * n + cy])
         (o0, m), (_o1, k) = struct.unpack_from(">HH", b, 8), struct.unpack_from(">HH", b, 12)
         sub = struct.unpack_from(">I", b, 16)[0]
@@ -110,6 +125,8 @@ class Factory:
         n = carin_world() // cell
         xs, ys = [], []
         for i, a in enumerate(cells):
+            if a == NO_CELL:
+                continue
             b = self.raw(a)
             if struct.unpack_from(">H", b, 14)[0]:
                 xs.append(i // n)
@@ -124,7 +141,7 @@ class Factory:
         lo = None
         for i in (5, 6, 7, 9, 10, 11):
             _cell, cells, units = self.grid(i)
-            for a in set(cells) | set(units):
+            for a in (set(cells) | set(units)) - {NO_CELL}:
                 o = (a >> 8) << 8
                 lo = o if lo is None else min(lo, o)
                 if a in cells:
@@ -220,8 +237,14 @@ class GridUnit:
     """0x08: a run of cell-unit addresses (x-major over the world)."""
 
     # The unit works out where a cell's address is from the page count in the root: every grid
-    # unit is that far from the last and holds (48 pages x 512 - 16) / 4 cells (doc 36)
-    PER_UNIT = 6140
+    # unit is that far from the last and holds (48 pages x 512 - 16) / 4 cells (doc 36).
+    # V19 has 64 pages
+    PAGES = 48
+
+    @staticmethod
+    def per_unit(pages):
+        return (pages * PAGE - 0x10) // 4
+
     # Zlib in the factory's own slots, as on disc A, which works in the car
     compress = True
     force_zlib = True
@@ -241,7 +264,7 @@ class GridUnit:
         return bytes(out)
 
 
-def make_grid(layer, cell, tiles):
+def make_grid(layer, cell, tiles, pages=GridUnit.PAGES):
     """tiles: [tile key (level, rect)] -> (grid units, cell units). As on the factory, every
     run of empty cells (x-major) gets an empty unit of its own, and an empty cell of levels
     1-3 keeps a sub-grid no coarser than 0x300000 (doc 31, 2.13)."""
@@ -266,8 +289,8 @@ def make_grid(layer, cell, tiles):
                 run.key = ("cell", layer, EMPTY, len(empties))
                 empties.append(run)
             keys.append(run.key)
-    grids = [GridUnit(layer, i, cell, keys[i:i + GridUnit.PER_UNIT])
-             for i in range(0, len(keys), GridUnit.PER_UNIT)]
+    per_unit = GridUnit.per_unit(pages)
+    grids = [GridUnit(layer, i, cell, keys[i:i + per_unit]) for i in range(0, len(keys), per_unit)]
     return grids, list(cells.values()) + empties
 
 
@@ -323,11 +346,16 @@ def join_up(net, labels, states):
     join_turns(net)
     face_one_way(net)
     even_out_classes(net)
+    raised = carin_turns.show_on_levels(net, carin_turns.settle(net, net.bans, streets_of(net)))
+    log(f"banned turns: {raised:,} roads moved up to the levels that have a way round to them")
 
 
 def join_turns(net):
-    streets = {s for s in range(net.n_segs) if net.group[s] <= carin_connect.STREET_GROUP}
-    carin_connect.join_turns(net, carin_turns.settle(net, net.bans, streets), log)
+    carin_connect.join_turns(net, carin_turns.settle(net, net.bans, streets_of(net)), log)
+
+
+def streets_of(net):
+    return {s for s in range(net.n_segs) if net.group[s] <= carin_connect.STREET_GROUP}
 
 
 def level_segs(net, lv, excl=frozenset()):
@@ -349,6 +377,13 @@ def cut_long(net, chains, num):
     return out
 
 
+def biggest_tile(cell, most):
+    """The biggest tile a grid cell halves into that is no bigger than `most`."""
+    while cell > most:
+        cell //= 2
+    return cell
+
+
 def build_levels(net, labels, factory, excl=None):
     """Chains are made coarsest first, each level breaking its roads wherever a coarser level
     has a road end, so every coarse node is a node of every finer level. Tiles are made
@@ -359,7 +394,7 @@ def build_levels(net, labels, factory, excl=None):
     levels = {}
     for num, table, maxg, max_size, _min, detail, budget in cw.LEVELS:
         cell = factory.grid_cached(root_entry[num])[0]
-        levels[num] = LevelInfo(num, table, maxg, min(max_size, cell), max(cell // 32, 0xC000), detail,
+        levels[num] = LevelInfo(num, table, maxg, biggest_tile(cell, max_size), cell // 32, detail,
                                 budget, cell, root_entry[num])
     bans = carin_turns.settle(net, net.bans, set(level_segs(net, levels[6], (excl or {}).get(6, frozenset()))))
     # -- chains, coarsest first ------------------------------------------------------
@@ -375,7 +410,9 @@ def build_levels(net, labels, factory, excl=None):
                                  and net.urban[o] == net.urban[s] and net.junction[o] == net.junction[s]
                                  and labels(o) == labels(s))
         else:
-            same = None
+            # a road marked as inside a junction would lose its mark in one with another
+            same = lambda o, s: (net.cls[o] == net.cls[s] and net.group[o] == net.group[s]
+                                 and net.junction[o] == net.junction[s])
         # two roads with a banned turn between them must not become one. Where they are apart, the
         # way between them is only sure to be there on the street level: elsewhere there may be no
         # turn to ban, and nothing to break the roads for
@@ -1148,7 +1185,7 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
     grids = {}
     for num in (1, 2, 3, 6):
         lv = levels[num]
-        g, cells = make_grid(num, lv.cell, [k for k in tiles if k[0] == num])
+        g, cells = make_grid(num, lv.cell, [k for k in tiles if k[0] == num], factory.grid_pages(lv.root_entry))
         grids[lv.root_entry] = g
         units += g + cells
     # POI layer: every cell empty (or, with keep_poi, the factory's own POI layer
@@ -1160,14 +1197,14 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
         poi_cell = factory.grid_cached(1)[0]
         pu, ptiles, poi_links, report = carin_poi.build(
             net, tiles, lambda seg: seg in lv.on_disc, lambda seg: lv.chain_of[seg], labels.point,
-            states, poi_cache, poi_cell, airports, progress=log)
+            states, poi_cache, poi_cell, airports, progress=log, header=factory.layout.header)
         log("POIs: " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
-        g, cells = make_grid("poi", poi_cell, ptiles)
+        g, cells = make_grid("poi", poi_cell, ptiles, factory.grid_pages(1))
         grids[1] = g
         units += pu + g + cells
     elif not keep_poi:
         poi_cell = factory.grid_cached(1)[0]
-        g, cells = make_grid("poi", poi_cell, [])
+        g, cells = make_grid("poi", poi_cell, [], factory.grid_pages(1))
         grids[1] = g
         units += g + cells
     build_db.poi_links = poi_links
@@ -1175,16 +1212,16 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
 
 
 def patch_root(factory, db, grids):
-    u = factory.by[0xC00]
+    u = factory.by[factory.layout.root]
     root = bytearray(carin.decode(db, u))
     for entry, g in grids.items():
-        struct.pack_into(">I", root, 0x10 + 24 * entry, g[0])
+        struct.pack_into(">I", root, factory.layout.layers + factory.layout.layer_size * entry, g[0])
     return carin.encode_in_place(u, bytes(root))
 
 
 # the factory's order on the disc: place search first, then streets, POIs and the map from the
 # street level up, each level's grid cells ahead of its tiles
-DISC_ORDER = (0x0D, 0x0C, 0x0F, 0x0E, 0x11, 0x10, ("cell", "poi"), 0x06, ("cell", 6), 0x04, 0x00,
+DISC_ORDER = (0x0D, 0x0C, 0x0F, 0x0E, carin_layout.NUMBER_TABLE, 0x11, 0x10, ("cell", "poi"), 0x06, ("cell", 6), 0x04, 0x00,
               ("cell", 3), 0x03, ("cell", 2), 0x02, ("cell", 1), 0x01)
 
 
@@ -1196,7 +1233,7 @@ def disc_order(unit, order=DISC_ORDER):
     return order.index(("cell", unit.key[1]) if unit.table == 0x09 else unit.table)
 
 
-BASE_MAP_RELEASE = 27    # the 2004 disc's table layout, the only one this builder writes
+MAP_RELEASES = (27, 32, 34)     # the layouts of the 2004 disc, V12, and V14 and V19: those the builder knows
 
 
 def main(argv=None):
@@ -1235,11 +1272,13 @@ def main(argv=None):
     STORED_TILES, DETAIL_SHAPE_TOL = a.stored_tiles, a.detail_tol
     img = open(a.iso, "rb").read()
     base = carin.edition(img)
-    if base.map_release != BASE_MAP_RELEASE:
-        raise SystemExit(f"this is the {base.name} disc (map release {base.map_release}). Building needs the "
-                         f"original 2004 disc (release {BASE_MAP_RELEASE}): the newer layouts can be read, not written yet.")
+    if base.map_release not in MAP_RELEASES:
+        raise SystemExit(f"this disc ({base.name}) has map release {base.map_release}. "
+                         f"The builder knows {', '.join(map(str, MAP_RELEASES))}.")
     _f, db = carin.read_db(img)
     factory = Factory(db)
+    cn.use_world(factory.layout.world, factory.street_cell())
+    log(f"base disc: {base.name}, map release {base.map_release}")
     log("reading OSM roads")
     c = pickle.load(open(a.roads, "rb"))
     bbox = tuple(int(v * 1e5) for v in a.bbox) if a.bbox else None
@@ -1256,6 +1295,9 @@ def main(argv=None):
     del c, lanes
     net.bans = carin_turns.resolve(net, restrictions)
     log(f"banned turns: {len(net.bans):,} from {len(restrictions):,} signs")
+    carin_turns.mark_gaps(net, net.bans)
+    net.bans = carin_turns.without_slip_lanes(net, net.bans)
+    log(f"banned turns: {len(net.bans):,} without those a slip lane takes at a crossroads of divided roads")
     log(f"network: {net.n_segs:,} roads, {len(net.x):,} nodes")
     labels = make_labels(net, boundaries)
     join_up(net, labels, states)
@@ -1290,11 +1332,12 @@ def main(argv=None):
         log(f"keeping factory POI layer {poi[0]:#x}..{poi[1]:#x}")
     fixed.sort()
     log(f"laying out {len(units):,} units; fixed block from {fixed[0][0]:#x}")
-    new, place = assemble(factory, units, fixed, carin_search.START)
+    new, place = assemble(factory, units, fixed, factory.layout.start)
     grid_addr = {e: [(place[g.key][0] >> 8) << 8 | place[g.key][1] for g in gs] for e, gs in grids.items()}
     new = bytearray(new)
-    new[0xC00:0xE00] = patch_root(factory, new, grid_addr)
-    log("root unit identical to the factory's: " + str(new[0xC00:0xE00] == db[0xC00:0xE00]))
+    root = slice(factory.layout.root, factory.layout.country_index)
+    new[root] = patch_root(factory, new, grid_addr)
+    log("root unit identical to the factory's: " + str(new[root] == db[root]))
     new = carin_search.patch_fixed(factory, new, place)
     over = sum(1 for pos, _p in place.values() if pos >= len(db))
     log(f"carindb: {len(new):,} bytes ({len(db):,} before); {over:,} units past the licensing block")

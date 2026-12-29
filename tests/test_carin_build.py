@@ -4,6 +4,7 @@ Synthetic data only.
   python -m unittest discover -s tests -p "test_*.py"
 """
 import collections
+import dataclasses
 import math
 import os
 import struct
@@ -13,7 +14,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openlion import carin, carin_build as cb, carin_iso, carin_net as cn  # noqa: E402
-from openlion import carin_connect, carin_poi, carin_search as cs, carin_tile as ct  # noqa: E402
+from openlion import carin_connect, carin_layout, carin_poi, carin_search as cs, carin_tile as ct  # noqa: E402
 from openlion import carin_write as cw  # noqa: E402
 import test_carin  # noqa: E402
 
@@ -985,17 +986,137 @@ class NationwideList(unittest.TestCase):
 
     def test_country_record_layout(self):
         # as on the factory: count and offset twice, 12 bytes a list, then an entry that only
-        # says where the last list's brands end (none: they start and end at 0x98)
-        record = bytearray(b"\xff" * 0x98) + b"australia\0"
-        cs.write_country_lists(record, [(0x34, ("unit", 24, 8), [])], lambda key: 0x01DB2812)
-        self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0x5C, 1))
-        self.assertEqual(struct.unpack_from(">HH", record, 0x48), (0x5C, 1))
-        self.assertEqual(record[0x5C:0x68].hex(), "01db28120018000800340098")
-        self.assertEqual(record[0x68:0x74].hex(), "000000000000000000000098")
-        self.assertEqual(record[0x74:0x98], bytes(36))
-        cs.write_country_lists(record, [], None)
+        # says where the last list's brands end (none: they start and end at the strings)
+        old = country_unit(carin_layout.ORIGINAL)
+        trie = (("index",), 12, 27)
+        lists = [(0x34, ("unit", 24, 8), []), (0x3C, ("unit", 120, 1), [])]
+        address = {("index",): 0x1202, "unit": 0x01DB2812}.get
+        record = cs.country_record(carin_layout.ORIGINAL, old, trie, lists, address)
+        self.assertEqual(len(record), len(old))
+        self.assertEqual(struct.unpack_from(">IHH", record, 0x30), (0x1202, 12, 27))
+        self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0x5C, 2))
+        self.assertEqual(struct.unpack_from(">HH", record, 0x48), (0x5C, 2))
+        self.assertEqual(record[0x5C:0x68].hex(), "01db28120018000800340080")
+        self.assertEqual(record[0x74:0x80].hex(), "000000000000000000000080")
+        self.assertEqual(record[0x80:].rstrip(b"\0"), b"australia")
+        self.assertEqual(struct.unpack_from(">H", record, 0x28)[0], 0x80)
+        record = cs.country_record(carin_layout.ORIGINAL, old, trie, [], address)
         self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0, 0))
-        self.assertEqual(record[0x5C:0x8C], bytes(48))
+        self.assertEqual(struct.unpack_from(">HH", record, 0x48), (0, 0))
+
+    def test_a_country_the_map_does_not_cover_goes(self):
+        # V19 lists New Zealand after Australia, each under its name in several languages
+        layout = LATER
+        old = country_unit(layout, ("australia", "australie"), ("new zealand",))
+        record = cs.country_record(layout, old, (("index",), 12, 27), [], lambda key: 0x1402)
+        (names, count), (country, countries) = struct.unpack_from(">HH", record, 8), struct.unpack_from(">HH", record, 12)
+        self.assertEqual((names, count, country, countries), (0x30, 2, 0x40, 1))
+        text = [struct.unpack_from(">H", record, names + 8 * k)[0] for k in range(count)]
+        self.assertEqual([record[t:record.index(b"\0", t)] for t in text], [b"australia", b"australie"])
+        index = b"unithead" + struct.pack(">HH", 12, 2) + struct.pack(">IBBHHHIBBHHH", 0x1201, 97, 1, 0x30, 2, 0,
+                                                                     0x1201, 110, 1, 0x40, 1, 0)
+        kept = cs.country_index(layout, index.ljust(512, b"\0"))
+        self.assertEqual(kept.rstrip(b"\0"), (index[:8] + struct.pack(">HH", 12, 1) + index[12:24]).rstrip(b"\0"))
+
+
+LATER = dataclasses.replace(carin_layout.ORIGINAL, header=0x30, place_size=24, country_size=56, street_size=8, numbers_apart=True)
+
+
+def country_unit(layout, *countries):
+    """A country record as on a disc: each country under its names."""
+    countries = countries or (("australia",),)
+    names = [(name, k) for k, group in enumerate(countries) for name in group]
+    first = layout.header + 8 * len(names)
+    strings_at = first + layout.country_size * len(countries)
+    head, strings = bytearray(b"unithead".ljust(layout.header, b"\0")), b""
+    struct.pack_into(">HHHH", head, 8, layout.header, len(names), first, len(countries))
+    for name, k in names:
+        head += struct.pack(">HHHH", strings_at + len(strings), 2, 0, first + layout.country_size * k)
+        strings += name.encode() + b"\0"
+    return bytes(head + bytes(layout.country_size * len(countries)) + strings).ljust(512, b"\0")
+
+
+class LaterLayout(unittest.TestCase):
+    """Search units as V12, V14 and V19 have them (doc 40)."""
+    ROAD, OTHER = ((5, 6), "tile", 1000, 2, (2, 8, 1, 7)), ((7, 8), "far tile", 2000, 1, cs.carin_numbers.NO_RANGE)
+
+    def streets(self, layout, *runs):
+        unit = cs.RecordUnit(("t0e", 0), 0x0E, layout)
+        unit.next = ("t0e", 1)
+        offsets = [unit.add((f"street {k}", 2, "", list(r))) for k, r in enumerate(runs)]
+        self.assertEqual(offsets, [layout.header + 8 * k for k in range(len(runs))])
+        return unit
+
+    def test_later_headers_are_longer_and_the_chain_is_at_their_end(self):
+        raw = self.streets(LATER, [self.ROAD])
+        cs.number_units([raw])
+        raw = raw.logical(lambda key: 0x77_01 if key == ("t0e", 1) else 0x55_01, bytes(8))
+        self.assertEqual(struct.unpack_from(">HHHH", raw, 8), (0x30, 1, 0x38, 1))
+        self.assertEqual(struct.unpack_from(">II", raw, 0x28), (0x7701, 0))
+
+    def test_2005_street_records_have_a_spare_word(self):
+        layout = dataclasses.replace(LATER, street_size=6, numbers_apart=False)
+        raw = self.streets(layout, [self.ROAD], [self.OTHER]).logical(lambda key: 0x5501, bytes(8))
+        s1, _n, s2, runs = struct.unpack_from(">4H", raw, 12)
+        self.assertEqual((s2 - s1, runs), (12, 2))
+        self.assertEqual([struct.unpack_from(">HBBH", raw, s1 + 6 * k) for k in range(2)], [(s2, 1, 1, 0), (s2 + 24, 1, 0, 0)])
+        self.assertEqual(struct.unpack_from(">iiHHHHIHH", raw, s2), (5, 6, 2, 8, 1, 7, 0x5501, 1000, 2))
+
+    def test_from_2007_the_runs_are_in_their_own_table(self):
+        unit = self.streets(LATER, [self.ROAD, self.OTHER], [self.OTHER])
+        table, = cs.number_units([unit])
+        raw = unit.logical(lambda key: {("t29", 0): 0x9901}.get(key, 0), bytes(8))
+        s1, s6 = struct.unpack_from(">H", raw, 12)[0], struct.unpack_from(">HH", raw, 0x20)
+        self.assertEqual(s6, (s1 + 16, 1))
+        self.assertEqual(struct.unpack_from(">I", raw, s6[0])[0], 0x9901)
+        # where the first run is, its lowest bit saying the street has numbers; then how many
+        self.assertEqual([struct.unpack_from(">4H", raw, s1 + 8 * k) for k in range(2)],
+                         [(s6[0], 0x14 | 1, 2, 0), (s6[0], 0x34, 1, 0)])
+        raw = table.logical(lambda key: 0x5501, bytes(8))
+        self.assertEqual(struct.unpack_from(">HHII", raw, 8), (0x14, 3, 0, 0))
+        self.assertEqual(struct.unpack_from(">4HIHH", raw, 0x14), (2, 8, 1, 7, 0x5501, 1000, 2))
+        self.assertEqual(len(raw), table.size_bytes())
+
+    def test_a_street_can_run_on_into_the_next_unit_of_numbers(self):
+        most = cs.NumberUnit.MOST_RUNS
+        unit = self.streets(LATER, [self.ROAD] * (most - 1), [self.ROAD] * 3, [self.OTHER])
+        first, second = cs.number_units([unit])
+        self.assertEqual((len(first.runs), len(second.runs), first.next, second.prev), (most, 3, second.key, first.key))
+        self.assertEqual([(u.key, offset, count) for u, offset, count in unit.ranges],
+                         [(first.key, 0x14, most - 1), (first.key, 0x14 + 16 * (most - 1), 3), (second.key, 0x14 + 32, 1)])
+        # a street starting where the first unit is full starts in the second, not past the end
+        unit = self.streets(LATER, [self.ROAD] * most, [self.OTHER])
+        _first, second = cs.number_units([unit])
+        self.assertEqual(unit.ranges[1][:2], (second, 0x14))
+
+    def test_place_records_have_a_spare_word_pair(self):
+        unit = cs.RecordUnit(("t0c", 0), 0x0C, LATER)
+        for name in ("aville", "bville"):
+            unit.add((name, 2, "victoria", ("streets", 12, 3, "tile", 900, [])))
+        raw = unit.logical(lambda key: 0x5501, bytes(8))
+        s1 = struct.unpack_from(">H", raw, 12)[0]
+        self.assertEqual([struct.unpack_from(">IHHHHIHHI", raw, s1 + 24 * k) for k in range(2)],
+                         [(0x5501, 12, 3, 0, 0, 0x5501, 900, 0, 0)] * 2)
+        self.assertEqual(len(raw), unit.size_bytes())
+
+    def test_grid_units_hold_what_the_root_says(self):
+        # V19's have 64 pages, the others' 48
+        grids, _cells = cb.make_grid(6, 0x180000, [], 64)
+        self.assertEqual({len(g.keys) for g in grids[:-1]}, {8188})
+
+    def test_tiles_are_halves_of_the_grid_cell(self):
+        self.assertEqual([cb.biggest_tile(cell, 0x300000) for cell in (0x140000, 0x300000, 0xA00000, 0x1800000)],
+                         [0x140000, 0x300000, 0x280000, 0x300000])
+
+    def test_another_discs_world(self):
+        before = cn.OX, cn.OY, cn.WORLD
+        self.addCleanup(cn.use_world, before, 0x180000)
+        cn.use_world((0x23C31000, 0xEB94E000 - (1 << 32), 0x28000000), 0x140000)
+        x, y = cn.to_carin(14500000, -3780000)
+        self.assertEqual(((x - 0x23C31000) % 64, (y - (0xEB94E000 - (1 << 32))) % 64), (0, 0))
+        self.assertLess(abs(x * 1.8e-7 - 30 - 145), 2e-5)
+        self.assertEqual(cn.EDGE_GRID, 0x5000)
+        self.assertLess(cn.WORLD_5[0], 9700000)            # further west than the 2004 disc's
 
 
 class DiscOrder(unittest.TestCase):
@@ -1020,6 +1141,16 @@ class Iso(unittest.TestCase):
         files = {f.path: out[f.lba * 2048:f.lba * 2048 + f.size] for f in carin.iso_files(out)}
         self.assertEqual(files["/carindb"], bigger)
         self.assertEqual(files["/DAYTON"], b"\x00\x2a" + bytes(40))
+
+    def test_a_packed_map_is_packed_again(self):
+        db = test_carin.sample_db()
+        img = test_carin.iso_with([(b"carindb", carin.pack_db(db)), (b"DAYTON", b"\x00\x2a" + bytes(40))])
+        for new in (db, db[:-1] + b"\x01", db + bytes(range(256)) * 400):
+            out = carin_iso.replace_db(img, new)
+            files = {f.path: out[f.lba * 2048:f.lba * 2048 + f.size] for f in carin.iso_files(out)}
+            self.assertEqual(files["/carindb"][:4], carin.PACKED_DB_MARK)
+            self.assertEqual(carin.read_db(out)[1], new)
+            self.assertEqual(files["/DAYTON"], b"\x00\x2a" + bytes(40))
 
     def disc(self, text=b"CD-ID  11175\rDB-CA-REL  27\rBSW-CA-REL 10\r\n"):
         return test_carin.iso_with([(b"BIBLIOGR", text), (b"DAYTON", b"CD-ID  11175"), (b"carindb", test_carin.sample_db())])

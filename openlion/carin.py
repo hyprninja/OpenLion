@@ -27,6 +27,7 @@ Usage:
   python -m openlion.carin labels NAV_DB.iso "muirs highway"
   python -m openlion.carin testdisc NAV_DB.iso OUT.iso "muirs highway" "openlion test"
 """
+import itertools
 import re
 import struct
 import sys
@@ -221,6 +222,7 @@ def iso_files(img: bytes) -> list:
 
 
 PACKED_DB_MARK = b"\xff\xff\xff\xff"     # where an unpacked carindb has its first unit's address
+PACKED_DB_CHUNK = 32768
 PACKED_DB_HEADER = struct.Struct(">4s5I")   # mark, 0, plain chunk size, header size, first chunk, index entries
 
 
@@ -240,6 +242,15 @@ def unpack_db(raw: bytes) -> bytes:
     if any(len(p) != chunk for p in plain[:-1]):
         raise DamagedTable("packed carindb: a chunk has the wrong size")
     return b"".join(plain)
+
+
+def pack_db(db: bytes) -> bytes:
+    """A plain carindb as the later discs hold it: byte for byte theirs, for V12, V14 and V19."""
+    chunks = [zlib.compress(db[k:k + PACKED_DB_CHUNK], 9) for k in range(0, len(db), PACKED_DB_CHUNK)]
+    first = PACKED_DB_HEADER.size + 4 * (len(chunks) + 1)
+    starts = list(itertools.accumulate(map(len, chunks), initial=first))
+    header = PACKED_DB_HEADER.pack(PACKED_DB_MARK, 0, PACKED_DB_CHUNK, PACKED_DB_HEADER.size, first, len(starts))
+    return header + struct.pack(f">{len(starts)}I", *starts) + b"".join(chunks)
 
 
 def read_db(img: bytes):

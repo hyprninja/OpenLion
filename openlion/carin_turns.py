@@ -3,7 +3,9 @@
 The disc keeps them in section 10 of every road tile (doc 35). A record belongs to the road
 a driver comes from and names the end they leave it by and the road they may not go on to.
 The two roads usually meet; on 7,817 of the factory's 30,550 they are a few short roads apart
-(a U-turn through the gap in a divided road), and the unit finds the way between them itself.
+(a U-turn through the gap in a divided road), and the unit finds the way between them itself:
+from the road the driver comes from it looks along the roads that follow for as long as they
+are marked as inside a junction, and refuses the route if it meets the banned one (doc 39).
 """
 import collections
 import heapq
@@ -12,6 +14,8 @@ from . import carin_net as cn
 
 LONGEST_GAP = 70        # metres between the two roads (factory: 69 m or less on 99%)
 MOST_BETWEEN = 6        # roads between the two (factory: never more)
+SLIP_REACH = 100        # metres from the corner within which a slip lane leaves and joins
+MOST_IN_SLIP = 3        # roads a slip lane is made of
 
 
 def via_nodes(restrictions):
@@ -89,16 +93,21 @@ def _across(net, came_roads, between, to_roads):
 
 def _within_reach(net, start, onward):
     """{junction: metres} for the junctions the roads in `onward` lead to from start."""
-    best, heap = {}, [(0, 0, start)]
+    return {n: metres for n, (metres, _way) in _ways_within_reach(net, start, onward, LONGEST_GAP, MOST_BETWEEN).items()}
+
+
+def _ways_within_reach(net, start, onward, farthest, most):
+    """{junction: (metres, the roads there)}, for ways of at most so many metres and roads."""
+    best, heap = {}, [(0, (), start)]
     while heap:
-        metres, roads, n = heapq.heappop(heap)
+        metres, way, n = heapq.heappop(heap)
         if n in best:
             continue
-        best[n] = metres
-        for s in onward.get(n, ()) if roads < MOST_BETWEEN else ():
+        best[n] = metres, way
+        for s in onward.get(n, ()) if len(way) < most else ():
             total = metres + cn.line_metres(net.points(s))
-            if total <= LONGEST_GAP:
-                heapq.heappush(heap, (total, roads + 1, far_end(net, s, n)))
+            if total <= farthest:
+                heapq.heappush(heap, (total, (*way, s), far_end(net, s, n)))
     del best[start]
     return best
 
@@ -128,3 +137,111 @@ def settle(net, bans, on_disc):
             into.discard(came)
         kept.add(ban)
     return kept
+
+
+def roads_out(net, roads):
+    """{junction: the roads among these that can be driven away from it}."""
+    out = collections.defaultdict(list)
+    for s in roads:
+        for n in (net.a[s], net.b[s]):
+            if drivable_from(net, s, n):
+                out[n].append(s)
+    return out
+
+
+def ways_round(net, ban, onward):
+    """The ways a driver could be led to the banned road all the same, over roads marked as
+    inside a junction. The unit refuses these as well as the turn itself."""
+    came, left, target, _entered = ban
+    todo = [(left, ())]
+    while todo:
+        n, way = todo.pop()
+        for s in onward.get(n, ()):
+            if s == target:
+                if way:
+                    yield way
+            elif s != came and s not in way and net.junction[s] and len(way) < MOST_BETWEEN:
+                todo.append((far_end(net, s, n), (*way, s)))
+
+
+def mark_gaps(net, bans):
+    """Mark the roads between the two of a ban as inside a junction, as 7,815 of the factory's
+    7,817 are: the unit looks no further than the first road without a mark."""
+    onward = roads_out(net, range(net.n_segs))
+    for ban in sorted(bans):
+        _came, left, target, entered = ban
+        if left == entered or next(ways_round(net, ban, onward), None):
+            continue
+        others = {n: [s for s in onward[n] if s != target] for n in _around(net, left, onward)}
+        _metres, way = _ways_within_reach(net, left, others, LONGEST_GAP, MOST_BETWEEN).get(entered, (0, ()))
+        for s in way:
+            net.junction[s] = net.junction[s] or cn.INSIDE_JUNCTION
+
+
+def without_slip_lanes(net, bans):
+    """The bans, less those at a crossroads of divided roads where a slip lane takes the turn.
+    With the ban, the unit would refuse to go round the middle and back to the same corner,
+    which a zoomed-out level without the slip lane sends it to do. Of the factory's 703 such
+    corners with a slip lane, 677 carry no ban; its other bans stay, slip lane or not."""
+    streets = [s for s in range(net.n_segs) if net.group[s] < cn.LANE_GROUP]
+    onward, back = roads_out(net, streets), collections.defaultdict(list)
+    for s in streets:
+        for n in (net.a[s], net.b[s]):
+            if drivable_to(net, s, n):
+                back[n].append(s)
+    return {ban for ban in bans if ban[1] != ban[3] or not next(ways_round(net, ban, onward), None)
+            or not _has_slip_lane(net, ban, onward, back)}
+
+
+def _has_slip_lane(net, ban, onward, back):
+    """Whether a way from the one road to the other cuts the corner."""
+    came, corner, target, _entered = ban
+    at_corner = {*onward[corner], *back[corner]}
+    before = _from_corner(net, came, corner, at_corner, back)
+    after = _from_corner(net, target, corner, at_corner, onward)
+    for leaves, metres in before.items():
+        around = _around(net, leaves, onward, MOST_IN_SLIP)
+        lanes = {n: [s for s in onward[n] if s not in at_corner] for n in around}
+        ways = _ways_within_reach(net, leaves, lanes, metres + max(after.values()), MOST_IN_SLIP)
+        if any(joins in after and length <= metres + after[joins] for joins, (length, _way) in ways.items()):
+            return True
+    return False
+
+
+def _from_corner(net, road, corner, at_corner, links):
+    """{junction: metres from the corner} along a road and on, within SLIP_REACH."""
+    end, metres = far_end(net, road, corner), cn.line_metres(net.points(road))
+    around = _around(net, end, links)
+    others = {n: [s for s in links[n] if s not in at_corner] for n in around}
+    ways = _ways_within_reach(net, end, others, SLIP_REACH - metres, MOST_BETWEEN)
+    return {end: metres, **{n: metres + further for n, (further, _way) in ways.items()}}
+
+
+def _around(net, start, links, most=MOST_BETWEEN):
+    """The junctions within so many roads of one."""
+    seen, edge = {start}, {start}
+    for _ in range(most):
+        edge = {far_end(net, s, n) for n in edge for s in links.get(n, ())} - seen
+        seen |= edge
+    return seen
+
+
+def show_on_levels(net, bans):
+    """Put a banned road on every zoomed-out level that has a way round to it. A level without
+    it can't show the ban, and sends the driver a way the street level then refuses: the unit
+    searches on and on for another (Melbourne to Geelong, doc 39)."""
+    onward = roads_out(net, (s for s in range(net.n_segs) if net.group[s] < cn.LANE_GROUP))
+    todo, raised = sorted(bans), 0
+    bans_of = collections.defaultdict(list)
+    for ban in todo:
+        bans_of[ban[0]].append(ban)
+    while todo:
+        ban = todo.pop()
+        came, _left, target, _entered = ban
+        firsts = [net.group[way[0]] for way in ways_round(net, ban, onward)]
+        level = max(net.group[came], min(firsts)) if firsts else net.group[target]
+        if level < net.group[target]:
+            net.group[target] = level
+            raised += 1
+            todo += bans_of[target]
+    return raised

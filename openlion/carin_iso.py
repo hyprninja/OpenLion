@@ -1,4 +1,4 @@
-"""Swap carindb on a VY/VZ map disc image for one of any size.
+"""Swap carindb on a VY/VZ map disc image for one of any size, packed or plain as the disc has it.
 
 Everything else is kept as the factory mastered it (two copies of the volume descriptor,
 names without ';1', record padding). Files and directories after carindb move by the
@@ -41,10 +41,13 @@ def _dir_records(img, lba, size, seen=None):
 
 
 def replace_db(img: bytes, db: bytes) -> bytes:
+    """New image with another carindb, packed if the disc's own is."""
     f, old = carin.read_db(img)
-    if len(db) == len(old):
+    if f.size != len(old):
+        db = carin.pack_db(db)
+    elif len(db) == len(old):
         return carin.replace_db(img, db)
-    old_secs = -(-len(old) // S)
+    old_secs = -(-f.size // S)
     new_secs = -(-len(db) // S)
     delta = new_secs - old_secs
     tail_from = f.lba + old_secs                    # first sector after carindb
@@ -60,7 +63,7 @@ def replace_db(img: bytes, db: bytes) -> bytes:
     for pos in _dir_records(img, root_lba, root_size):
         ext = struct.unpack_from("<I", img, pos + 2)[0]
         npos = pos if pos < f.lba * S else pos + delta * S
-        if ext == f.lba and struct.unpack_from("<I", img, pos + 10)[0] == len(old):
+        if ext == f.lba and struct.unpack_from("<I", img, pos + 10)[0] == f.size:
             _both32(out, npos + 10, len(db))
         elif ext >= tail_from:
             _both32(out, npos + 2, ext + delta)

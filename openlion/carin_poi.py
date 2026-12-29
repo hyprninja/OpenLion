@@ -16,6 +16,7 @@ import copy
 import math
 import struct
 
+from . import carin_layout
 from . import carin_net as cn
 from . import carin_search
 
@@ -230,8 +231,8 @@ def side_of(x, y, pts):
 class PoiUnit:
     """0x10: name records (s0), 40-byte details (s1), road links (s4), strings."""
 
-    def __init__(self, key):
-        self.key, self.table = key, 0x10
+    def __init__(self, key, header=carin_layout.ORIGINAL.header):
+        self.key, self.table, self.header = key, 0x10, header
         self.pois = []
         self.next = self.prev = None
         self._lay = None
@@ -249,7 +250,7 @@ class PoiUnit:
     def layout(self):
         if self._lay is None:
             n = len(self.pois)
-            s1 = 0x28 + 8 * n
+            s1 = self.header + 8 * n
             s4 = s1 + 40 * n
             sstart = s4 + 8 * n
             self._lay = (n, s1, s4, sstart, self.strings())
@@ -263,11 +264,11 @@ class PoiUnit:
         n, s1, s4, sstart, (pool, sb) = self.layout()
         out = bytearray(sstart)
         out[:8] = unit_header
-        struct.pack_into(">HHHHHHHHHH", out, 8, 0x28, n, s1, n, 0, 0, 0, 0, s4, n)
-        struct.pack_into(">II", out, 0x20, addr(self.next) if self.next else 0, addr(self.prev) if self.prev else 0)
+        struct.pack_into(">HHHHHHHHHH", out, 8, self.header, n, s1, n, 0, 0, 0, 0, s4, n)
+        struct.pack_into(">II", out, self.header - 8, addr(self.next) if self.next else 0, addr(self.prev) if self.prev else 0)
         sp = lambda s: sstart + pool[s] if s else 0
         for i, p in enumerate(self.pois):
-            struct.pack_into(">HHHH", out, 0x28 + 8 * i, sp(p.name), 0x0002, sp(p.place), s1 + 40 * i)
+            struct.pack_into(">HHHH", out, self.header + 8 * i, sp(p.name), 0x0002, sp(p.place), s1 + 40 * i)
             struct.pack_into(">iiHHHHHHHIHHHHHHH", out, s1 + 40 * i, p.x, p.y, s4 + 8 * i, 1,
                              sp(p.brand), sp(p.street), sp(p.city), sp(p.state), sp("australia"),
                              0, sp(p.house), 0, 0, sp(p.phone), sp(p.postcode), 0, 0)
@@ -276,7 +277,7 @@ class PoiUnit:
         return bytes(out) + sb
 
 
-def pack_units(leaves):
+def pack_units(leaves, header=carin_layout.ORIGINAL.header):
     """leaves: [[Poi]] in index order; a leaf (a run the index points at) never splits
     across units. Sets each POI's name-record unit and offset; returns the units."""
     units = []
@@ -285,11 +286,11 @@ def pack_units(leaves):
         est = sum(8 + 40 + 8 + 24 + sum(len(s) + 1 for s in (p.name, p.place, p.brand, p.street,
                                                               p.house, p.phone) if s) for p in leaf)
         if cur is None or (size + est > UNIT_BYTES and cur.pois):
-            cur = PoiUnit(("poi", len(units)))
+            cur = PoiUnit(("poi", len(units)), header)
             units.append(cur)
-            size = 0x28 + 64
+            size = header + 64
         for p in leaf:
-            p.s0_unit, p.s0_off = cur.key, 0x28 + 8 * len(cur.pois)
+            p.s0_unit, p.s0_off = cur.key, header + 8 * len(cur.pois)
             cur.pois.append(p)
         size += est
     for a, b in zip(units, units[1:]):
@@ -319,7 +320,8 @@ class Listing:
         return first.s0_unit, first.s0_off, span[1] - span[0]
 
 
-def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airports, progress=None):
+def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airports, progress=None,
+          header=carin_layout.ORIGINAL.header):
     """-> (units, POI tile keys, {(place, state): [(category, (trie unit, offset, count),
     [(brand, (trie unit, offset, count))])]}, report). The POI grid is made by the caller from the tile keys."""
     pois, report = select(cache, net, on_disc, point_labels, states, progress, airports)
@@ -343,7 +345,7 @@ def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airp
     branded = {cat_list: [Listing(brand, [copy.copy(p) for p in cat_list.pois if p.brand == brand])
                           for brand in sorted({p.brand for p in cat_list.pois if p.brand})] for cat_list in lists}
     in_order = lists + [b for cat_list in lists for b in branded[cat_list]]
-    units = pack_units([leaf for listing in in_order for leaf in listing.leaves()])
+    units = pack_units([leaf for listing in in_order for leaf in listing.leaves()], header)
     trie = carin_search.TrieWriter(0x11, "t11")
     where = {listing: trie.add(listing.trie, listing.target) for listing in in_order}
     links = collections.defaultdict(list)
