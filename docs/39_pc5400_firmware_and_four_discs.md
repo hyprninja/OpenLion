@@ -78,10 +78,21 @@ The unit shows the first name a road lists. On the original, roads in town lead 
 "a60") and country roads with the number: 22,920 of 23,394. The builder led with the number on every main road, because of a small
 sample, so city streets showed only their number on every disc up to Fresh Start 5. Fixed, with a test and a rule in `check_rules.py`.
 
-## Laneways
+## House numbers
+
+`dbq` 0x36BA8 takes a street from the search list and a number, and gives back the road and the side. Asked for numbers that
+our reading of the disc says are there, it named a road that has the number every time: 501 of 501 on the original,
+543 of 543 on V12, 22,822 of 22,822 on Fresh Start 5. V14 and V19 keep the ranges in a newer form that the test doesn't read.
+
+## Service roads with a name
 
 In the few blocks around Bourke and Elizabeth Streets in Melbourne the original has 94 street names, V19 has 107 and
-Fresh Start 5 has 21. The missing ones are lanes and arcades that OpenStreetMap tags as service roads, which the build leaves out.
+Fresh Start 5 has 21. Around random spots, 92% to 96% of the names on both the 2004 and 2012 discs were on ours. Of 48 missing ones
+looked up, 23 are in OpenStreetMap as service roads and the rest aren't there by that name. They aren't only lanes: Baroda Street in
+Sydney and a whole estate in Narellan are among them.
+
+So a service road with a name now counts as a street (44,135 of them, on the street level only). Driveways, car-park aisles,
+private roads and anything without a name still don't, unless a street can only be reached that way.
 
 ## Islands
 

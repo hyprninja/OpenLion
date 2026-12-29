@@ -29,6 +29,13 @@ SKIP = {"track", "busway", "service"}
 LANE_GROUP = 5          # off the disc, unless carin_connect needs the road to join up streets
 
 
+def is_street(tags):
+    """Tracks, busways and service roads aren't streets, except a service road with a name:
+    OSM tags many real streets and laneways so (doc 39)."""
+    highway = tags.get("highway")
+    return highway not in SKIP or (highway == "service" and bool(ascii_name(tags.get("name") or "")))
+
+
 UNIT_DEGREES = 1.8e-7
 METRES_PER_DEGREE = 111195
 
@@ -235,7 +242,7 @@ class Net:
     def finish(self):
         """Urban or rural from junction density, then the class codes."""
         dens = collections.Counter()
-        deg = collections.Counter(n for s, hw in enumerate(self.hw) if hw not in SKIP for n in (self.a[s], self.b[s]))
+        deg = collections.Counter(n for s, (tags, _way) in enumerate(self.cls) if is_street(tags) for n in (self.a[s], self.b[s]))
         for n, d in deg.items():
             if d >= 3:
                 dens[((self.x[n] - OX) // DENSITY_CELL, (self.y[n] - OY) // DENSITY_CELL)] += 1
@@ -251,7 +258,7 @@ class Net:
             # (2) from level 2, urban secondary roads (3) from level 3, tertiary and local
             # streets (4) on the street level only
             g = self.group[s]
-            self.group[s] = LANE_GROUP if self.hw[s] in SKIP else 3 if (g == 2 and urban) else 4 if g >= 3 else g
+            self.group[s] = LANE_GROUP if not is_street(tags) else 3 if (g == 2 and urban) else 4 if g >= 3 else g
             self.cls[s] = class_code(tags, direction, urban, forms.get(s))
             # word +24, bits 8-9: the slip-road type, 100% of the factory's slip roads
             self.x24.append(SLIP_TYPE.get(self.cls[s] & 0xF, 0) << 8)
@@ -391,8 +398,9 @@ def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(
     OSM nodes to remember the junction numbers of, in net.osm_node (for carin_turns)."""
     keep = []
     boats = [(w[0], {"highway": FERRY}, w[2]) for w in ferries]
-    streets = (w for w in ways if w[1].get("highway") not in SKIP and osm_import.way_ok(w[1]))
-    for w in itertools.chain(streets, (w for w in lanes if osm_import.way_ok(w[1])), boats):
+    streets = [w for w in ways if is_street(w[1]) and osm_import.way_ok(w[1])]
+    street_ways = {w[0] for w in streets}       # lanes may list them again
+    for w in itertools.chain(streets, (w for w in lanes if w[0] not in street_ways and osm_import.way_ok(w[1])), boats):
         tags, pts = w[1], w[2]
         xy = pts.xy
         xs, ys = xy[0::2], xy[1::2]

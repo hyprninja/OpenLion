@@ -670,6 +670,19 @@ class Network(unittest.TestCase):
         self.assertEqual(sorted(lane), [4, cn.LANE_GROUP])
         self.assertEqual(len(self.pieces(net, 4)), 1)
 
+    def test_a_named_service_road_is_a_street(self):
+        # OSM tags many real streets and laneways as service roads: Baroda Street, Degraves Street
+        lane = lambda k, **tags: self.way(10 + k, (k, 1000 * k, 0), (30 + k, 1000 * k, 200), **{"highway": "service", **tags})
+        ways = [lane(1, name="baroda street"), lane(2, name=None), lane(3, name="old track", highway="track"),
+                lane(4, name="shop driveway", service="driveway"), lane(5, name="depot road", access="private"),
+                lane(6, name="\u8857")]                      # nothing left of the name in the disc's letters
+        # the build offers every service road as a spare lane too: none may go in twice
+        net = cn.build_net(self.town() + ways, lanes=ways + [lane(7, name=None)])
+        carin_connect.join_streets(net)
+        self.assertEqual({net.name[s] for s in range(net.n_segs) if net.group[s] <= 4}, {"main street", "baroda street"})
+        kept = [s for s in range(net.n_segs) if net.name[s] == "baroda street"]
+        self.assertEqual([net.group[s] for s in kept], [4])          # once, on the street level only
+
     def test_one_way_street_gets_its_way_out(self):
         # drivable in, but the only way out is a lane
         ways = [self.way(3, (1, 1000, 0), (40, 1000, 900), name="ramp", oneway="yes")]
@@ -712,7 +725,8 @@ class Network(unittest.TestCase):
     def test_lanes_off_the_disc_change_nothing_else(self):
         # 120 driveways along 2.4 km of country road don't make it a town
         road = [self.way(1, *((k, 20 * k, 0) for k in range(120)), highway="primary", name="main street")]
-        lanes = [self.way(200 + k, (k, 20 * k, 0), (300 + k, 20 * k, 200), highway="service") for k in range(1, 119)]
+        lanes = [self.way(200 + k, (k, 20 * k, 0), (300 + k, 20 * k, 200), highway="service", name=None)
+                 for k in range(1, 119)]
         bare, laned = cn.build_net(road), cn.build_net(road, lanes=lanes)
         on_disc = [s for s in range(laned.n_segs) if laned.group[s] < cn.LANE_GROUP]
         self.assertEqual({laned.cls[s] for s in on_disc}, set(bare.cls))
