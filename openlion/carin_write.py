@@ -59,14 +59,19 @@ def in_level(g, lv):
 
 
 class Piece:
-    """A road inside one tile. `line` is its full street-level line: the stored length and
-    bearings come from that, not from the simplified shape a zoomed-out level draws."""
+    """A road inside one tile. A zoomed-out one is made of `street` pieces: its length is the sum
+    of theirs and its bearings are theirs, whatever its simplified shape. A unit goes from one
+    level to the next by those numbers, and on the factory they are the same (doc 38)."""
     __slots__ = ("seg", "pts", "ka", "kb", "flip", "length", "bearing_a", "bearing_b", "index")
 
-    def __init__(self, seg, pts, ka, kb, line):
+    def __init__(self, seg, pts, ka, kb, street=()):
         self.seg, self.pts, self.ka, self.kb, self.flip = seg, pts, ka, kb, False
-        self.length = length_metres(line)
-        self.bearing_a, self.bearing_b = bearing(line), bearing(line[::-1])
+        if street:
+            self.length = min(0xFFFF, sum(p.length for p in street))
+            self.bearing_a, self.bearing_b = street[0].bearing_a, street[-1].bearing_b
+        else:
+            self.length = length_metres(pts)
+            self.bearing_a, self.bearing_b = bearing(pts), bearing(pts[::-1])
 
     def orient(self):
         """Every factory road runs west to east (A before B by x, then y): reverse the piece

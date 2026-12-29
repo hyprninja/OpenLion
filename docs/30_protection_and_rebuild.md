@@ -472,10 +472,9 @@ What changed in the builder:
   - Chains are made coarsest first, each level breaking its roads at every coarser road
     end.
   - Tiles are made finest first, and a coarse tile is never split through a finer one.
-  - The coarse levels are clipped from the street level's own geometry, with every edge
-    crossing computed from the original segment (`carin_net.clip`), and simplified piece
-    by piece. So every coarse junction and edge point is a street point. The 1-2 that
-    land a grid step off next to a tile corner are moved onto it.
+  - The coarse levels are put together from the street level's own finished pieces, with
+    their lengths and bearings (doc 38), and simplified piece by piece. So every coarse
+    junction and edge point is a street point.
 - **Groups:**
   - level 1 holds groups 0-1, level 2 adds rural secondary roads (2), level 3 adds urban
     secondary roads (3);

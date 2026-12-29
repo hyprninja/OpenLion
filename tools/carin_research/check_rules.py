@@ -6,7 +6,9 @@ rebuilt discs. For each disc, prints every rule as passes / total. Run it on the
 disc next to a build: a rule the factory passes at 100% must pass at 100% on the build.
 Only the map database is read; the background and licensing block is skipped."""
 import collections
+import heapq
 import math
+import random
 import re
 import struct
 import sys
@@ -35,6 +37,8 @@ NO_NUMBER = 0x7FFF
 NO_NUMBERS = (NO_NUMBER,) * 4
 CONSECUTIVE = 1                                 # house-number scheme: odd and even together
 BRANDED = (0x0C, 0x15, 0x3C)                    # place categories with brands
+LENGTH_SAMPLE = 5000                            # zoomed-out roads followed on the street level, a level
+LENGTH_SLACK = 60                               # metres past the stored length to look
 ON_THE_ROAD = 2 / 0.02                          # 2 m: no telling which side a place is on
 
 
@@ -81,6 +85,46 @@ def road_networks(tiles):
             parent[find(at[r["A"]])] = find(at[r["B"]])
             ends.append(at[r["A"]])
     return sorted(collections.Counter(map(find, ends)).values(), reverse=True)
+
+
+def check_levels(tiles, rule):
+    """A zoomed-out road against the street-level roads it stands for (doc 38)."""
+    ends = lambda m, r: [m.abs(m.nodes[r[e]]["x"], m.nodes[r[e]]["y"]) for e in "AB"]
+    bearings, onward = collections.defaultdict(set), collections.defaultdict(list)
+    for m in tiles:
+        for r in m.roads if m.L == 0 else ():
+            a, b = ends(m, r)
+            bearings[a].add(r["rid"] >> 8 & 0xFF)
+            bearings[b].add(r["rid"] & 0xFF)
+            onward[a].append((b, r["rid"] >> 16, r["g"]))
+            onward[b].append((a, r["rid"] >> 16, r["g"]))
+    for level in (3, 2, 1):
+        roads = [(m, r) for m in tiles if m.L == level for r in m.roads]
+        for m, r in roads:
+            a, b = ends(m, r)
+            for place, bearing in ((a, r["rid"] >> 8 & 0xFF), (b, r["rid"] & 0xFF)):
+                rule(f"level {level}: leaves its junction with a street road's stored bearing", bearing in bearings[place],
+                     hex(m.u.off))
+        for m, r in random.Random(level).sample(roads, min(len(roads), LENGTH_SAMPLE)):
+            a, b = ends(m, r)
+            rule(f"level {level}: as long as its street roads together (~97%)",
+                 shortest(onward, a, b, level, (r["rid"] >> 16) + LENGTH_SLACK) == r["rid"] >> 16, hex(m.u.off))
+
+
+def shortest(onward, start, end, group, limit):
+    """Metres from start to end over street roads of this group or a more important one, or None."""
+    best, todo = {start: 0}, [(0, start)]
+    while todo:
+        metres, place = heapq.heappop(todo)
+        if place == end and metres:
+            return metres
+        if metres > best[place]:
+            continue
+        for there, length, g in onward[place]:
+            if g <= group and metres + length <= min(limit, best.get(there, limit + 1) - 1):
+                best[there] = metres + length
+                heapq.heappush(todo, (metres + length, there))
+    return None
 
 
 def road_metres(m, r):
@@ -453,6 +497,7 @@ def check(path):
         roads, directions = still_joined([m for m in tiles if m.L == L])
         R[f"{level}: roads no banned turn cuts off (99.5% or more)"] = roads
         R[f"{level}: directions that can be driven into and out of (99.1% or more)"] = directions
+    check_levels(tiles, rule)
     check_bans(tiles, by, rule)
     check_grids(d, rule)
     check_places(d, by, rule)

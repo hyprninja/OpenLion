@@ -12,6 +12,7 @@ See docs/29_vz_map_disc.md.
 """
 import argparse
 import collections
+import copy
 import math
 import pickle
 import struct
@@ -352,8 +353,8 @@ def build_levels(net, labels, factory, excl=None):
     """Chains are made coarsest first, each level breaking its roads wherever a coarser level
     has a road end, so every coarse node is a node of every finer level. Tiles are made
     finest first (each coarser level covers and nests the finer tiles), and the coarse
-    levels are clipped from the street level's own geometry, so their tile-edge nodes sit
-    exactly on street-level nodes (factory: 139,743 of 139,743, doc 31)."""
+    levels' roads are put together from the street level's own pieces, so their tile-edge
+    nodes sit exactly on street-level nodes (factory: 139,743 of 139,743, doc 31)."""
     root_entry = {1: 2, 2: 3, 3: 4, 6: 0}
     levels = {}
     for num, table, maxg, max_size, _min, detail, budget in cw.LEVELS:
@@ -395,7 +396,7 @@ def build_levels(net, labels, factory, excl=None):
         return on_level[n] | {6}
 
     tiles, locs = {}, {}
-    street_line = {}       # street chain first seg -> its final polyline
+    street_pieces = {}     # street chain first seg -> its [(tile, piece)] in order
     street_chain = {}      # seg -> street chain first seg
     cover = ()
     finer_leaves = None
@@ -403,7 +404,7 @@ def build_levels(net, labels, factory, excl=None):
         lv = levels[num]
         chains = chains_of[num]
         segs = sorted(chains)
-        lines = {}
+        lines, made_of = {}, {}
         if lv.detail:
             lv.on_disc = {m for ch in chains.values() for m in ch}     # every road the street level holds
             lv.chain_of = {m: first for first, ch in chains.items() for m in ch}
@@ -412,13 +413,11 @@ def build_levels(net, labels, factory, excl=None):
                 # denser than the unit can show)
                 lines[s] = simplify(chain_points(net, chains[s]), DETAIL_SHAPE_TOL * cn.Q)
         else:
-            # coarse geometry is the street level's: the street chains this chain is made of
+            # a coarse road is made of the street level's pieces
             for s in segs:
-                pts = []
-                for sc in dict.fromkeys(street_chain[m] for m in chains[s]):
-                    sl = street_line[sc]
-                    pts += sl if not pts else sl[1:]
-                lines[s] = pts
+                made_of[s] = [tp for sc in dict.fromkeys(street_chain[m] for m in chains[s])
+                              for tp in street_pieces[sc]]
+                lines[s] = join_points(piece for _tile, piece in made_of[s])
         place_ids = None
         if lv.detail:
             ids = {}
@@ -444,17 +443,20 @@ def build_levels(net, labels, factory, excl=None):
                 leaves = fit_cells(net, chains, segs, lines, leaves, clv, labels, lv, too_big)
                 if leaves is None:
                     return build_levels(net, labels, factory, excl)
-                for s in segs:
-                    street_line[s] = lines[s]
-                    for m in chains[s]:
-                        street_chain[m] = s
+                street_chain = {m: s for s in segs for m in chains[s]}
             loc = cn.Locator(leaves, lv.max_size, lv.min_size)
-            recs = cut_into_tiles(net, lv, chains, segs, lines, leaves, loc, bans)
+            if lv.detail:
+                cuts = {s: cn.clip(lines[s], loc) for s in segs}
+            else:
+                cuts = {s: put_in_tiles(made_of[s], loc) for s in segs}
+            recs, pieces = cut_into_tiles(net, lv, chains, cuts, leaves, bans)
             busy = set(oversized(recs, net, labels, node_levels) if lv.detail else crowded(
                 {r: {v[2] for v in rec.bnodes.values()} for r, rec in recs.items()}, cn.NEIGHBOUR_CAP[num]))
             if busy <= too_big:         # none left, or none that can be split
                 break
             too_big |= busy
+        if lv.detail:
+            street_pieces = pieces
         cover = [(x0 + w // 2, y0 + h // 2) for x0, y0, w, h in leaves]
         finer_leaves = leaves
         locs[num] = loc
@@ -491,22 +493,48 @@ def build_levels(net, labels, factory, excl=None):
 MOST_BANS = 3           # banned turns out of one road (factory: never more)
 
 
-def cut_into_tiles(net, lv, chains, segs, lines, leaves, loc, bans=()):
-    """Clip a level's roads to its tiles: {tile: record}."""
+def join_points(pieces):
+    """The line of road pieces that follow each other."""
+    pts = []
+    for piece in pieces:
+        pts += piece.pts[1:] if pts else piece.pts
+    return pts
+
+
+def put_in_tiles(street, loc):
+    """The street pieces of a zoomed-out road -> [(tile, [pieces])]: a new one wherever the road
+    goes on in another of this level's tiles. The street tiles lie inside them."""
+    out = []
+    for (x0, y0, w, h), piece in street:
+        tile = loc.find(x0 + w // 2, y0 + h // 2)
+        if out and out[-1][0] == tile:
+            out[-1][1].append(piece)
+        else:
+            out.append((tile, [piece]))
+    return out
+
+
+def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
+    """Put a level's roads in its tiles. cuts: {road: [(tile, its points there, or on a coarse level its
+    street pieces)]}. Returns {tile: record} and {road: [(tile, piece)]}."""
     end_of = {}             # (road, junction it ends at) -> (its tile's record, the piece there)
     recs = {r: cw.TileRec(lv, r) for r in leaves}
-    for s in segs:
-        pcs = cn.clip(lines[s], loc)
-        full = [pp for _rect, pp in pcs]
+    pieces = {}
+    for s, pcs in cuts.items():
+        street = [()] * len(pcs)
         if not lv.detail:
+            street = [parts for _rect, parts in pcs]
             # simplify each piece on its own: the ends (tile-edge nodes) stay put; a piece
             # still longer than the factory's longest road on this level is simplified harder
-            pcs = [(rect, simplify_to(pp, TOL[lv.num] * cn.Q, ROAD_SHAPE_LIMIT[lv.num])) for rect, pp in pcs]
+            pcs = [(rect, simplify_to(join_points(parts), TOL[lv.num] * cn.Q, ROAD_SHAPE_LIMIT[lv.num]))
+                   for rect, parts in pcs]
+        pieces[s] = []
         na, nb = chain_ends(net, chains[s])
         for i, (rect, pp) in enumerate(pcs):
             ka = ("n", na) if i == 0 else ("b", s, i - 1, 1)
             kb = ("n", nb) if i == len(pcs) - 1 else ("b", s, i, 0)
-            recs[rect].pieces.append(cw.Piece(s, pp, ka, kb, full[i]))
+            recs[rect].pieces.append(cw.Piece(s, pp, ka, kb, street[i]))
+            pieces[s].append((rect, copy.copy(recs[rect].pieces[-1])))     # the tile turns its own west to east
             recs[rect].members[s] = chains[s]
             if i == 0:
                 end_of[chains[s][0], na] = recs[rect], recs[rect].pieces[-1]
@@ -521,7 +549,7 @@ def cut_into_tiles(net, lv, chains, segs, lines, leaves, loc, bans=()):
             (rec, piece), (where, to) = end_of[came, left], end_of[banned, entered]
             if piece is not to and sum(ban[0] is piece for ban in rec.bans) < MOST_BANS:
                 rec.bans.append((piece, ("n", left), to, where))
-    return recs
+    return recs, pieces
 
 
 def crowded(neighbours, cap):
@@ -1045,49 +1073,6 @@ def isolated_roads(tiles):
     return excl
 
 
-def snap_coarse_edges(tiles):
-    """A coarse tile-edge node must be a street node (factory: all 139,743). Clipping the
-    street geometry gives the same point almost always; the few that land one grid step
-    off next to a tile corner move onto the street node on the same edge line."""
-    street = collections.defaultdict(list)          # edge line -> street points on it
-    for key, rec in tiles.items():
-        if key[0] != 6:
-            continue
-        for p in rec.pieces:
-            for q in (p.pts[0], p.pts[-1]):
-                street[("x", q[0])].append(q)
-                street[("y", q[1])].append(q)
-    allst = {q for v in street.values() for q in v}
-    moved = 0
-    for num in (3, 2, 1):
-        fix = {}
-        for key, rec in tiles.items():
-            if key[0] != num:
-                continue
-            x0, y0, w, h = key[1]
-            for k, (x, y, prect, pkey, g) in rec.bnodes.items():
-                if (x, y) in allst or (x, y) in fix:
-                    continue
-                line = ("x", x) if x in (x0, x0 + w) else ("y", y)
-                cand = [q for q in street.get(line, ()) if abs(q[0] - x) + abs(q[1] - y) <= 192]
-                if cand:
-                    fix[(x, y)] = min(cand, key=lambda q: abs(q[0] - x) + abs(q[1] - y))
-        for key, rec in tiles.items():
-            if key[0] != num:
-                continue
-            for p in rec.pieces:
-                if p.pts[0] in fix:
-                    p.pts = [fix[p.pts[0]]] + p.pts[1:]
-                if p.pts[-1] in fix:
-                    p.pts = p.pts[:-1] + [fix[p.pts[-1]]]
-            for k, v in list(rec.bnodes.items()):
-                if (v[0], v[1]) in fix:
-                    nx, ny = fix[(v[0], v[1])]
-                    rec.bnodes[k] = (nx, ny) + v[2:]
-        moved += len(fix)
-    return moved
-
-
 def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, airports=(frozenset(), ()),
              addresses=()):
     levels, tiles, node_levels = build_levels(net, labels, factory)
@@ -1105,7 +1090,6 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
             excl[n] |= v
         if not more:
             break
-    log(f"coarse tile-edge nodes moved onto street nodes: {snap_coarse_edges(tiles)}")
     for rec in tiles.values():
         rec.prepare(net, labels, node_levels)
     if addresses:

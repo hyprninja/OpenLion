@@ -12,24 +12,33 @@
 | [lycanananas/carin6000-emu](https://github.com/lycanananas/carin6000-emu) | Emulates a whole Renault CARiN unit running its own software, and builds OSM discs for it. Needs Renault's software disc, which it doesn't include |
 | [domints/carin6000-emu](https://github.com/domints/carin6000-emu) | A fork that starts on two later Opel units (DVD90, CD70). Not finished |
 
-## Found wrong on our discs: zoomed-out lengths and bearings
+## Found wrong on our discs, now fixed: zoomed-out lengths and bearings
 
 carin6000-emu's router moves between zoom levels by finding the same junction and a road leaving it with exactly
 the same stored bearing. Without one, no route was found. When it goes back down to the streets, it needs the length of a
 zoomed-out road to be the exact sum of the street-level lengths; 1-2 m off on 7% of roads stopped a route part-way.
 
-Measured, on 2,500 roads per level for lengths and all of them for bearings:
+Measured on 5,000 roads per level for lengths and all of them for bearings. "Before" and "after" are the same
+Victoria and Tasmania map, built either side of the fix:
 
-| | Original | Ours |
-|---|---|---|
-| Length equals the street-level sum: level 3 / 2 / 1 | 97% / 98% / 98% | 90% / 82% / 81% |
-| ... where 10 or more street roads are joined, all levels | 386 of 396 | 36 of 163 |
-| Bearing exists on the street-level junction | 453,622 of 453,622 (three levels) | 572,192 of 574,340 |
+| | Original | Before | After |
+|---|---|---|---|
+| Length is the shortest street way's: level 3 / 2 / 1 | 98% / 97% / 98% | 88% / 83% / 81% | 98% / 96% / 97% |
+| No street way of that length leaves and arrives with those bearings, of 15,000 | 0 | 1,932 | 0 |
+| Bearing exists on the street-level junction (three levels) | 453,622 of 453,622 | 572,192 of 574,340 | 574,340 of 574,340 |
 
-Cause of the lengths: `Piece` rounds the length of the whole line once; the original adds lengths already rounded.
-Bearings: 1,582 of the 2,148 misses are one step of 256 off. The cause isn't traced. Not fixed yet. It concerns
-routes, not the blank map: nothing in the drawing code reads either (doc 36). Whether Holden's router
-is as strict isn't known.
+The first row never reaches 100%, even on the original: a road isn't always the shortest way between its ends. The
+second row looks for any way. It gave up on 4 roads of the original, 136 before and 1 after, where there were too many ways.
+
+Cause: the builder joined the streets' lines, cut the result to the zoomed-out tiles and measured it afresh. Lengths were
+rounded once instead of per street road. Bearings were taken from a longer first stretch, because a street road is
+cut at more tile edges, and each cut point moves onto the grid.
+
+Now a zoomed-out road is put together from the finished street pieces: it takes the sum of their lengths, the first one's
+bearing and the last one's. `check_rules.py` checks both. No street road changed, and no zoomed-out length by more than 65 m.
+
+It concerns routes, not the blank map: nothing in the drawing code reads either (doc 36). Whether Holden's router
+is as strict isn't known, and no disc with the fix has been in a car.
 
 ## A unit upset by home-made discs
 

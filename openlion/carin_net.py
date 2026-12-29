@@ -776,8 +776,7 @@ def clip(points, loc):
 
     A crossing is always computed from the original segment it lies on (not from the last
     crossing), so the same segment crossing the same edge line gives the same point on
-    every level: the coarse levels are clipped from the street level's own geometry, and
-    their edge nodes then sit exactly on street-level nodes, as on the factory (doc 31)."""
+    every tiling of the street level."""
     out = []
     cur = loc.find(*points[0])
     piece = [points[0]]

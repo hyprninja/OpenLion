@@ -243,19 +243,66 @@ class Tiles(unittest.TestCase):
         self.assertAlmostEqual(total[3], total[6], delta=2)
         self.assertGreater(total[3], 10000)
 
+    def test_zoomed_out_roads_add_up_exactly(self):
+        # a zoomed-out road's length is the sum of its street roads' stored lengths, and it leaves
+        # each junction with a street road's stored bearing: a unit goes from one level to the next
+        # by them (doc 38; bearings: 453,622 of 453,622 on the original)
+        for oneway, westward in ((False, False), (True, False), (False, True), (True, True)):
+            _net, tiles, _addr = self.build(self.winding_net(oneway, westward))
+            street = collections.defaultdict(list)           # place -> [(place at the other end, metres, bearing)]
+            for key, rec in tiles.items():
+                for p in rec.pieces if key[0] == 6 else ():
+                    street[p.pts[0]].append((p.pts[-1], p.length, p.bearing_a))
+                    street[p.pts[-1]].append((p.pts[0], p.length, p.bearing_b))
+            for level in (3, 2, 1):
+                roads = [p for key, rec in tiles.items() if key[0] == level for p in rec.pieces]
+                joined = 0
+                for p in roads:
+                    ways = []
+                    for place, metres, bearing in street[p.pts[0]]:
+                        last, count = p.pts[0], 1
+                        while place != p.pts[-1] and len(street[place]) == 2:
+                            a, b = street[place]
+                            onward = b if a[0] == last else a
+                            last, place, metres, count = place, onward[0], metres + onward[1], count + 1
+                        if place == p.pts[-1]:
+                            back = next(b for q, _m, b in street[place] if q == last)
+                            ways.append((metres, bearing, back))
+                            joined = max(joined, count)
+                    self.assertEqual(ways, [(p.length, p.bearing_a, p.bearing_b)], f"level {level}")
+                self.assertGreater(joined, 5, f"level {level}")
+
+    @staticmethod
+    def winding_net(oneway, westward):
+        """A motorway that wanders through many street tiles, its name changing at every junction."""
+        net = cn.Net()
+        tags = {"oneway": "yes"} if oneway else {}
+        place = lambda k: P(100 + 97 * (300 - k if westward else k), 6000 + round(1500 * math.sin(k / 23)) + 7 * (k % 3))
+        nodes = [net.add_node(*place(k)) for k in range(0, 301, 10)]
+        for n, (a, b) in enumerate(zip(nodes, nodes[1:])):
+            net.add_seg(a, b, [place(10 * n + k) for k in range(3, 10, 3)],
+                        {"highway": "motorway", "name": f"part {n}", **tags}, n)
+            side = net.add_node(*P(100 + 970 * n, 9000))       # streets nearby, to make small tiles
+            for k in range(40):
+                net.add_seg(side, net.add_node(*P(100 + 970 * n + 20 * k, 9100 + 13 * k)), [],
+                            {"highway": "residential", "name": f"street {n} {k}"}, 1000 + 40 * n + k)
+        net.finish()
+        return net
+
     def test_zoomed_out_road_keeps_its_street_length_and_bearings(self):
         # drawn as one straight line, but the road itself leaves north and arrives from the
         # south-west: the stored values describe the road, not the drawing
         line = [P(100, 100), P(100, 200), P(300, 200), P(400, 300)]
         drawn = [line[0], line[-1]]
-        road = cw.Piece(0, drawn, "a", "b", line)
+        first, last = cw.Piece(0, line[:3], "a", "c"), cw.Piece(1, line[2:], "c", "b")
+        road = cw.Piece(0, drawn, "a", "b", [first, last])
+        self.assertEqual(road.length, first.length + last.length)
         self.assertGreater(road.length, cw.length_metres(drawn))
-        self.assertEqual(road.length, cw.length_metres(line))
         self.assertEqual(road.bearing_a, 0)
         self.assertTrue(128 < road.bearing_b < 192)
-        levels, tiles, _node_levels = cb.build_levels(self.bent_net(), lambda s: ("", ""), FakeFactory())
+        _levels, tiles, _node_levels = cb.build_levels(self.bent_net(), lambda s: ("", ""), FakeFactory())
         length = {lv: sum(p.length for k, r in tiles.items() if k[0] == lv for p in r.pieces) for lv in (6, 3)}
-        self.assertAlmostEqual(length[3], length[6], delta=2)
+        self.assertEqual(length[3], length[6])
 
     @staticmethod
     def bent_net():
