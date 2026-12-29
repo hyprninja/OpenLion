@@ -72,6 +72,12 @@ V12, V14 and V19 keep most of their map past that address, though for software 1
 With `--allow-overflow` only street tiles and house numbers now go past the block. Every index, search list, place and
 zoomed-out road stays in front of it, and every grid stays where the original has it.
 
+## Names and numbers
+
+The unit shows the first name a road lists. On the original, roads in town lead with the name ("king street", then
+"a60") and country roads with the number: 22,920 of 23,394. The builder led with the number on every main road, because of a small
+sample, so city streets showed only their number on every disc up to Fresh Start 5. Fixed, with a test and a rule in `check_rules.py`.
+
 ## Laneways
 
 In the few blocks around Bourke and Elizabeth Streets in Melbourne the original has 94 street names, V19 has 107 and

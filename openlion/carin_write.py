@@ -121,7 +121,6 @@ class TileRec:
             return s
 
         street_of = {}
-        self.street_major = {}
         if detail:
             places, streets = {}, {}
             for p in self.pieces:
@@ -132,12 +131,11 @@ class TileRec:
                     places[pk] = len(places)
                 nm, refs = net.name[s], net.refs[s]
                 if nm or refs:
-                    sk = (nm, refs, pk if place else None)
+                    number_first = bool(nm and refs and not net.urban[s])
+                    sk = (nm, refs, pk if place else None, number_first)
                     if sk not in streets:
                         streets[sk] = len(streets)
                     street_of[s] = streets[sk]
-                    if net.group[s] <= 2:
-                        self.street_major[sk] = True
             self.places = sorted(places, key=places.get)
             self.streets = sorted(streets, key=streets.get)
             if len(self.places) > cn.PLACE_CAP:
@@ -185,10 +183,11 @@ class TileRec:
                 self.entries.append((pk[0], 0x200))
             self.street_entry = {}
             for sk in self.streets:
-                nm, refs, _pk = sk
+                nm, refs, _pk, number_first = sk
                 self.street_entry[sk] = len(self.entries)
-                if nm and refs and self.street_major.get(sk):
-                    # the factory lists a numbered highway's route first (472 of 561)
+                if number_first:
+                    # a road with both leads with the name in town and the number outside, on
+                    # 22,920 of the factory's 23,394 (doc 39). The unit shows the first one
                     self.entries.append((refs[0], 0x10))
                     self.entries += [(r, 0x11) for r in refs[1:]]
                     self.entries.append((nm, 0x20A))

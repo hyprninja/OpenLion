@@ -128,9 +128,9 @@ Nothing here comes from it.
   record's. The first entry has the "first" flag and matches the record's name.
 - s2's last word is either 4, or (in 14 Melbourne CBD tiles) a pointer to the suburb's
   area entry. Both forms are on the original.
-- On the original, numbered highways list the route first (`s123`, then the name) on 472
-  of the 561 streets that carry both. Disc J always lists the name first. That's allowed by the format, but
-  the unit will probably label J's highways by name rather than by shield.
+- A road with a name and a number leads with the name in town (attribute 0x80) and the number outside, on 22,920
+  of the original's 23,394 ([doc 39](39_pc5400_firmware_and_four_discs.md)). This first said 472 of 561 lead with
+  the number, from a sample that was mostly country roads.
 
 ### Street search (0x0E) name records
 

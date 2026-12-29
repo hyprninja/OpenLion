@@ -7,6 +7,7 @@ disc next to a build: a rule the factory passes at 100% must pass at 100% on the
 Only the map database is read; the background and licensing block is skipped."""
 import collections
 import heapq
+import itertools
 import math
 import random
 import re
@@ -475,6 +476,16 @@ def check(path):
         if L == 0:
             h54, h70 = struct.unpack_from(">I", m.b, 0x54)[0], struct.unpack_from(">I", m.b, 0x70)[0]
             rule("house-number flag only with a house-number unit", (h70 == 0x01010000) == bool(h54) or h70 in (0, 0x01000000), where)
+            flags = [fl for _po, fl in m.t.names]
+            for r in m.roads:
+                entry = struct.unpack_from(">H", m.b, r["srec"] + 6)[0] if r["srec"] else 0
+                if entry < m.offs[14]:          # a road without a name
+                    continue
+                first = (entry - m.offs[14]) // 4
+                others = list(itertools.takewhile(lambda f: f in (0x11, 0x20A), flags[first + 1:]))
+                if (0x11 if flags[first] == 0x208 else 0x20A) in others:
+                    rule("numbered road leads with its name in town, its number outside (~98%)",
+                         (flags[first] == 0x208) == bool(r["attr"] & 0x80), where)
             for po, fl in m.t.names:
                 s = m.b[po:m.b.index(b"\0", po)]
                 rule("map label <= 43 characters", len(s) <= 43, where)

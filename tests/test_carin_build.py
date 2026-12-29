@@ -126,6 +126,34 @@ class Tiles(unittest.TestCase):
             self.assertIn(b"australia", names)
             self.assertIn(b"testville", names)
 
+    def test_numbered_roads_lead_with_the_name_in_town_and_the_number_outside(self):
+        # the unit shows whichever is first; so on 22,920 of the 2004 disc's 23,394 (doc 39)
+        net = cn.Net()
+        nodes = [net.add_node(*P(100 * i, 100)) for i in range(1, 6)]
+        king = {"highway": "primary", "name": "King Street", "ref": "A60;C7"}
+        town, country = {"maxspeed": "50"}, {"maxspeed": "100"}
+        for i, tags in enumerate(({**king, **town}, {**king, **country}, {"highway": "primary", "ref": "B2", **town},
+                                  {"highway": "primary", "name": "Queen Road", **country})):
+            net.add_seg(nodes[i], nodes[i + 1], [], tags, 0)
+        net.finish()
+        _net, tiles, addr = self.build(net)
+        (rec,) = [r for k, r in tiles.items() if k[0] == 6]
+        b = rec.logical(net, addr, struct.pack(">IHH", 0, 0, 0))
+        t = ct.parse(b, True)
+        text = lambda p: b[p:b.index(b"\0", p)].decode()
+        listed = []
+        for i in range(t.nroads):
+            record = struct.unpack_from(">H", b, t.offsets[4] + ct.road_size(True) * i + 26)[0]
+            shown, _z, _parent, entry, _w = struct.unpack_from(">5H", b, record)
+            names = [struct.unpack_from(">HH", b, entry)]
+            while struct.unpack_from(">HH", b, entry + 4 * len(names))[1] in (0x11, 0x20A):
+                names.append(struct.unpack_from(">HH", b, entry + 4 * len(names)))
+            self.assertEqual(shown, names[0][0])
+            listed.append([(text(p), f) for p, f in names])
+        self.assertCountEqual(listed, [[("king street", 0x208), ("a60", 0x11), ("c7", 0x11)],
+                                       [("a60", 0x10), ("c7", 0x11), ("king street", 0x20A)],
+                                       [("b2", 0x10)], [("queen road", 0x208)]])
+
     def test_overview_levels(self):
         net, tiles, addr = self.build()
         # an untagged primary road is group 2: levels 2 and 3 (level 1 holds groups 0-1, 2

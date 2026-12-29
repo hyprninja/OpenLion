@@ -250,7 +250,7 @@ def collect(net, tiles):
             if p is not None:
                 st = rec.street_of.get(p.seg)
                 if st is not None:
-                    nm, _refs, pk = rec.streets[st]
+                    nm, _refs, pk, _number_first = rec.streets[st]
                     if nm:
                         sk = (_chars(nm), pk[0] if pk else "", pk[1] if pk else "")
             if sk != prev:
