@@ -660,10 +660,14 @@ def halves(rect):
     return (x0, y0, w // 2, h), (x0 + w // 2, y0, w // 2, h)
 
 
-def can_split(rect, min_size):
-    """The smallest tile is min_size wide and min_size / 2 tall."""
+MOST_ACROSS = 64        # no tile's side is under a 64th of its grid cell's, on any of the four discs
+
+
+def can_split(rect, min_size, cell=0):
+    """The smallest tile is min_size wide and min_size / 2 tall, or min_size square where
+    that would be too small for the grid cell."""
     _x0, _y0, w, h = rect
-    return h >= min_size if w == h else w // 2 >= min_size
+    return h >= min_size and h // 2 >= cell // MOST_ACROSS if w == h else w // 2 >= min_size
 
 
 # The factory's largest counts per tile (tools/carin_envelope.py): shape points 1,532 on
@@ -764,7 +768,7 @@ def make_tiles(lines, lv, cover=(), places=None, finer_min=None, finer=None, too
     def split(rect, cellpts):
         if not cellpts:
             return
-        if fits(cellpts, rect) or not can_split(rect, lv.min_size) or cuts(rect):
+        if fits(cellpts, rect) or not can_split(rect, lv.min_size, lv.cell) or cuts(rect):
             leaves.append(rect)
             return
         for half in halves(rect):

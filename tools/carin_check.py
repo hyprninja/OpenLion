@@ -10,7 +10,7 @@ Checks, per table:
                    partner back-references (tile and offset) correct, rasters in range
   grids 0x08/0x09  every cell address resolves to a 0x09 unit, sub-grid not larger
                    than its section, offset and address sections inside the unit
-  search 0x0C-0x11 leaf and run offsets inside their target units
+  search 0x0A-0x11 sections on 4-byte boundaries, leaf offsets inside their target units
   root   0x07      all 12 layer entries resolve to 0x08 units
 In-tile references are absolute byte offsets into the tile (not indices). Node
 references may legitimately point into s5 (interior nodes) or s6 (edge nodes).
@@ -30,6 +30,7 @@ from openlion.carin_tile import ORDER
 
 RS = {True: 32, False: 26}
 TILE = {0x00, 0x01, 0x02, 0x03}
+SEARCH = {0x0A, 0x0C, 0x0E, 0x10}
 
 
 def check_tile(b, detail, out):
@@ -153,6 +154,11 @@ def main(argv):
                 e, = struct.unpack_from(">H", b, o0 + 2 * j)
                 if e and e + 4 > o1 + 4 * k:
                     out["cell_entry_oob"] += 1
+        elif u.table in SEARCH:
+            for k in range((layout.header - 16) // 4):          # the header ends with the next and previous unit
+                o, c = struct.unpack_from(">HH", b, 8 + 4 * k)
+                if c and (o % 4 or o > len(b)):
+                    out["search_section_misplaced"] += 1
         elif u.table == 0x0F:
             o, c = struct.unpack_from(">HH", b, 8)
             for k in range(c):

@@ -35,6 +35,14 @@ Two fields are written as 0 because what they hold isn't known:
 - The last four bytes of a place record, which V12 has as 0 too.
 - The last two bytes of a release 34 street record. They are 0 in the genuine discs' nationwide list, and up to about 211 in the lists for one place.
 
+Two rules that hold on all four discs but only bite on one:
+
+- **Every list in a search unit starts on a 4-byte boundary.** The unit's processor can't read a longword from anywhere else. Only
+  V12 needs filling: its street records are 6 bytes, so after an odd number of them comes a gap of 2. Without it the unit's own
+  code stopped on 1,770 of 3,710 house numbers looked up (30 December). `carin_check.py` now looks for it.
+- **No side of a tile is shorter than 1/64 of a grid cell.** V19's level 1 cells are twice as big as the others', but its smallest tile is
+  0x60000 as on the original. With 1/32 as the smallest width, which fits the other three, all of Perth's main roads were in one tile of about 42 KB.
+
 ## Compass corrections
 
 Each street tile carries the magnetic declination of its place (0x6C). Two of the discs need care:

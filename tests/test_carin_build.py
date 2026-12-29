@@ -62,6 +62,24 @@ class Tiling(unittest.TestCase):
         self.assertTrue(cn.can_split((cn.OX, cn.OY, 0xC000, 0xC000), 0xC000))
         self.assertFalse(cn.can_split((cn.OX, cn.OY, 0xC000, 0x6000), 0xC000))
 
+    def test_the_2012_disc_s_big_cells_still_get_small_main_road_tiles(self):
+        # its level 1 cells are twice the others' size. Its smallest tile there is 0x60000 square; with
+        # a smallest of 0xC0000 x 0x60000 all of Perth's main roads were in one tile of 42 KB
+        cell, biggest = 0x1800000, 0x300000
+        smallest = cb.smallest_tile(cell, biggest)
+        lv = cn.Level(1, 1, 1, cell, biggest, smallest, False, budget=100)
+        roads = [[(cn.OX + 0x3000 * i, cn.OY + 0x3000 * k), (cn.OX + 0x3000 * i + 0x1000, cn.OY + 0x3000 * k)]
+                 for i in range(64) for k in range(64)]
+        sizes = {(w, h) for _x, _y, w, h in cn.make_tiles(roads, lv)}
+        self.assertEqual(sizes, {(0x60000, 0x60000)})
+
+    def test_the_other_discs_smallest_tiles(self):
+        # cell and biggest tile of the 2004 disc's levels 1 to 3 and streets, and of V12's and V14's
+        for cell, biggest, smallest in ((0xC00000, 0x300000, 0x60000), (0x600000, 0x300000, 0x30000),
+                                        (0x180000, 0x180000, 0xC000), (0xA00000, 0x280000, 0x50000),
+                                        (0x140000, 0x140000, 0xA000), (0x300000, 0x300000, 0x18000)):
+            self.assertEqual(cb.smallest_tile(cell, biggest), smallest)
+
     def test_locator_finds_rectangles(self):
         top = (cn.OX, cn.OY, 0x180000, 0x180000)
         lower, upper = cn.halves(top)
@@ -1135,6 +1153,17 @@ class LaterLayout(unittest.TestCase):
         self.assertEqual((s2 - s1, runs), (12, 2))
         self.assertEqual([struct.unpack_from(">HBBH", raw, s1 + 6 * k) for k in range(2)], [(s2, 1, 1, 0), (s2 + 24, 1, 0, 0)])
         self.assertEqual(struct.unpack_from(">iiHHHHIHH", raw, s2), (5, 6, 2, 8, 1, 7, 0x5501, 1000, 2))
+
+    def test_the_runs_start_on_a_word_after_an_odd_number_of_2005_streets(self):
+        # the unit's processor stops on a longword that isn't: half the 2005 disc's house numbers did that
+        layout = dataclasses.replace(LATER, street_size=6, numbers_apart=False)
+        unit = self.streets(layout, [self.ROAD], [self.OTHER], [self.ROAD])
+        raw = unit.logical(lambda key: 0x5501, bytes(8))
+        s1, _n, s2, _runs = struct.unpack_from(">4H", raw, 12)
+        self.assertEqual((s2 - s1, s2 % 4), (20, 0))
+        self.assertEqual([struct.unpack_from(">H", raw, s1 + 6 * k)[0] for k in range(3)], [s2, s2 + 24, s2 + 48])
+        self.assertEqual(struct.unpack_from(">ii", raw, s2 + 48), (5, 6))
+        self.assertEqual(len(raw), unit.size_bytes())
 
     def test_from_2007_the_runs_are_in_their_own_table(self):
         unit = self.streets(LATER, [self.ROAD, self.OTHER], [self.OTHER])

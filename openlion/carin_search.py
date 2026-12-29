@@ -134,7 +134,7 @@ class RecordUnit:
         n = len(self.recs)
         s1 = self.layout.header + 8 * n
         if self.table == 0x0E:
-            s2 = s1 + self.layout.street_size * n
+            s2 = (s1 + self.layout.street_size * n + 3) & ~3        # the unit can't read a longword anywhere else
             if self.layout.numbers_apart:
                 nruns = len(self._number_units())
                 return n, s1, s2, nruns, s2 + 4 * nruns

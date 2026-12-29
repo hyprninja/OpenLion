@@ -377,6 +377,12 @@ def cut_long(net, chains, num):
     return out
 
 
+def smallest_tile(cell, biggest):
+    """Width of a level's smallest tile: a 32nd of a grid cell, as on the genuine discs, whose cells
+    are up to four of their biggest tiles across. V19's level 1 cells are eight, the tiles the same."""
+    return min(cell // 32, biggest // 8)
+
+
 def biggest_tile(cell, most):
     """The biggest tile a grid cell halves into that is no bigger than `most`."""
     while cell > most:
@@ -394,7 +400,8 @@ def build_levels(net, labels, factory, excl=None):
     levels = {}
     for num, table, maxg, max_size, _min, detail, budget in cw.LEVELS:
         cell = factory.grid_cached(root_entry[num])[0]
-        levels[num] = LevelInfo(num, table, maxg, biggest_tile(cell, max_size), cell // 32, detail,
+        biggest = biggest_tile(cell, max_size)
+        levels[num] = LevelInfo(num, table, maxg, biggest, smallest_tile(cell, biggest), detail,
                                 budget, cell, root_entry[num])
     bans = carin_turns.settle(net, net.bans, set(level_segs(net, levels[6], (excl or {}).get(6, frozenset()))))
     # -- chains, coarsest first ------------------------------------------------------
