@@ -4,9 +4,9 @@ Fresh Start (`fresh_start_victoria.iso`) was refused at load on 29 Dec 2026: "wr
 like D, E, G, I and K. This went back to how the unit recognises a disc.
 
 **Found:** every disc we have made says it is the original. The unit keeps map blocks from the last
-disc through a disc change and a power-off, and reuses them when the next disc has the same ID.
-**Not proven, and weaker than first thought:** that this is why our discs are refused. Fresh Start went
-in first after a mains power pull and was refused anyway.
+disc through a disc change and a power-off, and reuses them when the next disc has the same ID. It
+does the same with the last route. BMW's build keeps both in flash, so they outlast a mains power pull.
+**Not proven:** that this is why our discs are refused, or that Holden's unit does the same.
 
 ## What the unit's code does
 
@@ -18,6 +18,14 @@ Read in BMW's RoadRunner build (see [doc 36](36_the_units_own_code.md)), not Hol
 | Same number as the last disc: "known disc". Another number: "changed disc" | `dbd` 0xFC8 |
 | At power-off, saves its block cache, with the number beside it | `db_con` 0x90C4, 0x953C |
 | At power-on, compares the two numbers and puts the cache back if they match | `db_con` 0x68F8, 0x691C |
+| Saves the last destination and route, with the disc's number at the top | `rpmod` 0x27B08, 0x27EC8 |
+| At power-on, compares that number and reloads the route if it matches | `rpmod` 0x2739C, 0x27490 |
+
+All of these files are in `/pm/compunit/nav/data/` (`db_info`, `db_sc_admin`, `rp_stat`, `rp_dest`,
+`rp_rout`, `rp_tree`). `/pm` is the flash side: `taxi`'s `save_nvr` copies the memory-held settings to
+`/pm/compunit/NVR2` as "ram->flashdir". The saved route is a list of 16-byte entries that each start
+with a tile's address and a road number (written at `rpmod` 0x28A20, read back at 0x294DC). The number
+match is the only check on them before they are used.
 
 `BIBLIOGR` is plain text: `CD-ID  11175`, `DB-CA-REL  27`, `BSW-CA-REL 10`. VDO gave each edition its
 own number. All 26 of our images up to Fresh Start 2 have 11175. The number isn't in the licensing
@@ -46,16 +54,20 @@ Every disc that worked can't clash, because its blocks are where the original's 
 why those tests never showed the problem. It isn't proof: a rebuilt map moves blocks, so *any* fault
 in our map would split the discs nearly the same way.
 
-What separates this from a fault in the map is the order the discs went in:
+The saved route was checked the same way: the 105 map tiles (all four zoom levels) around the car
+and its saved destination, by address, on every image. On 1, 2, 4, 6, 11, A, B and C all of them are
+where the original has them. On every rebuild at least 94 of the 105 are somewhere else, mostly the
+middle of another block.
 
-- 10, 11 and 12 went in after a mains power pull, and loaded.
-- B, D, E and G went in straight after a working disc, and were refused. G has the same grid fault as
-  7, 10 and 12, which loaded.
+What this does and doesn't explain:
 
-Against it: Fresh Start went in after a power pull, before any other disc, and was refused. If a power
-pull clears the cache, this isn't the cause. BMW's build can keep the cache in memory or in flash (a
-setting, `save_flash`); which one Holden's unit uses isn't known. 10, 11 and 12 loading cold may
-only mean that their street index was unusable, so no street tile was reached.
+- Fresh Start was refused after a mains power pull. That fits if the memory is in flash, as BMW's is.
+- 10, 11 and 12 loaded after a power pull, and B, D, E and G were refused straight after a working disc.
+  If the memory is in flash, that order means nothing. It was the best evidence for this idea.
+- 5, 7, 10, 12 and H are as wrong as the refused discs, and loaded. On 5, 7, 10 and 12 the street index
+  was unusable, so no street tile was reached. H has no such excuse; it failed on opening Map.
+- B and D were refused after the destination was cleared. That counts against the saved route, though
+  a cleared destination has been seen to come back ([doc 34](34_review_from_first_principles.md)).
 
 ## What can mark a disc as bad
 
@@ -73,12 +85,15 @@ compared with its image.
 ## Each disc now gets a number
 
 Fresh Start 3 is the first: 30086 for VIC and TAS. The unit's own code reads it and calls it a
-"changed disc". Before burning it, three checks that need no new disc:
+"changed disc", which drops both the saved blocks and the saved route. In BMW's
+code only a disc with another number clears the saved blocks, so this is the direct test. To make one burn tell the most:
 
-- Read the burned Fresh Start back on a computer and compare it with its image.
-- Try a disc that worked in November (1, A or C). Refused now: the burning, the blanks or the drive.
-- Put 12 or 7, which loaded cold, in straight after the original. Refused now: what the unit
-  remembers decides it.
+- First read the burned Fresh Start back on a computer and compare it with its image. A bad burn
+  would explain the refusal without any of this.
+- Burn Fresh Start 3 with the burner's verify step on, and take disc 1, A or C to the car as well.
+- Fresh Start 3 refused, old disc loads: the drive is fine and the number isn't the cause (or Holden's
+  unit objects to a new number, which the original map with a new number would show).
+- Both refused: the drive, or the discs themselves.
 
 `carin_iso.with_own_id` replaces the five digits, and nothing else on the disc. The number comes from
 the map itself, so a rebuilt map, or another state's disc, always looks like a different disc. That

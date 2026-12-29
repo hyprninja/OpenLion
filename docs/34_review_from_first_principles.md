@@ -75,7 +75,8 @@ To test it: pull mains power, then insert Fresh Start before any other disc. K h
 errors above, so a refusal of K would be ambiguous.
 
 **Since then:** Fresh Start was refused too. The unit does keep blocks from the last disc, and tells
-discs apart by a number all of ours shared: [doc 37](37_a_disc_needs_its_own_id.md).
+discs apart by a number all of ours shared. It seems to keep them in flash, so a power pull clears
+nothing and the order the discs went in isn't evidence: [doc 37](37_a_disc_needs_its_own_id.md).
 
 ## Fixed, and checked by
 
