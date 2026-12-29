@@ -162,6 +162,117 @@ class WaysRound(unittest.TestCase):
         self.assertEqual([(left == entered) for _c, left, _b, entered in net.bans], [False])
         self.assertEqual(net.group, before)
 
+    def test_both_halves_of_a_roundabout_come_with_a_two_way_road(self):
+        # the ring is a lesser street, and one half of it, enough for one direction, is on the level already
+        way, main = test_carin_build.Network().way, dict(highway="primary")
+        ring = dict(highway="tertiary", junction="roundabout", oneway="yes", name="ring")
+        net = cn.build_net([
+            way(1, (1, -9000, 0), (2, -20, 0), **main), way(2, (3, 20, 0), (4, 9000, 0), **main),
+            way(3, (2, -20, 0), (5, 0, -20), (3, 20, 0), **ring), way(4, (3, 20, 0), (6, 0, 20), (2, -20, 0), **ring),
+            way(5, (5, 0, -20), (7, 0, -900), name="side street"), way(6, (6, 0, 20), (8, 0, 900), name="side street"),
+            way(7, (1, -9000, 0), (9, 0, 9000), (4, 9000, 0), **main)])
+        for s in range(net.n_segs):
+            if net.group[s] == 2 or net.way[s] == 3:
+                net.group[s] = 1
+        carin_connect.join_turns(net, [])
+        level = [s for s in range(net.n_segs) if net.group[s] <= 1]
+        self.assertEqual(sorted(net.way[s] for s in level if net.name[s] == "ring"), [3, 3, 4, 4])
+        self.assertNotIn("side street", {net.name[s] for s in level})
+        drives = carin_connect._Drives(net, set())
+        self.assertEqual({d for d in range(2 * net.n_segs) if d >> 1 in level and drives.legal(d)},
+                         drives.main_network(level, 1))
+
+    def test_a_long_road_out_is_joined_at_its_far_end_not_dropped_at_its_start(self):
+        # the first 300 m alone aren't worth the 3 km loop of lesser streets there. The 70 km beyond
+        # them are, and one turning place at the far end serves the lot
+        way, main = test_carin_build.Network().way, dict(highway="primary")
+        net = cn.build_net([
+            way(1, (1, -9000, 0), (2, 0, 0), (3, 9000, 0), **main), way(2, (1, -9000, 0), (20, 0, -900), (3, 9000, 0), **main),
+            way(3, (2, 0, 0), (4, 0, 300), name="road out", **main), way(4, (4, 0, 300), (5, 0, 70000), name="road out", **main),
+            way(5, (4, 0, 300), (6, 1000, 1300), (4, 0, 300), name="near loop"),
+            way(6, (5, 0, 70000), (7, 200, 70200), (8, 0, 70400), (5, 0, 70000), name="far loop")])
+        for s in range(net.n_segs):
+            net.group[s] = 1 if net.hw[s] == "primary" else 4
+        carin_connect.join_turns(net, [])
+        level = [s for s in range(net.n_segs) if net.group[s] <= 1]
+        self.assertEqual({net.name[s] for s in level}, {"test street", "road out", "far loop"})
+        drives = carin_connect._Drives(net, set())
+        self.assertEqual({d for d in range(2 * net.n_segs) if d >> 1 in level and drives.legal(d)},
+                         drives.main_network(level, 1))
+
+    def test_a_road_that_ends_in_dead_ends_brings_the_shortest_along(self):
+        way, main = test_carin_build.Network().way, dict(highway="primary")
+        net = cn.build_net([
+            way(1, (1, -9000, 0), (2, 0, 0), (3, 9000, 0), **main), way(2, (1, -9000, 0), (20, 0, -900), (3, 9000, 0), **main),
+            way(3, (2, 0, 0), (4, 0, 9000), name="road out", **main),
+            way(5, (4, 0, 9000), (5, 500, 9000), name="long dead end"), way(6, (4, 0, 9000), (6, -200, 9000), name="dead end")])
+        for s in range(net.n_segs):
+            net.group[s] = 1 if net.hw[s] == "primary" else 4
+        carin_connect.join_turns(net, [])
+        self.assertEqual({net.name[s] for s in range(net.n_segs) if net.group[s] <= 1}, {"test street", "road out", "dead end"})
+
+    def beside_a_ring(self, *more, lanes=()):
+        """A main ring that can be driven both ways, with more joined on at node 2."""
+        way, main = test_carin_build.Network().way, dict(highway="primary")
+        net = cn.build_net([way(1, (1, -9000, 0), (2, 0, 0), (3, 9000, 0), **main),
+                            way(2, (1, -9000, 0), (20, 0, -900), (3, 9000, 0), **main),
+                            way(9, (1, -9000, 0), (30, -12000, 0), **main), *more], lanes=list(lanes))
+        for s in range(net.n_segs):
+            if net.group[s] <= carin_connect.STREET_GROUP:
+                net.group[s] = 1 if net.hw[s] == "primary" else 4
+        return net
+
+    def test_a_scrap_that_a_road_left_on_the_level_hangs_on_stays(self):
+        # nothing comes back from the one-way road beyond it, so that one stays as it is
+        way, main = test_carin_build.Network().way, dict(highway="primary")
+        net = self.beside_a_ring(
+            way(3, (2, 0, 0), (4, 0, 500), name="near", **main), way(4, (4, 0, 500), (8, 0, 5500), name="far", oneway="yes", **main),
+            way(6, (4, 0, 500), (6, -6000, 500), (7, -6000, 6500), (4, 0, 500), name="long loop"))
+        carin_connect.join_turns(net, [])
+        self.assertEqual({net.name[s] for s in range(net.n_segs) if net.group[s] <= 1}, {"test street", "near", "far"})
+
+    def test_a_short_dead_end_is_better_than_a_long_loop(self):
+        way = test_carin_build.Network().way
+        net = self.beside_a_ring(
+            way(3, (2, 0, 0), (4, 0, 400), name="road out", highway="primary"), way(5, (4, 0, 400), (5, 200, 400), name="dead end"),
+            way(6, (4, 0, 400), (6, -6000, 400), (7, -6000, 6400), (4, 0, 400), name="long loop"))
+        carin_connect.join_turns(net, [])
+        self.assertEqual({net.name[s] for s in range(net.n_segs) if net.group[s] <= 1}, {"test street", "road out", "dead end"})
+
+    def test_a_dead_end_is_tried_when_the_loop_costs_too_much(self):
+        way = test_carin_build.Network().way
+        net = self.beside_a_ring(
+            way(3, (2, 0, 0), (4, 0, 400), name="road out", highway="primary"), way(5, (4, 0, 400), (5, 200, 400), name="dead end"),
+            way(6, (4, 0, 400), (6, -290, 400), (7, -290, 700), (4, 0, 400), name="loop"))
+        carin_connect.join_turns(net, [])
+        self.assertEqual({net.name[s] for s in range(net.n_segs) if net.group[s] <= 1}, {"test street", "road out", "dead end"})
+
+    def test_a_lane_added_later_at_a_dead_end_is_allowed_for(self):
+        # with the lane on the disc the road no longer ends there, and the unit won't turn round
+        way = test_carin_build.Network().way
+        net = self.beside_a_ring(way(3, (2, 0, 0), (4, 0, 9000), name="road out", highway="primary"),
+                                 way(6, (5, 0, 9300), (6, 0, 9600), name="behind the lane"),
+                                 lanes=[way(5, (4, 0, 9000), (5, 0, 9300), highway="service", name="")])
+        net.bans = []
+        cb.join_up(net, lambda s: ("testville", "test state"), None)
+        level = [s for s in range(net.n_segs) if net.group[s] <= 1]
+        drives = carin_connect._Drives(net, set())
+        self.assertIn("road out", {net.name[s] for s in level})
+        self.assertEqual({d for d in range(2 * net.n_segs) if d >> 1 in level and drives.legal(d)},
+                         drives.main_network(level, 1))
+
+    def test_the_unit_turns_round_only_where_no_street_at_all_goes_on(self):
+        # its own route planner, on both the factory disc and ours (doc 36)
+        way = test_carin_build.Network().way
+        net = cn.build_net([way(1, (1, -900, 0), (2, 0, 0), highway="primary"), way(2, (2, 0, 0), (3, 900, 0))])
+        drives = carin_connect._Drives(net, set())
+        main, = (s for s in range(net.n_segs) if net.way[s] == 1)
+        towards_the_street = 2 * main + (net.x[net.b[main]] < net.x[net.a[main]])
+        self.assertEqual(drives.onward(towards_the_street, 1), [])
+        self.assertEqual(drives.back(towards_the_street ^ 1, 1), [])
+        self.assertEqual(drives.onward(towards_the_street ^ 1, 1), [towards_the_street])
+        self.assertEqual(drives.back(towards_the_street, 1), [towards_the_street ^ 1])
+
     def test_every_step_on_is_a_step_back(self):
         # one-way roads, dead ends and a banned turn, each seen from both sides
         def turns(ways, *restrictions):

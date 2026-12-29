@@ -74,6 +74,9 @@ identity as the original, so the unit has no reason to drop them.
 To test it: pull mains power, then insert Fresh Start before any other disc. K has the six
 errors above, so a refusal of K would be ambiguous.
 
+**Since then:** Fresh Start was refused too. The unit does keep blocks from the last disc, and tells
+discs apart by a number all of ours shared: [doc 37](37_a_disc_needs_its_own_id.md).
+
 ## Fixed, and checked by
 
 All six are fixed, in `carin_write` (1-4, 6) and `carin_search` (5). `tests/test_carin_build.py` covers

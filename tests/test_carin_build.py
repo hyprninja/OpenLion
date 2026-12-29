@@ -412,6 +412,23 @@ class Network(unittest.TestCase):
             self.assertLessEqual(cn.line_metres(cb.chain_points(net, ch)), cn.LONGEST_ROAD)
         self.assertAlmostEqual(sum(map(cn.line_metres, lines)), 170 * 879, delta=300)
 
+    def test_no_road_has_more_shape_points_than_the_factorys(self):
+        # the unit counts a road's points, ends included, in one byte: 253 and 2 is the most (doc 36)
+        most = {1: 67, 2: 54, 3: 34, 6: 253}
+        wiggly = [(k, 30 * k, 400 * (k % 2)) for k in range(1200)]
+        net = cn.build_net([self.way(1, *wiggly, highway="motorway"),
+                            self.way(2, *[(5000 + k, x, y + 3000) for k, x, y in wiggly]),
+                            self.way(3, (0, 0, 0), *[(9000 + k, 30 * min(k, 800 - k), 400 * (k % 2) - 9000 - 800 * (k > 400))
+                                                     for k in range(1, 800)], (0, 0, 0))])        # back to where it began
+        _levels, tiles, _node_levels = cb.build_levels(net, lambda s: ("testville", "test state"), FakeFactory())
+        longest = collections.Counter()
+        for (level, _rect), rec in tiles.items():
+            longest[level] = max([longest[level]] + [len(p.pts) - 2 for p in rec.pieces])
+        self.assertEqual(set(longest), set(most))
+        for level, points in longest.items():
+            self.assertLessEqual(points, most[level], f"level {level}")
+            self.assertGreater(points, 0, f"level {level}")
+
     def ferry(self, *points):
         return self.way(900, *points, highway=None, route="ferry")
 
@@ -755,6 +772,12 @@ class Grid(unittest.TestCase):
         self.assertEqual(struct.unpack_from(">I", b, first)[0], addr(tiles[0]))
         self.assertEqual(struct.unpack_from(">I", b, second)[0], addr(tiles[1]))
 
+    def test_each_grid_unit_holds_as_many_cells_as_the_unit_works_out(self):
+        # from the page count in the root, 48 (doc 36). Discs 7, 10 and 12 broke this and froze
+        grids, _cells = cb.make_grid(6, 0x180000, [])
+        full = (48 * 512 - 16) // 4
+        self.assertEqual([len(g.keys) for g in grids], [full] * 10 + [256 * 256 - 10 * full])
+
 
 class Search(unittest.TestCase):
     def test_trie_leaves_cover_all(self):
@@ -883,6 +906,32 @@ class Iso(unittest.TestCase):
         files = {f.path: out[f.lba * 2048:f.lba * 2048 + f.size] for f in carin.iso_files(out)}
         self.assertEqual(files["/carindb"], bigger)
         self.assertEqual(files["/DAYTON"], b"\x00\x2a" + bytes(40))
+
+    def disc(self, text=b"CD-ID  11175\rDB-CA-REL  27\rBSW-CA-REL 10\r\n"):
+        return test_carin.iso_with([(b"BIBLIOGR", text), (b"DAYTON", b"CD-ID  11175"), (b"carindb", test_carin.sample_db())])
+
+    def test_a_disc_has_its_own_id(self):
+        # the unit keeps blocks of the last disc and uses them again if the next one has the same ID
+        img = self.disc()
+        out = carin_iso.with_own_id(img)
+        text = {f.path: out[f.lba * 2048:f.lba * 2048 + f.size] for f in carin.iso_files(out)}["/BIBLIOGR"]
+        number = int(text[7:12])
+        self.assertEqual(text, b"CD-ID  %d\rDB-CA-REL  27\rBSW-CA-REL 10\r\n" % number)
+        self.assertNotEqual(number, 11175)
+        at = img.index(b"CD-ID  11175")             # and nothing else on the disc changes
+        self.assertEqual(out[:at + 7] + b"11175" + out[at + 12:], img)
+
+    def test_the_id_follows_the_map(self):
+        db = test_carin.sample_db()
+        ids = {carin_iso.disc_id(db + bytes([k])) for k in range(200)}
+        self.assertGreater(len(ids), 190)
+        self.assertEqual(carin_iso.disc_id(db), carin_iso.disc_id(bytes(db)))
+        # five digits, as on the factory, and small enough for the signed 16 bits the unit compares
+        self.assertTrue(all(20000 <= i <= 32767 for i in ids))
+
+    def test_a_disc_without_an_id_is_an_error(self):
+        with self.assertRaises(carin.DamagedTable):
+            carin_iso.with_own_id(self.disc(b"DB-CA-REL  27"))
 
 
 if __name__ == "__main__":

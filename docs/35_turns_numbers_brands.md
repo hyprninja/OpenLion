@@ -31,15 +31,13 @@ only, and any that would leave a street with no way on or no way in. On the zoom
 few roads do end that way, because the other ways are on a finer level: 16 to 52 a level, where
 the original has 30 to 96 on level 1.
 
-**Main roads stay reachable.** On the original's level 1, bans cut off only 71 of 35,199 roads
-from the rest. With OSM's bans it was 1,977 of our 43,247: the legal way on is often a side
-street that isn't on that level. `carin_connect.join_turns` finds the shortest legal way there
-and back and moves those streets up. Where those streets are longer than the road they
-would save, and the road is under a kilometre, the road moves down a level instead.
-
-Those streets bring level 1's busiest grid cell, Melbourne, to 35 tiles; the original's most is
-34. Asking less of the ways round doesn't change it: the tile that splits, around Frankston,
-holds 540 roads and the limit is 510. It is the only count over the original's.
+**Main roads stay reachable, both ways.** The legal way on is often a side street that isn't on
+a zoomed-out level, so OSM's bans cut off 1,977 of our 43,247 level 1 roads. Lesser streets also
+make the other half of a roundabout, or the only place to turn at the end of a road.
+`carin_connect.join_turns` finds the legal way there and back and moves those streets up, starting
+from the far end of a cut-off road. Where those streets are longer than the road they would save,
+and the road is under a kilometre, the road moves down a level instead. How this compares with the
+original is in [doc 36](36_the_units_own_code.md).
 
 ## House numbers (0x04, and street search)
 
@@ -134,14 +132,14 @@ of some states and the main roads of all of them. Built from OSM of 26 December 
 
 | Disc | Every street of | Street-level road pieces | Places |
 |---|---|---|---|
-| `fresh_start_2_vic_tas` | VIC, TAS | 782,731 | 91,304 |
-| `fresh_start_2_nsw_act_sa` | NSW, ACT, Jervis Bay, SA | 829,105 | 106,903 |
-| `fresh_start_2_qld_nt_wa` | QLD, NT, WA | 859,568 | 99,103 |
+| `fresh_start_3_vic_tas` | VIC, TAS | 786,535 | 91,663 |
+| `fresh_start_3_nsw_act_sa` | NSW, ACT, Jervis Bay, SA | 832,673 | 107,169 |
+| `fresh_start_3_qld_nt_wa` | QLD, NT, WA | 862,939 | 99,373 |
 
 On all three: `carin_check` finds no problems; every rule of `check_rules.py` holds, those with a
-percentage to about that percentage; the root, the background, the licensing and every other file
-are the original's, byte for byte; no road attribute has a value the original never uses. None
-has been in a car.
+percentage to about that percentage, or as doc 36 says; the root, the background, the licensing and every other file
+are the original's, byte for byte, except the disc's own ID ([doc 37](37_a_disc_needs_its_own_id.md)); no road attribute has a value the original never uses. None
+has been in a car. (The `fresh_start_2` discs are earlier builds with the original's disc ID: not for burning.)
 
 ```
 python -m openlion.carin_build ORIGINAL.iso OUT.iso --states VIC,TAS --roads roads2_AU.pickle \
@@ -153,5 +151,5 @@ The first five come from an OpenLion build, the last four from the `extract_*` t
 
 **Streets left out.** Every tile of the original has a neighbour, so roads with nothing around
 them are left off: Rottnest Island, Bulwer and Cowan Cowan on Moreton Island, Tjirrkarli, Watarru
-and Thistle Island. In inner Melbourne 5,844 unnamed lanes are left off to keep that cell to the
+and Thistle Island. In inner Melbourne 5,853 unnamed lanes are left off to keep that cell to the
 original's 267 tiles.

@@ -93,13 +93,13 @@ it, to separate new risks from old ones.
 
   | Level | Factory | J |
   |---|---|---|
-  | Street | 588 (decodable tiles) | 3,702 |
-  | 3 | 204 | 3,588 |
-  | 2 | 324 | 1,788 |
-  | 1 | 402 | 1,134 |
+  | Street | 98 in unpacked tiles, 253 in packed ones | 617 |
+  | 3 | 34 | 598 |
+  | 2 | 54 | 298 |
+  | 1 | 67 | 189 |
 
-- 2,293 J level-3 roads have more than 256 shape points. A per-road buffer sized to the
-  factory's data would overflow.
+- The unit counts a road's points in one byte ([doc 36](36_the_units_own_code.md)), so 253 and
+  its two ends is as many as a road can have. This table first gave bytes, six times as much.
 - Also on: 12 and H, both similar.
 
 ### 2.5 Route numbers (shield text)
@@ -323,10 +323,10 @@ Measured limits the original never goes past (no rule proven, but J goes well be
 
   | Level | J | Original |
   |---|---|---|
-  | Street | 3,702 | 588 |
-  | 3 | 3,588 | 204 |
-  | 2 | 1,788 | 324 |
-  | 1 | 1,134 | 402 |
+  | Street | 617 | 253 |
+  | 3 | 598 | 34 |
+  | 2 | 298 | 54 |
+  | 1 | 189 | 67 |
 
 - **Route-number text:**
   - The original always uses a shield code, then the number, at most 4 characters

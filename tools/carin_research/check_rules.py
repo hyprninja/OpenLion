@@ -14,7 +14,7 @@ import sys
 from common import Disc, Tile, carin, FIXED
 from openlion import carin_codec_e as ce
 
-LIMITS = {0: 588, 3: 204, 2: 324, 1: 402}      # factory's longest road, shape points
+LIMITS = {0: 253, 3: 34, 2: 54, 1: 67}         # factory's longest road, shape points
 SLIP = {1: 1, 8: 1, 2: 2, 9: 2, 3: 3, 10: 3}   # road form -> slip type in word +24
 LONGEST_ROAD = 65500                            # metres (factory 65,496; the field stops at 65,535)
 # magnetic declination, whole degrees: header word 0x6C near each city (longitude, latitude)
@@ -24,6 +24,10 @@ COMPASS_SLACK = 10          # tiles midway between two cities
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 0: 0xC000}
 
 
+DEAD_END = 0x0100                               # node flags: one road here, counting every street
+PAGE = 512
+GRID_HEADER = 16
+WORLD_SIZE = 0x18000000
 NO_NUMBER = 0x7FFF
 NO_NUMBERS = (NO_NUMBER,) * 4
 CONSECUTIVE = 1                                 # house-number scheme: odd and even together
@@ -139,10 +143,12 @@ def check_bans(tiles, by, rule):
 
 def still_joined(tiles):
     """Roads of a level that can be both reached and left without making a banned turn, and
-    all of them. A driver turns round only at a dead end."""
-    number, ends, spots = {}, [], {}
+    all of them; then the same for the directions they can be driven in. The unit turns a
+    car round only at a node marked as a dead end, on the street level too (doc 36)."""
+    number, ends, spots, dead_ends = {}, [], {}, set()
     for m in tiles:
         at = {o: spots.setdefault(m.abs(nd["x"], nd["y"]), len(spots)) for o, nd in m.nodes.items()}
+        dead_ends |= {at[o] for o, nd in m.nodes.items() if nd["f"] & 0x0F00 == DEAD_END}
         for r in m.roads:
             number[m.u.off, r["off"]] = len(ends)
             ends.append((at[r["A"]], at[r["B"]], r["cls"] >> 4 & 3))
@@ -164,7 +170,7 @@ def still_joined(tiles):
     for drive in filter(legal.__getitem__, range(len(legal))):
         came, spot = drive >> 1, ends[drive >> 1][1 - (drive & 1)]
         steps = [o for o in leaving[spot] if o >> 1 != came and (came, o >> 1, spot) not in banned]
-        onward[drive] = steps or [drive ^ 1] * legal[drive ^ 1]
+        onward[drive] = steps or [drive ^ 1] * (legal[drive ^ 1] and spot in dead_ends)
         for o in onward[drive]:
             back[o].append(drive)
 
@@ -182,7 +188,7 @@ def still_joined(tiles):
             best = max(best, reached(start, onward) & reached(start, back), key=len)
             if len(best) > len(ends) / 2:
                 break
-    return len({drive >> 1 for drive in best}), len(ends)
+    return (len({drive >> 1 for drive in best}), len(ends)), (len(best), sum(legal))
 
 
 def house_numbers(d, tiles, by, rule):
@@ -217,6 +223,22 @@ def search_range(records):
         these = [n for n in seen if n % 2 == parity]
         out += (min(these), max(these)) if these else (NO_NUMBER, NO_NUMBER)
     return out
+
+
+def check_grids(d, rule):
+    """A grid's units must be where the unit works them out to be: it takes the first one's page
+    count for all of them, both their spacing and the cells each one holds (doc 36)."""
+    root = carin.decode(d.db, d.by[0xC00])
+    for entry in range(5):
+        address = struct.unpack_from(">I", root, 0x10 + 24 * entry)[0]
+        first, spacing = address >> 8 << 8, (address & 0xFF) * PAGE
+        full = (spacing - GRID_HEADER) // 4
+        left = (WORLD_SIZE // struct.unpack_from(">I", carin.decode(d.db, d.by[first]), 12)[0]) ** 2
+        for k in range(-(-left // full)):
+            u = d.by.get(first + k * spacing)
+            count = struct.unpack_from(">H", carin.decode(d.db, u), 10)[0] if u and u.table == 0x08 else None
+            rule("map grids: each unit where the first one's page count puts it", count == min(left, full), hex(first + k * spacing))
+            left -= full
 
 
 def check_places(d, by, rule):
@@ -413,8 +435,12 @@ def check(path):
         pieces = road_networks([m for m in tiles if m.L == L])
         R[f"level {L}: roads in the one joined network"] = [pieces[0], sum(pieces)]
     for L in (0, 1, 2, 3):
-        R[f"{f'level {L}' if L else 'street'}: roads no banned turn cuts off (99.7% or more)"] = still_joined([m for m in tiles if m.L == L])
+        level = f"level {L}" if L else "street"
+        roads, directions = still_joined([m for m in tiles if m.L == L])
+        R[f"{level}: roads no banned turn cuts off (99.5% or more)"] = roads
+        R[f"{level}: directions that can be driven into and out of (99.1% or more)"] = directions
     check_bans(tiles, by, rule)
+    check_grids(d, rule)
     check_places(d, by, rule)
     numbers = house_numbers(d, tiles, by, rule)
     # street search: each run names a street tile by its centre, and its house numbers

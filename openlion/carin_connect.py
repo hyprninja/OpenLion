@@ -52,46 +52,62 @@ def join_streets(net, wanted=lambda s: True, log=lambda text: None):
 def join_turns(net, bans, log=lambda text: None):
     """Banned turns can cut a main road off again: the legal way round is a lesser street. As
     on the factory disc, such ways move up to the level that needs them, unless they are longer
-    than the scrap of main road they would save: then the scrap moves down. Run after
-    join_levels. bans: as carin_turns.settle gives them."""
+    than the scrap of main road they would save: then the scrap moves down. It works from the
+    far end of a cut-off road inwards, so that the road is weighed up whole and gets one place
+    to come back from. A two-way road is joined up in both directions (at a roundabout, that takes both halves of the ring), unless
+    the second takes more lesser street than it opens up main road. Run after join_levels, and
+    again after join_streets: a street added at a dead end stops the unit turning round there.
+    bans: as carin_turns.settle gives them."""
     metres = [cn.line_metres(net.points(s)) for s in range(net.n_segs)]
     drives = _Drives(net, {(came, banned, left) for came, left, banned, entered in bans if left == entered})
     for top in (1, 2, 3):
         level = [s for s in range(net.n_segs) if net.group[s] <= top]
         on_level = set(level)
         main = drives.main_network(level, top)
-        cost = _detour_cost(net, top, metres)
-        raised = set()
-        for s in level:
-            if not main.isdisjoint((2 * s, 2 * s + 1)):
-                continue
-            ways = [drives.round_trip(drive, main, cost) for drive in (2 * s, 2 * s + 1) if drives.legal(drive)]
-            ways = [way for way in ways if way]
-            if ways:
-                _length, along = min(ways)
-                # a scrap already moved down counts as saved: this way may bring it back
-                saved = sum(metres[r] for r in {drive >> 1 for drive in along if drive not in main} & on_level)
-                extra = sum(metres[r] for r in {drive >> 1 for drive in along} - on_level - raised)
-                if saved < min(extra, SCRAP):
-                    net.group[s] = top + 1
-                    continue
+        lesser, raised = _detour_cost(net, top, metres), set()
+        cost = lambda s: 0 if s in on_level or s in raised else lesser(s)
+
+        def worth_it(way, cut_off):
+            # a scrap already moved down counts as saved: this way may bring it back
+            saved = sum(metres[r] for r in {drive >> 1 for drive in way if drive not in main} & on_level)
+            extra = sum(metres[r] for r in {drive >> 1 for drive in way} - on_level - raised)
+            return saved >= (min(extra, SCRAP) if cut_off else extra)
+
+        held = set()                    # junctions of cut-off roads that stay on the level
+        for s in _farthest_first(net, level, main, metres):
+            ends = {net.a[s], net.b[s]}
+            while True:
+                legal = [drive for drive in (2 * s, 2 * s + 1) if drives.legal(drive)]
+                cut = [drive for drive in legal if drive not in main]
+                cut_off = main.isdisjoint(legal)
+                ways = drives.round_trips(cut, main, cost, top)
+                along = next((way for way in ways if worth_it(way, cut_off)), None)
+                if along is None:
+                    if cut_off and ways and held.isdisjoint(ends):
+                        net.group[s] = top + 1
+                    elif cut_off:
+                        held |= ends
+                    break
                 main.update(along)
-                raised.update(drive >> 1 for drive in along if net.group[drive >> 1] > top)
-        for s in raised:
-            net.group[s] = top
+                for road in {drive >> 1 for drive in along if net.group[drive >> 1] > top}:
+                    raised.add(road)
+                    net.group[road] = top
         lowered = sum(net.group[s] > top for s in level)
-        log(f"level {top}: {len(raised - on_level):,} roads moved up as the way round a banned turn, {lowered:,} moved down")
+        log(f"level {top}: {len(raised - on_level):,} roads moved up to keep main roads open both ways, {lowered:,} moved down")
 
 
 class _Drives:
     """The network as a driver meets it: a step is from one road on to the next, so that a
     banned turn is a step that isn't there. A drive is a road travelled one way, 2 x road
-    from its a end or 2 x road + 1 from its b end."""
-    FARTHEST = 50000            # metres (weighted) to look for a way round
+    from its a end or 2 x road + 1 from its b end. The unit turns round only where no other
+    street of any size meets the road (doc 36)."""
+    FARTHEST = 400000           # metres (weighted) of lesser street to look for a way round: outback roads are long
 
     def __init__(self, net, banned):
         self.net, self.banned = net, banned
         self.leaving, self.entering = _directed(net)
+        self.streets_at = collections.Counter(n for s in range(net.n_segs) if net.group[s] <= STREET_GROUP
+                                              for n in (net.a[s], net.b[s]))
 
     def legal(self, drive):
         return self.net.cls[drive >> 1] >> 4 & 3 != (1 if drive & 1 else 2)
@@ -99,16 +115,21 @@ class _Drives:
     def onward(self, drive, top=STREET_GROUP):
         came = drive >> 1
         n = self.net.a[came] if drive & 1 else self.net.b[came]
-        steps = [2 * s + (self.net.a[s] != n) for _other, s in self.leaving[n]
-                 if s != came and self.net.group[s] <= top and (came, s, n) not in self.banned]
-        return steps or ([drive ^ 1] if self.legal(drive ^ 1) else [])          # turn round at a dead end
+        if self.streets_at[n] == 1:
+            return self._turned(drive)
+        return [2 * s + (self.net.a[s] != n) for _other, s in self.leaving[n]
+                if s != came and self.net.group[s] <= top and (came, s, n) not in self.banned]
 
     def back(self, drive, top=STREET_GROUP):
         to = drive >> 1
         n = self.net.b[to] if drive & 1 else self.net.a[to]
-        steps = [2 * s + (self.net.b[s] != n) for _other, s in self.entering[n]
-                 if s != to and self.net.group[s] <= top and (s, to, n) not in self.banned]
-        return steps + [turned for turned in (drive ^ 1,) if self.legal(turned) and self.onward(turned, top) == [drive]]
+        if self.streets_at[n] == 1:
+            return self._turned(drive)
+        return [2 * s + (self.net.b[s] != n) for _other, s in self.entering[n]
+                if s != to and self.net.group[s] <= top and (s, to, n) not in self.banned]
+
+    def _turned(self, drive):
+        return [drive ^ 1] if self.legal(drive ^ 1) else []
 
     def main_network(self, level, top):
         """The drives of the level that lead to one another: the biggest such set."""
@@ -133,13 +154,21 @@ class _Drives:
                     stack.append(drive)
         return seen
 
-    def round_trip(self, drive, main, cost):
+    def round_trips(self, cut, main, cost, top):
+        """The drives on the shortest round trips over one of these, best first. A lesser cul-de-sac
+        to turn round in is no use for anything else, so it is best only where a loop is much longer."""
+        loop, any_way = (min(filter(None, (self.round_trip(drive, main, cost, turn) for drive in cut)), default=None)
+                         for turn in (top, STREET_GROUP))
+        loop_first = loop and loop[0] <= WORTHWHILE * any_way[0]
+        return [way[1] for way in ((loop, any_way) if loop_first else (any_way, loop)) if way]
+
+    def round_trip(self, drive, main, cost, turn):
         """(length, the drives on it) of the way from the main network over this drive and
-        back again, or None."""
-        there, back = self._way(drive, self.back, main, cost), self._way(drive, self.onward, main, cost)
+        back again, or None. It turns round only in streets up to group turn."""
+        there, back = self._way(drive, self.back, main, cost, turn), self._way(drive, self.onward, main, cost, turn)
         return (there[0] + back[0], there[1] + back[1]) if there and back else None
 
-    def _way(self, start, step, main, cost):
+    def _way(self, start, step, main, cost, turn):
         heap, came_by, best = [(0, start)], {start: None}, {start: 0}
         settled = set()
         while heap:
@@ -154,12 +183,26 @@ class _Drives:
                     drive = came_by[drive]
                 return so_far, along
             for other in step(drive):
+                if other == drive ^ 1 and self.net.group[other >> 1] > turn:
+                    continue
                 total = so_far + cost(other >> 1)
                 if total <= self.FARTHEST and total < best.get(other, self.FARTHEST + 1):
                     best[other] = total
                     came_by[other] = drive
                     heapq.heappush(heap, (total, other))
         return None
+
+
+def _farthest_first(net, level, main, metres):
+    """The level's roads by how far along the level they start from its main network."""
+    beside = [[] for _ in net.x]
+    for s in level:
+        beside[net.a[s]].append((net.b[s], s))
+        beside[net.b[s]].append((net.a[s], s))
+    ends = lambda roads: {n for s in roads for n in (net.a[s], net.b[s])}
+    road_metres = metres.__getitem__
+    _ways, away = _cheapest(ends({drive >> 1 for drive in main}), ends(level), beside, road_metres, road_metres)
+    return sorted(level, key=lambda s: -min(away.get(net.a[s], 0), away.get(net.b[s], 0)))
 
 
 def thin_unnamed(net, given):

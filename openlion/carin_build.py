@@ -218,10 +218,10 @@ class CellUnit:
 class GridUnit:
     """0x08: a run of cell-unit addresses (x-major over the world)."""
 
+    # The unit works out where a cell's address is from the page count in the root: every grid
+    # unit is that far from the last and holds (48 pages x 512 - 16) / 4 cells (doc 36)
     PER_UNIT = 6140
-    # Always zlib. The factory stores its grids, but a stored grid at any address the
-    # factory doesn't use was refused by the unit on all three discs that had one (B, D,
-    # E), while compressed grids loaded on every disc that had them (5, 7, 10, 12, A).
+    # Zlib in the factory's own slots, as on disc A, which works in the car
     compress = True
     force_zlib = True
 
@@ -283,12 +283,11 @@ STATES = {"VIC": "victoria", "NSW": "new south wales", "QLD": "queensland", "SA"
           "WA": "western australia", "TAS": "tasmania", "NT": "northern territory",
           "ACT": "australian capital territory", "JBT": "jervis bay territory"}
 BORDER = 20000          # 0.2 degrees beyond the state, in degrees * 1e5
-# the factory's longest road per level, in shape points (doc 31); chains are cut below it
-ROAD_SHAPE_CAP = {1: 380, 2: 300, 3: 190, 6: 550}
+# the factory's longest road per level, in shape points (doc 36)
+ROAD_SHAPE_LIMIT = {1: 67, 2: 54, 3: 34, 6: cn.MAX_SEG_SHAPE}
 # how far a zoomed-out road's drawn line may stray, in tile steps (about 83, 42 and 26 m).
 # The factory's lines are plainer still: 0.64, 0.51 and 0.43 shape points a road
 TOL = {1: 64, 2: 32, 3: 20}
-ROAD_SHAPE_LIMIT = {1: 402, 2: 324, 3: 204}     # the factory's longest road per level
 
 
 def simplify_to(pts, tol, limit):
@@ -314,15 +313,20 @@ def lanes_near(ways, boundaries, states):
 def join_up(net, labels, states):
     """Make every level one network, as on the factory disc (doc 34)."""
     carin_connect.join_levels(net, log)
-    streets = {s for s in range(net.n_segs) if net.group[s] <= carin_connect.STREET_GROUP}
-    carin_connect.join_turns(net, carin_turns.settle(net, net.bans, streets), log)
+    join_turns(net)
     if states is None:
         carin_connect.join_streets(net, log=log)
     else:
         log(f"state disc: every street of {', '.join(sorted(states))}, main roads nationwide")
         carin_connect.join_streets(net, lambda s: labels(s)[1] in states, log)
+    join_turns(net)
     face_one_way(net)
     even_out_classes(net)
+
+
+def join_turns(net):
+    streets = {s for s in range(net.n_segs) if net.group[s] <= carin_connect.STREET_GROUP}
+    carin_connect.join_turns(net, carin_turns.settle(net, net.bans, streets), log)
 
 
 def level_segs(net, lv, excl=frozenset()):
@@ -331,7 +335,7 @@ def level_segs(net, lv, excl=frozenset()):
 
 def cut_long(net, chains, num):
     """Split chains whose simplified shape or length would pass the factory's longest road."""
-    cap, tol = ROAD_SHAPE_CAP[num], (TOL.get(num, DETAIL_SHAPE_TOL)) * cn.Q
+    cap, tol = ROAD_SHAPE_LIMIT[num], (TOL.get(num, DETAIL_SHAPE_TOL)) * cn.Q
     out, todo = {}, list(chains.values())
     while todo:
         ch = todo.pop()
@@ -1305,7 +1309,7 @@ def main(argv=None):
         open(a.out, "wb").write(new)
     else:
         from . import carin_iso
-        open(a.out, "wb").write(carin_iso.replace_db(img, bytes(new)))
+        open(a.out, "wb").write(carin_iso.with_own_id(carin_iso.replace_db(img, bytes(new))))
     log(f"wrote {a.out}")
     return 0
 

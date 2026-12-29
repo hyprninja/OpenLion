@@ -353,7 +353,9 @@ WORLD_5 = (round((OX * 1.8e-7 - 30) * 1e5) + 1, round(OY * 1.8e-7 * 1e5) + 1,
            round(((OX + WORLD) * 1.8e-7 - 30) * 1e5) - 1, round((OY + WORLD) * 1.8e-7 * 1e5) - 1)
 
 
-MAX_SEG_SHAPE = 400     # longer OSM roads get pass-through nodes (factory: 588 at most)
+# Longer OSM roads get pass-through nodes. The unit counts a road's points, both ends included,
+# in one byte, and the factory's longest roads stop exactly there (doc 36)
+MAX_SEG_SHAPE = 253
 LONGEST_ROAD = 65000    # metres; the length field holds 65,535 and the factory's longest is 65,496
 LONGEST_STRETCH = 30000     # metres between the pass-through nodes of a long road or ferry
 MOORING = 5000 / (UNIT_DEGREES * METRES_PER_DEGREE)     # a ferry's end to the nearest road
@@ -431,9 +433,10 @@ def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(
                         continue
                     m = len(shape) // 2
                     mid = net.add_node(*shape[m])
-                    net.add_seg(a, mid, shape[:m], tags, direction, way)
-                    net.add_seg(mid, b, shape[m + 1:], tags, direction, way)
+                    halves = [(a, shape[:m], mid), (mid, shape[m + 1:], b)]
                 else:
+                    halves = [(a, shape, b)]
+                for a, shape, b in halves:
                     runs = stretches([(net.x[a], net.y[a])] + shape + [(net.x[b], net.y[b])])
                     for run in runs[:-1]:
                         mid = net.add_node(*run[-1])

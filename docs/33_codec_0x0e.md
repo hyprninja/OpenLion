@@ -192,7 +192,7 @@ It also showed three things the 504 readable tiles had hidden, which correct doc
 - junctions reach 8 roads.
 
 Other new measurements:
-- the longest street-level road has 253 shape points in town (588 in the country);
+- the longest street-level road has 253 shape points in town (98 in the country);
 - the longest map label is 43 characters;
 - route numbers are at most 4 characters, always with a shield code: `s n ni c a t b x m mi
   ai f i`;
