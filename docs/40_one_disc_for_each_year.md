@@ -76,6 +76,10 @@ V14 and V19 list the places traffic messages speak of (table 0x17, 5,262 and 45,
 street tile addresses at +0x28 and +0x2C and the road in them at +0x30 and +0x32. Our tiles are elsewhere, so the builder clears
 these (`carin_build.unlink_traffic`, [doc 41](41_reading_the_firmware_for_what_is_left.md)). The names and positions stay.
 
+The other direction is section s12 of a street tile, 6 bytes each: `(u16 kind, u16 place code, u16 flags)`. The kind is 6, 7 or 8, flag bits
+0 to 3 are the country and bits 4 to 9 the table, bit 11 the direction. A road's own start at its +0x14 and end where the next road's start.
+All 96,329 read on V14 and V19 name a listed place. Ours have none, so a message shows its place and isn't tied to a road.
+
 ## Checking a disc
 
 `tools/carin_check.py` and `tools/carin_research/check_rules.py` read the layout from the disc too, so they check any year's. Two limits:
