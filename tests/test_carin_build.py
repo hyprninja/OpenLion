@@ -927,6 +927,16 @@ class PlaceSearch(unittest.TestCase):
         self.assertEqual(len(writer.units), 1)
         self.assertGreater(len(writer.units[0].entries), 836)
 
+    def test_places_that_start_alike_still_fit_in_their_units(self):
+        # the later layouts have longer place records: 300 places on one letter outgrew a unit
+        links = [(category, (("t11", 0), 0, 1), []) for category in range(7)]
+        recs = [(f"mount {a}{b}", 0x0002, "western australia", (("t0f", 0), 0, 1, None, 0, links))
+                for a in "abcdefghijklmnopqrstuvwxyz"[:20] for b in "abcdefghijklmno"]
+        for layout in (carin_layout.ORIGINAL, LATER):
+            units, _trie, _target = cs.pack_places(recs, layout)
+            self.assertEqual(sum(len(u.recs) for u in units), 300)
+            self.assertLessEqual(max(u.size_bytes() for u in units), cb.MAX_LOGICAL)
+
 
 class OverflowOrder(unittest.TestCase):
     def test_only_the_street_level_runs_past_the_licensing_block(self):

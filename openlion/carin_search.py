@@ -28,7 +28,8 @@ from . import carin_tile as ct
 MAX_LEAF = 250
 UNIT_BYTES = 24000          # estimate; assemble enforces the real 32 KB ceiling
 LEAF_BYTES = 20000          # a leaf heavier than this is split by the next letter
-MAX_PLACE_LEAF = 309        # the factory's longest run of places under one entry
+MAX_PLACE_LEAF = 309        # the factory's longest run of places under one entry ...
+PLACE_LEAF_BYTES = 30000    # ... and what still fits in one unit
 # entries per trie unit: 32 KB for streets (0x0F), 24 KB for POIs (0x11). Places (0x0D) get the
 # same room as streets, because all four genuine discs keep that whole index in one unit
 TRIE_UNIT_ENTRIES = {0x0D: 2700, 0x0F: 2700, 0x11: 2040}
@@ -308,6 +309,15 @@ def pack_records(recs, trie, table, prefix, est, pool=None, layout=carin_layout.
     return units, where.__getitem__
 
 
+def pack_places(recs, layout):
+    """Sorted place records -> (units of table 0x0C, their trie, leaf_target)."""
+    est = lambda r: 8 + layout.place_size + sum(12 + 30 * len(brands) for *_list, brands in r[3][5]) + len(r[0]) + len(r[2]) + 2
+    names = [name for name, *_rest in recs]
+    trie = make_trie(names, 0, len(names), 0, [est(r) for r in recs], PLACE_LEAF_BYTES, MAX_PLACE_LEAF)
+    units, leaf_target = pack_records(recs, trie, 0x0C, "t0c", est, layout=layout)
+    return units, trie, leaf_target
+
+
 # ---- build -----------------------------------------------------------------------
 
 def collect(net, tiles):
@@ -383,13 +393,10 @@ def build(factory, net, tiles, labels, poi_links=None):
     if layout.numbers_apart:
         units += number_units(all_street_units)
     place_rows.sort()
-    p_names = [" *"] + [p for p, *_r in place_rows]
     p_recs = [(" *", 0x0000, " ", (nat_slice[0], nat_slice[1], nat_slice[2], None, 0, []))]
     p_recs += [(p, 0x0002, st, (sl[0], sl[1], sl[2], tk, ro, poi_links.get((p, st), [])))
                for p, st, sl, tk, ro in place_rows]
-    p_trie = make_trie(p_names, 0, len(p_names), max_leaf=MAX_PLACE_LEAF)
-    p_est = lambda r: 8 + layout.place_size + sum(12 + 30 * len(brands) for *_list, brands in r[3][5]) + len(r[0]) + len(r[2]) + 2
-    p_units, p_leaf = pack_records(p_recs, p_trie, 0x0C, "t0c", p_est, layout=layout)
+    p_units, p_trie, p_leaf = pack_places(p_recs, layout)
     for a, b in zip(p_units, p_units[1:]):
         a.next, b.prev = b.key, a.key
     trie_d = TrieWriter(0x0D, "t0d")
