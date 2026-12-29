@@ -101,7 +101,7 @@ class TileRec:
         self.parent = None
         self.numbers = None       # detail: a house-number record per road (carin_numbers)
         self.head_words = (0, 0, 0)   # detail: header 0x60, 0x64, 0x68 (set by the builder)
-        self.declination = 0          # detail: header 0x6C, compass correction in degrees (same)
+        self.compass = (0, 0)         # detail: header 0x6C and 0x6E, compass correction (same)
         self.finest_child = None  # overview: smallest finer-level tile under this one
         self._layout = None
 
@@ -391,7 +391,7 @@ class TileRec:
         if detail:
             # 0x60-0x68: distances to the level 1/2/3 network (builder); 0x70 = 0x01010000
             # only with a house-number unit (all 4,149 on the factory), else 0x00010000
-            extra = struct.pack(">IIIII", *self.head_words, self.declination << 16 | 10, 0x01010000 if self.numbers else 0x00010000)
+            extra = struct.pack(">IIIII", *self.head_words, self.compass[0] << 16 | self.compass[1], 0x01010000 if self.numbers else 0x00010000)
             head = struct.pack(">II", addr(house_number_key(self.key)) if self.numbers else 0, parent) + struct.pack(">I", 0) + extra
         else:
             # 0x5C: the smallest tile of the next finer level under this one (the factory's

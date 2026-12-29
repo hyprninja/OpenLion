@@ -155,9 +155,40 @@ class Tiles(unittest.TestCase):
                                        [("a60", 0x10), ("c7", 0x11), ("king street", 0x20A)],
                                        [("b2", 0x10)], [("queen road", 0x208)]])
 
+    def test_a_street_tile_has_the_compass_correction_it_was_given(self):
+        net, tiles, addr = self.build()
+        rec = next(rec for key, rec in tiles.items() if key[0] == 6)
+        for given, written in (((12, 10), "000c000a"), ((0, 0xFFFF), "0000ffff")):      # the 2004 disc, the 2012 one
+            rec.compass = given
+            self.assertEqual(rec.logical(net, addr, struct.pack(">IHH", 0, 0, 0))[0x6C:0x70].hex(), written)
+
+    def test_roads_that_leave_a_junction_together_have_bearings_of_their_own(self):
+        # the unit finds a main road's streets by the bearing it leaves the junction with. Two alike
+        # and it gives up on the whole route (doc 39); the 2004 disc has 1 in 767,492 junctions
+        net = cn.Net()
+        start = net.add_node(*P(100, 100))
+        ends = [net.add_node(*P(400, y)) for y in (400, 401, 402)] + [net.add_node(*P(400, 100))]
+        for k, end in enumerate(ends):
+            net.add_seg(start, end, [], {"highway": "secondary", "name": f"ramp {k}"}, 1)
+        for a, b in ((ends[0], ends[1]), (ends[1], ends[2])):
+            net.add_seg(a, b, [], {"highway": "secondary", "name": "end road"}, 0)
+        net.finish()
+        _net, tiles, _addr = self.build(net)
+        at_start = {}
+        for (level, _rect), rec in tiles.items():
+            for piece in rec.pieces:
+                for key, bearing in ((piece.ka, piece.bearing_a), (piece.kb, piece.bearing_b)):
+                    if key == ("n", start):
+                        at_start.setdefault(level, {})[net.name[piece.seg]] = bearing
+        self.assertEqual(len(set(at_start[6].values())), 4)
+        self.assertLessEqual(max(at_start[6][f"ramp {k}"] for k in range(3)) - min(
+            at_start[6][f"ramp {k}"] for k in range(3)), 3)         # still very nearly where they go
+        for level in (2, 3):            # a main road's bearing is its street's
+            self.assertEqual(at_start[level], at_start[6])
+
     def test_overview_levels(self):
         net, tiles, addr = self.build()
-        # an untagged primary road is group 2: levels 2 and 3 (level 1 holds groups 0-1, 2
+        # a secondary road is group 2: levels 2 and 3 (level 1 holds groups 0-1, 2
         # holds 0-2, 3 holds 0-3, as on the factory). A coarse tile with no roads never
         # occurs on the factory disc, so level 1 gets none; every detail tile has a parent
         self.assertEqual([k for k in tiles if k[0] == 1], [])
@@ -883,9 +914,17 @@ class HeaderWords(unittest.TestCase):
         self.assertAlmostEqual(near.dist(0, far), far * 1.8e-7 * 110574, delta=5)
 
     def test_compass_correction_comes_from_the_nearest_factory_tile(self):
-        field = cb.CompassField([((0, 0), 12), ((1000, 0), 359)])
-        self.assertEqual(field.at(400, 10), 12)
-        self.assertEqual(field.at(700, 10), 359)
+        field = cb.CompassField([((0, 0), (12, 10)), ((1000, 0), (359, 10))])
+        self.assertEqual(field.at(400, 10), (12, 10))
+        self.assertEqual(field.at(700, 10), (359, 10))
+
+    def test_the_2007_disc_s_impossible_corrections_are_not_copied(self):
+        # it has 340 in Brisbane, 327 in Sydney: 20 and 33 degrees west, where it is 11 and 13 east
+        field = cb.CompassField([((0, 0), (12, 10)), ((1000, 0), (327, 10)), ((1100, 0), (340, 10))])
+        self.assertEqual(field.at(1000, 0), (12, 10))
+
+    def test_the_2012_disc_s_no_correction_stays_none(self):
+        self.assertEqual(cb.CompassField([((0, 0), (0, 0xFFFF))]).at(5, 5), (0, 0xFFFF))
 
 
 class Grid(unittest.TestCase):

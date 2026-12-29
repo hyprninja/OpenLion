@@ -16,9 +16,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
-from openlion import carin, carin_tile as ct  # noqa: E402
-
-FIXED = (0x5168200, 0x5AF9400)          # background + licensing block, never rebuilt
+from openlion import carin, carin_layout, carin_tile as ct  # noqa: E402
 
 
 class Tile:
@@ -59,6 +57,7 @@ class Disc:
         self.img = open(iso_path, "rb").read()
         _f, self.db = carin.read_db(self.img)
         self.units = carin.units(self.db)
+        self.layout = carin_layout.Layout.of(self.db)
         self.by = {u.off: u for u in self.units}
 
     def unit(self, addr):
@@ -76,9 +75,9 @@ class Disc:
         h = self.header(off)
         return [struct.unpack_from(">HH", h, 8 + 4 * i) for i in range(15)]
 
-    def tiles(self, levels=(0, 1, 2, 3), skip_fixed=True):
+    def tiles(self, levels=(0, 1, 2, 3)):
         for u in self.units:
-            if u.table in levels and u.codec != carin.CODEC_E and not (skip_fixed and FIXED[0] <= u.off < FIXED[1]):
+            if u.table in levels and u.codec != carin.CODEC_E:
                 yield Tile(u, carin.decode(self.db, u))
 
     # -- codec 0x0E street tiles (doc 33) --------------------------------------------------

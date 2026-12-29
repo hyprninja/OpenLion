@@ -15,21 +15,17 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from openlion import carin, carin_build as cb  # noqa: E402
 
-FIXED = (0x5168200, 0x5AF9400)      # background + licensing, kept byte for byte
 
-
-def measures(db, skip_fixed):
+def measures(db):
     f = cb.Factory(db)
     m = collections.defaultdict(int)
     shapes = collections.Counter()
     for entry, name in ((0, "street"), (2, "level 1"), (3, "level 2"), (4, "level 3"), (1, "POI")):
         _cell, cells, _units = f.grid(entry)
-        for a in set(cells):
+        for a in set(cells) - {0}:          # the later discs write 0 for an empty cell
             b = f.raw(a)
             m[f"{name} tiles per grid cell"] = max(m[f"{name} tiles per grid cell"], struct.unpack_from(">H", b, 14)[0])
     for u in f.units:
-        if skip_fixed and FIXED[0] <= u.off < FIXED[1]:
-            continue
         if u.table not in (0x05,):            # 0x0E units too: their header gives the unpacked size
             m[f"unpacked bytes, table {u.table:#04x}"] = max(m[f"unpacked bytes, table {u.table:#04x}"],
                                                            u.logical * 512 if u.codec else u.size)
@@ -66,7 +62,7 @@ def main(argv):
     fimg, bimg = (open(p, "rb").read() for p in argv[:2])
     _f, fdb = carin.read_db(fimg)
     _b, bdb = carin.read_db(bimg)
-    fm, bm = measures(fdb, False), measures(bdb, True)
+    fm, bm = measures(fdb), measures(bdb)
     over = 0
     print(f"{'measure':40s} {'factory':>9s} {'build':>9s}")
     for k in sorted(set(fm) | set(bm)):

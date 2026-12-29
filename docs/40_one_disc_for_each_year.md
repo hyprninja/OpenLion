@@ -35,6 +35,23 @@ Two fields are written as 0 because what they hold isn't known:
 - The last four bytes of a place record, which V12 has as 0 too.
 - The last two bytes of a release 34 street record. They are 0 in the genuine discs' nationwide list, and up to about 211 in the lists for one place.
 
+## Compass corrections
+
+Each street tile carries the magnetic declination of its place (0x6C). Two of the discs need care:
+
+| | Genuine disc | What the builder writes |
+|---|---|---|
+| V14 | 340 in Brisbane and Cairns, 327 in Sydney, 337 inland: 20 to 33 degrees west. The truth, and the other discs, say 10 to 13 east | the nearest tile's that is possible for Australia: 12 in Sydney and Brisbane |
+| V19 | 0, then 0xFFFF where the others have 10, in every tile: no correction given | the same |
+
+## Checking a disc
+
+`tools/carin_check.py` and `tools/carin_research/check_rules.py` read the layout from the disc too, so they check any year's. Two limits:
+
+- The rules can't be measured on the genuine V14: 1 in 5 of its packed street tiles spells names with
+  characters the original never uses, and the unpacker doesn't know their codes. The original stays the reference.
+- `tools/carin_envelope.py` compares sizes with whichever genuine disc it is given.
+
 ## What was checked before building
 
 - The layout read from the original equals the values that used to be fixed in the code.

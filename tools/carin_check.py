@@ -25,7 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from openlion import carin
+from openlion import carin, carin_layout
 from openlion.carin_tile import ORDER
 
 RS = {True: 32, False: 26}
@@ -129,10 +129,11 @@ def main(argv):
     by = {u.off: u for u in carin.units(db)}
     by["_db"] = db
     out = collections.Counter()
-    root = carin.decode(db, by[0xC00])
+    layout = carin_layout.Layout.of(db)
+    root = carin.decode(db, by[layout.root])
 
     for entry in range(12):
-        a, = struct.unpack_from(">I", root, 0x10 + 24 * entry)
+        a, = struct.unpack_from(">I", root, layout.layers + layout.layer_size * entry)
         if a and (not by.get((a >> 8) << 8) or by[(a >> 8) << 8].table != 0x08):
             out["root_entry_not_grid"] += 1
 

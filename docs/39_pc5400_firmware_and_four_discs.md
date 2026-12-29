@@ -88,6 +88,49 @@ Before the fix the Victoria and Tasmania map had 1,088 such places. Three rules 
 
 Left to run on the old map, the unit was still searching after 25 minutes and 37,810 steps.
 
+### Two roads that leave a junction alike
+
+On some trips the planner found a way and then dropped it: no route at all. Perth to Fremantle was one, and 1 in 22 random trips across Perth.
+
+To turn a main road back into streets it looks round the junction the main road starts at (0x6B1C4), for the street road whose
+stored bearing equals the main road's. The bearing is one byte, 256 to the circle. If it finds none, or follows the wrong
+one of two alike, it gets error 0x19B and abandons the whole route.
+
+Both places where it happened had two alike: the ends of a freeway ramp and the road beside it, cut at a tile's edge into pieces of 1 to 3 m that
+had been rounded to the same line. The original has 1 junction in 767,492 with two roads of the same bearing. Ours had 596 to 811 on a disc.
+
+`tell_apart` in `carin_build.py` now gives every road at a junction a bearing of its own, a step (1.4 degrees) from its neighbour's
+where they would be equal. 101 junctions on the original have roads that close. The main roads take their bearings from their streets, so they still match.
+
+### How important a road is
+
+Bits 8-10 of a road's flags are its group, 0 to 4. It decides two things for the planner:
+
+- **Where the road is searched.** Level 1 holds groups 0-1, level 2 0-2 and level 3 0-3. The first search uses only those levels, so
+  a main road that isn't on them is hardly ever chosen.
+- **How fast it is driven.** The class says 61 km/h for a divided road in town, but the unit reckons with about 67 km/h in group 0 and
+  38 in any other. For an ordinary main road in town (0x8B) it is 63 and 28. Measured on 174 stretches over 120 m from six Melbourne
+  trips on the original: every one of the 107 in group 0 was fast, and every other slow.
+
+Kilometres of each group on level 3 in greater Melbourne, and what the builder (`carin_net.road_group`) puts in each:
+
+| Group | Original | V12 | V14 | V19 | Ours | OpenStreetMap road |
+|---|---|---|---|---|---|---|
+| 0 | 968 | 986 | 967 | 912 | 1,525 | motorway and trunk, and ramps from freeway to freeway |
+| 1 | 1,359 | 1,425 | 1,544 | 1,825 | 1,140 | primary, and other freeway ramps |
+| 2 | 1,561 | 1,585 | 1,600 | 1,741 | 2,001 | secondary, and primary in town at 60 km/h or less |
+| 3 | 1,306 | 1,489 | 1,575 | 1,666 | 33 | ramps of secondary roads |
+
+Up to 29 December the builder took its groups from the VE/VF map's road ranks, one or two lower for a city's highways: Burke Road is on
+all three levels of the original and was on none of ours. The same random trips across Melbourne then took the unit 13% longer on our disc than on the original
+in the middle case. Now they take 3.5% less (44 trips). V14's take the same as the original's, within 0.2%.
+
+Two things that were tried and dropped:
+
+- Tertiary roads in group 3, as on the genuine discs. Level 3 then had 44,093 roads in Melbourne, against 20,735 on the original and
+  29,816 on V19, because OpenStreetMap has many more roundabouts and splitter islands on them, and some tiles came out larger than any genuine one.
+- Every primary road in group 1. Level 1 tiles then had up to 667 roads, against 510 on the original.
+
 ## Driving a route
 
 On the way the unit's other programs never read the disc themselves. They send numbered requests to `dbq`, which answers about 90

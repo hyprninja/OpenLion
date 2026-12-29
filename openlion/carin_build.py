@@ -556,7 +556,7 @@ def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
     street pieces)]}. Returns {tile: record} and {road: [(tile, piece)]}."""
     end_of = {}             # (road, junction it ends at) -> (its tile's record, the piece there)
     recs = {r: cw.TileRec(lv, r) for r in leaves}
-    pieces = {}
+    pieces, twins = {}, []
     for s, pcs in cuts.items():
         street = [()] * len(pcs)
         if not lv.detail:
@@ -570,8 +570,11 @@ def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
         for i, (rect, pp) in enumerate(pcs):
             ka = ("n", na) if i == 0 else ("b", s, i - 1, 1)
             kb = ("n", nb) if i == len(pcs) - 1 else ("b", s, i, 0)
-            recs[rect].pieces.append(cw.Piece(s, pp, ka, kb, street[i]))
-            pieces[s].append((rect, copy.copy(recs[rect].pieces[-1])))     # the tile turns its own west to east
+            piece = cw.Piece(s, pp, ka, kb, street[i])
+            as_drawn = copy.copy(piece)         # the tile turns its own west to east
+            recs[rect].pieces.append(piece)
+            pieces[s].append((rect, as_drawn))
+            twins.append((piece, as_drawn))
             recs[rect].members[s] = chains[s]
             if i == 0:
                 end_of[chains[s][0], na] = recs[rect], recs[rect].pieces[-1]
@@ -581,12 +584,34 @@ def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
                 recs[rect].bnodes[ka] = (pp[0][0], pp[0][1], pcs[i - 1][0], ("b", s, i - 1, 0), net.group[s])
             if i < len(pcs) - 1:
                 recs[rect].bnodes[kb] = (pp[-1][0], pp[-1][1], pcs[i + 1][0], ("b", s, i, 1), net.group[s])
+    if lv.detail:
+        tell_apart(twins)
     for came, left, banned, entered in sorted(bans):
         if (came, left) in end_of and (banned, entered) in end_of:
             (rec, piece), (where, to) = end_of[came, left], end_of[banned, entered]
             if piece is not to and sum(ban[0] is piece for ban in rec.bans) < MOST_BANS:
                 rec.bans.append((piece, ("n", left), to, where))
     return recs, pieces
+
+
+def tell_apart(twins):
+    """Give every road at a junction a bearing of its own. The unit goes from a main road to its
+    streets by the bearing they leave the junction with; of two alike it may take the wrong one, and
+    then it drops the whole route (doc 39). twins: [copies of one road piece, changed alike]."""
+    leaving = collections.defaultdict(list)     # point -> [(bearing, order, copies, which end)]
+    for order, copies in enumerate(twins):
+        for name, end in (("bearing_a", 0), ("bearing_b", -1)):
+            leaving[copies[0].pts[end]].append((getattr(copies[0], name), order, copies, name))
+    for ends in leaving.values():
+        if len({bearing for bearing, *_end in ends}) == len(ends):
+            continue
+        taken = set()
+        for bearing, _order, copies, name in sorted(ends, key=lambda end: (*end[:2], end[3])):
+            while bearing in taken:
+                bearing = (bearing + 1) % 256
+            taken.add(bearing)
+            for piece in copies:
+                setattr(piece, name, bearing)
 
 
 def crowded(neighbours, cap):
@@ -1066,12 +1091,15 @@ class NearIndex:
 
 
 class CompassField:
-    """Magnetic declination in whole degrees (0-359), by place: street header 0x6C. Taken
-    from the nearest factory street tile: Perth 359, Darwin 4, Adelaide 8, Melbourne 12,
-    Sydney 13, Hobart 14 (doc 34)."""
+    """Compass correction by place: street header 0x6C, the magnetic declination in whole degrees (0-359),
+    and 0x6E, which is 10, or 0xFFFF where the disc gives none (V19). Taken from the nearest factory
+    street tile: Perth 359, Darwin 4, Adelaide 8, Melbourne 12, Sydney 13, Hobart 14 (doc 34). V14 has
+    340 in Brisbane and 327 in Sydney, which can't be right (doc 40): those tiles are passed over."""
+    AUSTRALIA = (355, 15)               # nowhere further west or east of true north, in degrees
 
     def __init__(self, samples):
-        self.samples = samples          # [((x, y), degrees)]
+        west, east = self.AUSTRALIA
+        self.samples = [s for s in samples if s[1][0] <= east or s[1][0] >= west]       # [((x, y), (0x6C, 0x6E))]
 
     @classmethod
     def of(cls, factory):
@@ -1080,7 +1108,7 @@ class CompassField:
             if u.table == 0x00:
                 b = factory.raw(u.off)
                 x0, y0, x1, y1 = struct.unpack_from(">iiii", b, 0x44)
-                samples.append((((x0 + x1) // 2, (y0 + y1) // 2), struct.unpack_from(">H", b, 0x6C)[0]))
+                samples.append((((x0 + x1) // 2, (y0 + y1) // 2), struct.unpack_from(">HH", b, 0x6C)))
         return cls(samples)
 
     def at(self, x, y):
@@ -1167,7 +1195,7 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
         if rec.level.detail:
             rec.head_words = head_words(key[1], rec, near)
             x0, y0, w, h = key[1]
-            rec.declination = compass.at(x0 + w // 2, y0 + h // 2)
+            rec.compass = compass.at(x0 + w // 2, y0 + h // 2)
     big = max(rec.size_bytes for rec in tiles.values())
     log(f"tiles: {len(tiles):,}, largest {big:,} bytes")
     if big > MAX_LOGICAL:

@@ -14,8 +14,9 @@ import re
 import struct
 import sys
 
-from common import Disc, Tile, carin, FIXED
+from common import Disc, Tile, carin
 from openlion import carin_codec_e as ce
+from openlion.carin_layout import NUMBER_TABLE
 
 LIMITS = {0: 253, 3: 34, 2: 54, 1: 67}         # factory's longest road, shape points
 SLIP = {1: 1, 8: 1, 2: 2, 9: 2, 3: 3, 10: 3}   # road form -> slip type in word +24
@@ -24,6 +25,7 @@ LONGEST_ROAD = 65500                            # metres (factory 65,496; the fi
 COMPASS = {(115.9, -32.0): 359, (130.8, -12.5): 4, (138.6, -34.9): 8, (145.8, -16.9): 7,
            (153.0, -27.5): 11, (145.0, -37.8): 12, (151.2, -33.9): 13, (147.3, -42.9): 14}
 COMPASS_SLACK = 10          # tiles midway between two cities
+NO_COMPASS = b"\0\0\xFF\xFF"                # V19: no correction given
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 0: 0xC000}
 
 
@@ -31,9 +33,8 @@ DEAD_END = 0x0100                               # node flags: one road here, cou
 PAGE = 512
 SECTOR = carin.SECTOR
 HEADER_SECTORS = (16, 17)
-ORIGINAL_NUMBER = 11175
+GENUINE_NUMBERS = ([11175] * 4, [15210], [19408], [21373])    # the original, V12, V14 and V19 (doc 40)
 GRID_HEADER = 16
-WORLD_SIZE = 0x18000000
 NO_NUMBER = 0x7FFF
 NO_NUMBERS = (NO_NUMBER,) * 4
 CONSECUTIVE = 1                                 # house-number scheme: odd and even together
@@ -91,14 +92,17 @@ def road_networks(tiles):
 def check_levels(tiles, rule):
     """A zoomed-out road against the street-level roads it stands for (doc 38)."""
     ends = lambda m, r: [m.abs(m.nodes[r[e]]["x"], m.nodes[r[e]]["y"]) for e in "AB"]
-    bearings, onward = collections.defaultdict(set), collections.defaultdict(list)
+    bearings, onward = collections.defaultdict(list), collections.defaultdict(list)
     for m in tiles:
         for r in m.roads if m.L == 0 else ():
             a, b = ends(m, r)
-            bearings[a].add(r["rid"] >> 8 & 0xFF)
-            bearings[b].add(r["rid"] & 0xFF)
+            bearings[a].append(r["rid"] >> 8 & 0xFF)
+            bearings[b].append(r["rid"] & 0xFF)
             onward[a].append((b, r["rid"] >> 16, r["g"]))
             onward[b].append((a, r["rid"] >> 16, r["g"]))
+    for leaving in bearings.values():
+        rule("no two roads leave a junction with the same stored bearing (the original: all but 1)",
+             len(set(leaving)) == len(leaving))
     for level in (3, 2, 1):
         roads = [(m, r) for m in tiles if m.L == level for r in m.roads]
         for m, r in roads:
@@ -139,7 +143,7 @@ def load_tiles(d):
     """All road tiles of a disc as plain Tile models (codec 0x0E unpacked)."""
     out = []
     for u in d.units:
-        if u.table > 3 or FIXED[0] <= u.off < FIXED[1]:
+        if u.table > 3:
             continue
         raw = d.db[u.off:u.off + u.size]
         if u.codec == carin.CODEC_E:
@@ -273,15 +277,35 @@ def search_range(records):
     return out
 
 
+def layer_grid(d, entry):
+    """Address of a map layer's grid, from the root unit."""
+    root = carin.decode(d.db, d.by[d.layout.root])
+    return struct.unpack_from(">I", root, d.layout.layers + d.layout.layer_size * entry)[0]
+
+
+def street_runs(d):
+    """The street search's runs of roads: (unit, its tile's centre or None, house numbers, tile, first road, roads).
+    From 2007 they have a table of their own, which leaves the centre out (doc 40)."""
+    table, at, size, centre = (NUMBER_TABLE, 8, 16, 0) if d.layout.numbers_apart else (0x0E, 16, 24, 8)
+    for u in d.units:
+        if u.table != table or u.codec == carin.CODEC_E:
+            continue
+        b = carin.decode(d.db, u)
+        first, count = struct.unpack_from(">HH", b, at)
+        for o in range(first, first + size * count, size):
+            yield (u, struct.unpack_from(">ii", b, o) if centre else None, struct.unpack_from(">4H", b, o + centre),
+                   *struct.unpack_from(">IHH", b, o + centre + 8))
+
+
 def check_grids(d, rule):
     """A grid's units must be where the unit works them out to be: it takes the first one's page
     count for all of them, both their spacing and the cells each one holds (doc 36)."""
-    root = carin.decode(d.db, d.by[0xC00])
+    world = d.layout.world[2]
     for entry in range(5):
-        address = struct.unpack_from(">I", root, 0x10 + 24 * entry)[0]
+        address = layer_grid(d, entry)
         first, spacing = address >> 8 << 8, (address & 0xFF) * PAGE
         full = (spacing - GRID_HEADER) // 4
-        left = (WORLD_SIZE // struct.unpack_from(">I", carin.decode(d.db, d.by[first]), 12)[0]) ** 2
+        left = (world // struct.unpack_from(">I", carin.decode(d.db, d.by[first]), 12)[0]) ** 2
         for k in range(-(-left // full)):
             u = d.by.get(first + k * spacing)
             count = struct.unpack_from(">H", carin.decode(d.db, u), 10)[0] if u and u.table == 0x08 else None
@@ -359,7 +383,7 @@ def check(path):
         R[name][1] += 1
         if not ok and name not in ex and where is not None:
             ex[name] = where
-    rule("disc number is the original's everywhere (doc 37)", disc_numbers(d.img) == [ORIGINAL_NUMBER] * 4)
+    rule("disc number is a genuine disc's everywhere (doc 37)", disc_numbers(d.img) in GENUINE_NUMBERS)
     rule("place index is one unit (doc 39)", sum(u.table == 0x0D for u in d.units) == 1)
     tiles = load_tiles(d)
     by = {m.u.off: m for m in tiles}
@@ -449,7 +473,7 @@ def check(path):
         s5 = [o for o in sorted(m.nodes) if not m.nodes[o]["edge"]]
         if L == 0:
             rule(f"street: compass word within {COMPASS_SLACK} degrees of the nearest city's",
-                 compass_off(m) <= COMPASS_SLACK and struct.unpack_from(">H", m.b, 0x6E)[0] == 10, where)
+                 m.b[0x6C:0x70] == NO_COMPASS or compass_off(m) <= COMPASS_SLACK and m.b[0x6E:0x70] == b"\0\x0A", where)
         g = collections.defaultdict(lambda: 9)
         for r in m.roads:
             for e in (r["A"], r["B"]):
@@ -515,24 +539,17 @@ def check(path):
     check_places(d, by, rule)
     numbers = house_numbers(d, tiles, by, rule)
     # street search: each run names a street tile by its centre, and its house numbers
-    for u in d.units:
-        if u.table != 0x0E or u.codec == carin.CODEC_E:
-            continue
-        b = carin.decode(d.db, u)
-        first, count = struct.unpack_from(">HH", b, 16)
-        for k in range(count):
-            x, y, *own, tile, road, roads = struct.unpack_from(">iiHHHHIHH", b, first + 24 * k)
-            m = by[tile >> 8 << 8]
-            x0, y0, x1, y1 = m.bbox
-            start = (road - m.offs[4]) // 32
-            rule("street search: the house numbers of its roads",
-                 tuple(own) == search_range(numbers[m.u.off][start:start + roads]), hex(u.off))
-            rule("street search names the tile by its centre", (x, y) == ((x0 + x1) // 2, (y0 + y1) // 2), hex(u.off))
+    for u, centre, own, tile, road, roads in street_runs(d):
+        m = by[tile >> 8 << 8]
+        x0, y0, x1, y1 = m.bbox
+        start = (road - m.offs[4]) // 32
+        rule("street search: the house numbers of its roads",
+             own == search_range(numbers[m.u.off][start:start + roads]), hex(u.off))
+        if centre:
+            rule("street search names the tile by its centre", centre == ((x0 + x1) // 2, (y0 + y1) // 2), hex(u.off))
     # grids: empty cells
-    f = d
-    root = carin.decode(d.db, d.by[0xC00])
     for entry in (0, 1, 2, 3, 4):
-        a = struct.unpack_from(">I", root, 0x10 + 24 * entry)[0]
+        a = layer_grid(d, entry)
         off, cells = (a >> 8) << 8, []
         while off in d.by and d.by[off].table == 0x08:
             b = carin.decode(d.db, d.by[off])
@@ -540,7 +557,7 @@ def check(path):
             cell = struct.unpack_from(">I", b, 12)[0]
             cells += struct.unpack_from(f">{c}I", b, s)
             off += d.by[off].size
-            if (0x18000000 // cell) ** 2 == len(cells):
+            if (d.layout.world[2] // cell) ** 2 == len(cells):
                 break
         runs = collections.Counter()
         prev = None
@@ -548,6 +565,7 @@ def check(path):
             if c != prev:
                 runs[c] += 1
             prev = c
+        runs.pop(0, None)                   # an empty cell on the later discs
         for c, n in runs.items():
             b = carin.decode(d.db, d.unit(c))
             k = struct.unpack_from(">H", b, 14)[0]
@@ -557,9 +575,10 @@ def check(path):
                 if entry in (2, 3, 4):
                     rule("empty zoomed-out cell: sub-cell <= 0x300000", sub <= 0x300000, hex(c))
     # country record
-    b = carin.decode(d.db, d.by[0x1000])
-    o, n = struct.unpack_from(">HH", b, 0x14)
-    rule("country record POI lists: counted or cleared", n > 0 or b[0x5C:0x5C + 48] == bytes(48), "0x1000")
+    b = carin.decode(d.db, d.by[d.layout.country])
+    _o, n = struct.unpack_from(">HH", b, 0x14)
+    lists = d.layout.header + 8 + d.layout.country_size
+    rule("country record POI lists: counted or cleared", n > 0 or b[lists:lists + 48] == bytes(48), hex(d.layout.country))
     return R, ex
 
 
