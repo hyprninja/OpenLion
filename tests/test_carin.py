@@ -6,11 +6,12 @@ wrapper. Synthetic data only.
 import os
 import struct
 import sys
+import tempfile
 import unittest
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import carin  # noqa: E402
+from openlion import carin, carin_build  # noqa: E402
 from openlion.common import DamagedTable  # noqa: E402
 
 P = carin.PAGE
@@ -69,6 +70,69 @@ def iso_with(files):
     pvd[156:190] = dot
     img = bytes(16 * 2048) + bytes(pvd) + bytes(4 * 2048) + root + data
     return img
+
+
+def packed(db, chunk=1024):
+    """carindb as the 2005 and later discs hold it: zlib chunks behind an index."""
+    chunks = [zlib.compress(db[i:i + chunk]) for i in range(0, len(db), chunk)]
+    starts = [24 + 4 * (len(chunks) + 1)]
+    for c in chunks:
+        starts.append(starts[-1] + len(c))
+    return struct.pack(">4s5I", b"\xff" * 4, 0, chunk, 24, starts[0], len(starts)) + struct.pack(f">{len(starts)}I", *starts) + b"".join(chunks)
+
+
+class WhichDisc(unittest.TestCase):
+    TEXTS = (("original (2004)", b"CD-ID  11175\rDB-CA-REL  27\rBSW-CA-REL 10\r\n", (11175, 27, 10)),
+             ("V12 (2005)", b"CD-ID  15210\rDB-CA-REL  32\rBSW-CA-REL 11\r\n", (15210, 32, 11)),
+             ("V14 (2007)", b"CD-ID  19408\rDB-CA-REL  34\rBSW-CA-REL 11\r", (19408, 34, 11)),
+             ("V19 (2012)", b"CD-ID  21373\rDB-CA-REL  34\rBSW-CA-REL 11\r", (21373, 34, 11)),
+             ("not a disc we know", b"CD-ID  999\rDB-CA-REL  28\rBSW-CA-REL 10\r", (999, 28, 10)))
+
+    def test_each_genuine_disc_is_told_apart(self):
+        for name, text, numbers in self.TEXTS:
+            with self.subTest(name):
+                e = carin.edition(iso_with([(b"BIBLIOGR", text), (b"carindb", sample_db())]))
+                self.assertEqual((e.name, (e.disc_id, e.map_release, e.software_release)), (name, numbers))
+
+    def test_a_disc_that_does_not_say_is_refused(self):
+        for files in ([(b"carindb", sample_db())], [(b"BIBLIOGR", b"CD-ID  11175\r")], [(b"BIBLIOGR", b"")]):
+            with self.subTest(files[0][0]), self.assertRaises(DamagedTable):
+                carin.edition(iso_with(files))
+
+
+class PackedMap(unittest.TestCase):
+    def test_reads_the_same_as_an_unpacked_one(self):
+        db = sample_db()
+        for chunk in (512, 1024, len(db), len(db) + 1):
+            with self.subTest(chunk):
+                self.assertEqual(carin.read_db(iso_with([(b"carindb", packed(db, chunk))]))[1], db)
+        self.assertEqual(carin.unpack_db(db), db)
+
+    def test_damage_is_reported(self):
+        whole = packed(sample_db())
+        bad_chunk = bytearray(whole)
+        bad_chunk[-20:-10] = bytes(10)
+        wrong_size = bytearray(whole)
+        struct.pack_into(">I", wrong_size, 8, 512)      # the chunks hold 1,024
+        for raw in (whole[:30], bytes(bad_chunk), whole[:-40], bytes(wrong_size)):
+            with self.assertRaises(DamagedTable):
+                carin.unpack_db(raw)
+
+    def test_nothing_is_written_over_a_packed_one(self):
+        with self.assertRaises(ValueError):
+            carin.replace_db(iso_with([(b"carindb", packed(sample_db()))]), sample_db())
+
+
+class BuildFromANewerDisc(unittest.TestCase):
+    def test_the_builder_says_it_cannot(self):
+        text = b"CD-ID  21373\rDB-CA-REL  34\rBSW-CA-REL 11\r"
+        with tempfile.TemporaryDirectory() as folder:
+            disc, out = os.path.join(folder, "v19.iso"), os.path.join(folder, "out.iso")
+            with open(disc, "wb") as f:
+                f.write(iso_with([(b"BIBLIOGR", text), (b"carindb", packed(sample_db()))]))
+            with self.assertRaisesRegex(SystemExit, "V19"):
+                carin_build.main([disc, out, "--roads", "unused"])
+            self.assertFalse(os.path.exists(out))
 
 
 class Chain(unittest.TestCase):

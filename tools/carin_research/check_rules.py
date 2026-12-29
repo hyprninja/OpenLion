@@ -359,6 +359,7 @@ def check(path):
         if not ok and name not in ex and where is not None:
             ex[name] = where
     rule("disc number is the original's everywhere (doc 37)", disc_numbers(d.img) == [ORIGINAL_NUMBER] * 4)
+    rule("place index is one unit (doc 39)", sum(u.table == 0x0D for u in d.units) == 1)
     tiles = load_tiles(d)
     by = {m.u.off: m for m in tiles}
     lvname = lambda m: "street" if m.L == 0 else f"level {m.L}"

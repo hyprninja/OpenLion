@@ -876,13 +876,19 @@ class CrowdedCell(unittest.TestCase):
 
 
 class PlaceSearch(unittest.TestCase):
-    def test_place_index_units_stay_the_factory_size(self):
-        # the factory's place index is one unit of 1,536 bytes: 127 entries at most
-        names = sorted(a + b + c for a in "abcdefghij" for b in "abcdefghij" for c in "abcdefghij" for _ in range(9))
+    def test_place_index_stays_in_one_unit(self):
+        # genuine discs keep it whole however big it gets: 93 entries in 2004, 836 in 2012
+        names = sorted(a + b + c for a in "abcdefghij" for b in "abcdefghij" for c in "abcdefgh" for _ in range(9))
         writer = cs.TrieWriter(0x0D, "t0d")
-        writer.add(cs.make_trie(names, 0, len(names), max_leaf=50), lambda run: (("t0c", 0), run[0], run[1] - run[0]))
-        self.assertGreater(len(writer.units), 1)
-        self.assertLessEqual(max(u.size_bytes() for u in writer.units), 1536)
+        writer.add(cs.make_trie(names, 0, len(names), max_leaf=10), lambda run: (("t0c", 0), run[0], run[1] - run[0]))
+        self.assertEqual(len(writer.units), 1)
+        self.assertGreater(len(writer.units[0].entries), 836)
+
+
+class OverflowOrder(unittest.TestCase):
+    def test_only_the_street_level_runs_past_the_licensing_block(self):
+        self.assertEqual(cb.OVERFLOW_ORDER[-2:], (0x04, 0x00))
+        self.assertEqual(sorted(map(str, cb.OVERFLOW_ORDER)), sorted(map(str, cb.DISC_ORDER)))
 
 
 class NationwideList(unittest.TestCase):

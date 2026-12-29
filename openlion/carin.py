@@ -27,6 +27,7 @@ Usage:
   python -m openlion.carin labels NAV_DB.iso "muirs highway"
   python -m openlion.carin testdisc NAV_DB.iso OUT.iso "muirs highway" "openlion test"
 """
+import re
 import struct
 import sys
 import zlib
@@ -219,17 +220,71 @@ def iso_files(img: bytes) -> list:
     return out
 
 
+PACKED_DB_MARK = b"\xff\xff\xff\xff"     # where an unpacked carindb has its first unit's address
+PACKED_DB_HEADER = struct.Struct(">4s5I")   # mark, 0, plain chunk size, header size, first chunk, index entries
+
+
+def unpack_db(raw: bytes) -> bytes:
+    """The plain carindb. Discs from 2005 on (V12, V14, V19) hold it as zlib chunks behind an index
+    of where each one starts, the last entry being the end of the file; the 2004 disc isn't packed."""
+    if raw[:4] != PACKED_DB_MARK:
+        return raw
+    _mark, _zero, chunk, index_at, _first, entries = PACKED_DB_HEADER.unpack_from(raw)
+    if index_at + 4 * entries > len(raw):
+        raise DamagedTable("packed carindb: index runs past the end")
+    starts = struct.unpack_from(f">{entries}I", raw, index_at)
+    try:
+        plain = [zlib.decompress(raw[a:b]) for a, b in zip(starts, starts[1:])]
+    except zlib.error as e:
+        raise DamagedTable(f"packed carindb: {e}") from e
+    if any(len(p) != chunk for p in plain[:-1]):
+        raise DamagedTable("packed carindb: a chunk has the wrong size")
+    return b"".join(plain)
+
+
 def read_db(img: bytes):
+    """(the carindb file's place on the disc, its contents unpacked)"""
     f = next((f for f in iso_files(img) if f.path == "/" + DB_NAME.decode()), None)
     if f is None:
         raise DamagedTable("no carindb on this disc")
-    return f, img[f.lba * SECTOR:f.lba * SECTOR + f.size]
+    return f, unpack_db(img[f.lba * SECTOR:f.lba * SECTOR + f.size])
+
+
+@dataclass(frozen=True)
+class Edition:
+    """Which map disc this is, from the lines of its BIBLIOGR file."""
+    disc_id: int           # CD-ID
+    map_release: int       # DB-CA-REL: the layout of the map tables
+    software_release: int  # BSW-CA-REL: the nav unit software the disc was made for
+
+    @property
+    def name(self):
+        return KNOWN_DISCS.get(self.disc_id, "not a disc we know")
+
+
+KNOWN_DISCS = {11175: "original (2004)", 15210: "V12 (2005)", 19408: "V14 (2007)", 21373: "V19 (2012)"}
+
+
+def edition(img: bytes) -> Edition:
+    f = next((f for f in iso_files(img) if f.path == "/BIBLIOGR"), None)
+    if f is None:
+        raise DamagedTable("no BIBLIOGR on this disc")
+    text = img[f.lba * SECTOR:f.lba * SECTOR + f.size]
+    values = []
+    for field in (rb"CD-ID", rb"DB-CA-REL", rb"BSW-CA-REL"):
+        m = re.search(rb"(?<![\w-])" + field + rb"\s+(\d+)", text)
+        if m is None:
+            raise DamagedTable(f"BIBLIOGR has no {field.decode()}")
+        values.append(int(m[1]))
+    return Edition(*values)
 
 
 def replace_db(img: bytes, db: bytes) -> bytes:
     """New image with carindb swapped for a same-size copy. Everything else, including the
     licensing files, stays byte for byte."""
     f, old = read_db(img)
+    if f.size != len(old):
+        raise ValueError("this disc's carindb is packed, and packing isn't written yet")
     if len(db) != len(old):
         raise ValueError("carindb must keep its size (relocation not written yet)")
     start = f.lba * SECTOR
@@ -290,6 +345,8 @@ def main(argv):
     cmd, img = argv[0], open(argv[1], "rb").read()
     f, db = read_db(img)
     if cmd == "info":
+        e = edition(img)
+        print(f"{e.name}: disc {e.disc_id}, map release {e.map_release}, for unit software {e.software_release}\n")
         for x in iso_files(img):
             print(f"{x.lba:8d} {x.size:10d}  {x.path}")
         us = units(db)

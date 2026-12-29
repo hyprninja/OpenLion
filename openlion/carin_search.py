@@ -26,9 +26,9 @@ MAX_LEAF = 250
 UNIT_BYTES = 24000          # estimate; assemble enforces the real 32 KB ceiling
 LEAF_BYTES = 20000          # a leaf heavier than this is split by the next letter
 MAX_PLACE_LEAF = 309        # the factory's longest run of places under one entry
-# entries per trie unit: the factory's sizes, 1.5 KB for places (0x0D), 32 KB for streets
-# (0x0F), 24 KB for POIs (0x11)
-TRIE_UNIT_ENTRIES = {0x0D: 127, 0x0F: 2700, 0x11: 2040}
+# entries per trie unit: 32 KB for streets (0x0F), 24 KB for POIs (0x11). Places (0x0D) get the
+# same room as streets, because all four genuine discs keep that whole index in one unit
+TRIE_UNIT_ENTRIES = {0x0D: 2700, 0x0F: 2700, 0x11: 2040}
 
 
 def _chars(s):

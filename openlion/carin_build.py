@@ -1188,8 +1188,15 @@ DISC_ORDER = (0x0D, 0x0C, 0x0F, 0x0E, 0x11, 0x10, ("cell", "poi"), 0x06, ("cell"
               ("cell", 3), 0x03, ("cell", 2), 0x02, ("cell", 1), 0x01)
 
 
-def disc_order(unit):
-    return DISC_ORDER.index(("cell", unit.key[1]) if unit.table == 0x09 else unit.table)
+# a map too big for the space before the licensing block: only the street level runs past it
+OVERFLOW_ORDER = tuple(k for k in DISC_ORDER if k not in (0x04, 0x00)) + (0x04, 0x00)
+
+
+def disc_order(unit, order=DISC_ORDER):
+    return order.index(("cell", unit.key[1]) if unit.table == 0x09 else unit.table)
+
+
+BASE_MAP_RELEASE = 27    # the 2004 disc's table layout, the only one this builder writes
 
 
 def main(argv=None):
@@ -1227,6 +1234,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     STORED_TILES, DETAIL_SHAPE_TOL = a.stored_tiles, a.detail_tol
     img = open(a.iso, "rb").read()
+    base = carin.edition(img)
+    if base.map_release != BASE_MAP_RELEASE:
+        raise SystemExit(f"this is the {base.name} disc (map release {base.map_release}). Building needs the "
+                         f"original 2004 disc (release {BASE_MAP_RELEASE}): the newer layouts can be read, not written yet.")
     _f, db = carin.read_db(img)
     factory = Factory(db)
     log("reading OSM roads")
@@ -1258,7 +1269,8 @@ def main(argv=None):
     from . import carin_search
     units += carin_search.build(factory, net, tiles, labels, build_db.poi_links)
     pinned = [g for gs in grids.values() for g in gs]
-    units = pinned + sorted((u for u in units if u.table != 0x08), key=disc_order)
+    order = OVERFLOW_ORDER if a.allow_overflow else DISC_ORDER
+    units = pinned + sorted((u for u in units if u.table != 0x08), key=lambda u: disc_order(u, order))
     # every grid at its factory address, in its factory slot sizes, stored like the
     # factory's: then the root is the factory's own, and the unit never has to find a
     # grid's later units anywhere a factory disc doesn't put them (docs/30)

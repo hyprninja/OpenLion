@@ -1,0 +1,85 @@
+# 39. The PC5400's own firmware, and four genuine discs
+
+On 29 December 2026 three later Australian discs and a firmware disc for the PC5400 itself turned up. Until
+then every check ran on BMW's build ([doc 36](36_the_units_own_code.md)). This one is for the right unit.
+
+**It isn't the version in the car the discs are tried in.** The firmware is V9.80 (January 2006), for unit software 11.
+Our original disc is made for software 10, and that car's unit reports 0910. A pass here is much better
+evidence than a pass on BMW's code, and still not a pass in the car.
+
+## The discs
+
+| | Original | V12 | V14 | V19 |
+|---|---|---|---|---|
+| Year | 2004 | 2005 | 2007 | 2012 |
+| `CD-ID` | 11175 | 15210 | 19408 | 21373 |
+| Map release (`DB-CA-REL`) | 27 | 32 | 34 | 34 |
+| For unit software (`BSW-CA-REL`) | 10 | 11 | 11 | 11 |
+| `carindb` on the disc | plain | zlib chunks | zlib chunks | zlib chunks |
+| `carindb` unpacked | 95.4 MB | 161.9 MB | 174.0 MB | 261.0 MB |
+| Most street tiles in one grid cell | 267 | 173 | 276 | 256 |
+| Units in the place index (0x0D) | 1 | 1 | 1 | 1 |
+
+`carin.edition()` tells them apart, and `carin.read_db()` reads all four. The builder writes the
+original's layout only: from release 32 on, 20 to 30 record sizes differ and there are extra tables.
+
+The packed `carindb` starts with `FFFFFFFF`, 0, the plain chunk size (32,768), the header size (24), where the
+first chunk starts and the number of index entries, then where each chunk starts. The last entry is the end of the file.
+
+## What V9.80 does, read from its code
+
+Programs are in `BSW2` and `NAVBOOT` of folder 0109, the tester's hardware.
+
+- **Accepting a disc** (`dbd`): the volume names, `DB-CA-REL` from 14 to 32 or a matching `BSW-CA-REL`, the listed files, and
+  whether the drive reported an error.
+- **Opening the map** (`db_bh_read` 0x17CC) reads three units: the root, the one its first address points at, and the one
+  at root + 0x30, which holds the C-IQ edition number. All three are the original's on our discs. So in this
+  version nothing about our streets can refuse a disc at load. That leaves the drive, or a program that reads the map later.
+- **Addresses** (`dbq` 0x3F630): `(id & 0x7FFFFE00) >> 9`, times the sector size in the root (512). They reach 2 GB, and
+  nothing in this step knows where the licensing block is.
+- **No saved map pieces.** `nav_db.tio` has `smart_cache_available=0` for every hardware version. BMW's had it
+  on, and [doc 37](37_a_disc_needs_its_own_id.md) is built on that. A 4 MB cache in ordinary memory remains; whether it is
+  emptied at a disc change hasn't been traced. The last route is still saved (`rp_rout` and others).
+
+## Our discs through V9.80
+
+Blocks go in exactly as they are on the disc; BMW's code needed addresses and codes translated.
+
+| Check | Unit's code | Four genuine discs | Fresh Start 5 | No streets in the car: 5, 7, 10, 12 |
+|---|---|---|---|---|
+| Unpack (sample of every packed kind) | `db_pub` 0x2A48 | all | all | - |
+| A position to its tile, five grids | `rpmod` 0x63AC4 | 1,250 of 1,250 each | 1,250 of 1,250 | **0 street-level spots right** |
+| Draw streets, zoomed-out roads, ground | `dbq` 0x9824, 0x5A18 | no errors | no errors | **no streets, addresses with nothing there** |
+| Icons | `dbq` 0xEF44, 0x6BBC | no errors | no errors | - |
+| Type names in | `dbq` 0x2ACDC | all right | all right | - |
+
+It doesn't explain everything. Disc 11 (the original with its street grid moved past the licensing block), H and
+Fresh Start 3 all pass, and all failed in the car.
+
+## The place index is one unit
+
+It is one unit on all four genuine discs, and was on our discs 5, 7, 12, D, G, H, I and K. Fresh Start 1, 3, 4 and 5
+have it in three. On 28 December a limit of 127 entries a unit was taken from the original's size, and a map with
+more places was split to keep to it. V19's is 20 pages, so there is no such limit. Now it is one unit again, and
+`check_rules.py` checks it. Fresh Start 3 loaded with a blank map; whether this is why is not known.
+
+## All of Australia on one disc
+
+Three discs were made because a full map doesn't fit before the licensing block, and disc 11 was taken to show that
+the unit can't read past it. Disc 11 also moved the street grid, so it doesn't show that ([doc 30](30_protection_and_rebuild.md)).
+V12, V14 and V19 keep most of their map past that address, though for software 11.
+
+With `--allow-overflow` only street tiles and house numbers now go past the block. Every index, search list, place and
+zoomed-out road stays in front of it, and every grid stays where the original has it.
+
+## Laneways
+
+In the few blocks around Bourke and Elizabeth Streets in Melbourne the original has 94 street names, V19 has 107 and
+Fresh Start 5 has 21. The missing ones are lanes and arcades that OpenStreetMap tags as service roads, which the build leaves out.
+
+## Islands
+
+All 6,454 street tiles of the original have a neighbour, so the build leaves out streets in a tile that has none. On the
+whole-country build that is 281 roads, among them Rottnest Island's and Bulwer's. The original has Rottnest: its tile is
+joined to the mainland by one edge node. V19 has a street tile with no neighbour at all (Palm Island), and V9.80 draws it.
+So a lone tile is allowed on the newest disc; whether software 10 accepts one is not known.
