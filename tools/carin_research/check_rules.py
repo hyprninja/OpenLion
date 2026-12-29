@@ -26,6 +26,9 @@ LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 0: 0xC000}
 
 DEAD_END = 0x0100                               # node flags: one road here, counting every street
 PAGE = 512
+SECTOR = carin.SECTOR
+HEADER_SECTORS = (16, 17)
+ORIGINAL_NUMBER = 11175
 GRID_HEADER = 16
 WORLD_SIZE = 0x18000000
 NO_NUMBER = 0x7FFF
@@ -294,6 +297,13 @@ def away_from(x, y, start, end):
     return math.hypot(x - start[0] - along * dx, y - start[1] - along * dy)
 
 
+def disc_numbers(img):
+    """The disc's number in each place it has one: both copies of the disc header, ABSTRACT and BIBLIOGR."""
+    text = {f.path: img[f.lba * SECTOR:f.lba * SECTOR + f.size] for f in carin.iso_files(img)}
+    places = [img[sector * SECTOR:(sector + 1) * SECTOR] for sector in HEADER_SECTORS] + [text["/ABSTRACT"], text["/BIBLIOGR"]]
+    return [int(n) for place in places for n in re.findall(rb"(?:MAPCD_|CD-ID +)(\d{5})", place)]
+
+
 def check(path):
     d = Disc(path)
     R = collections.defaultdict(lambda: [0, 0])
@@ -304,6 +314,7 @@ def check(path):
         R[name][1] += 1
         if not ok and name not in ex and where is not None:
             ex[name] = where
+    rule("disc number is the original's everywhere (doc 37)", disc_numbers(d.img) == [ORIGINAL_NUMBER] * 4)
     tiles = load_tiles(d)
     by = {m.u.off: m for m in tiles}
     lvname = lambda m: "street" if m.L == 0 else f"level {m.L}"
@@ -342,6 +353,9 @@ def check(path):
             if r["fl"] & 0xF in (5, 6):
                 rule("roundabouts are ordinary roads (form 0xB or 0xC)", r["cls"] & 0xF in (0xB, 0xC), where)
             if L == 0:
+                attributes, = struct.unpack_from(">H", m.b, r["off"] + 0x1C)
+                rule("street: motorway mark on motorways only", attributes & 0x0E == 4 if r["cls"] & 0xF == 0
+                     else attributes & 0x04 == 0, where)
                 # doc 34: +0x0C metres, +0x0E and +0x0F the bearings leaving A and B
                 metres, length = road_metres(m, r), r["rid"] >> 16
                 rule("street: stored length matches the line (3 m or 2%)", abs(length - metres) <= max(3, metres * 0.02), where)

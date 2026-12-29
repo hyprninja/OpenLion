@@ -3,16 +3,14 @@
 Everything else is kept as the factory mastered it (two copies of the volume descriptor,
 names without ';1', record padding). Files and directories after carindb move by the
 size difference; their directory records, both path tables and the volume size in both
-descriptors are updated to match. The licensing files (DAYTON, TPD/...) keep their bytes.
+descriptors are updated to match. The licensing files (DAYTON, TPD/...) keep their bytes,
+and so does the disc's number: the one disc given another was refused (docs/37).
 """
-import re
 import struct
-import zlib
 
 from . import carin
 
 S = carin.SECTOR
-FIRST_ID, LAST_ID = 20000, 32767        # five digits; the unit compares the number as a signed 16 bits
 
 
 def _both32(buf, pos, v):
@@ -84,22 +82,3 @@ def replace_db(img: bytes, db: bytes) -> bytes:
         vs = struct.unpack_from("<I", img, p + 80)[0]
         _both32(out, p + 80, vs + delta)
     return bytes(out)
-
-
-def disc_id(db: bytes) -> int:
-    """A number that goes with this map: another map gets another number."""
-    return FIRST_ID + zlib.crc32(db) % (LAST_ID - FIRST_ID + 1)
-
-
-def with_own_id(img: bytes) -> bytes:
-    """The disc with its own number after "CD-ID" in the file BIBLIOGR.
-
-    The unit keeps map blocks from the last disc, and uses them again when the next one has the
-    same number (docs/36). With the factory's number on a rebuilt map it mixes the two."""
-    f = next((f for f in carin.iso_files(img) if f.path == "/BIBLIOGR"), None)
-    text = img[f.lba * S:f.lba * S + f.size] if f else b""
-    number = re.match(rb"CD-ID +(\d{5})\b", text)
-    if not number:
-        raise carin.DamagedTable("no CD-ID in BIBLIOGR")
-    at = f.lba * S + number.start(1)
-    return img[:at] + b"%d" % disc_id(carin.read_db(img)[1]) + img[at + 5:]

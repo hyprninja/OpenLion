@@ -138,7 +138,7 @@ of some states and the main roads of all of them. Built from OSM of 26 December 
 
 On all three: `carin_check` finds no problems; every rule of `check_rules.py` holds, those with a
 percentage to about that percentage, or as doc 36 says; the root, the background, the licensing and every other file
-are the original's, byte for byte, except the disc's own ID ([doc 37](37_a_disc_needs_its_own_id.md)); no road attribute has a value the original never uses. None
+are the original's, byte for byte, except the disc's own ID, which builds no longer change ([doc 37](37_a_disc_needs_its_own_id.md)); no road attribute has a value the original never uses. None
 has been in a car. (The `fresh_start_2` discs are earlier builds with the original's disc ID: not for burning.)
 
 ```

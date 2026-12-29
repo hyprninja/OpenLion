@@ -38,6 +38,7 @@ MAX_GROUP = {1: 1, 2: 2, 3: 3, 6: 4}
 # node flags, bits 14-15: the coarsest level the node reaches (doc 32)
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 6: 0xC000}
 HAS_NUMBERS = 0x01         # road attributes +0x1C: the road has house numbers (all 1,057,700 on the factory)
+MOTORWAY = 0x04            # ... the road is a motorway, form 0 (all 8,140 on the factory, no other road)
 EDGE_NODE_FLAGS = 0x2500  # tile-edge node where one road is cut in two (98% of the factory's)
 
 
@@ -321,6 +322,8 @@ class TileRec:
                 attributes = 0x1080 if net.urban[s] else 0x1000
                 if self.numbers and self.numbers[i] != carin_numbers.EMPTY:
                     attributes |= HAS_NUMBERS
+                if p.cls(net) & 0xF == 0:
+                    attributes |= MOTORWAY
                 struct.pack_into(">HHH", roads, rs * i + 26, srec, attributes, name_ptr)
             for q in p.pts[1:-1]:
                 struct.pack_into(">HHH", s7, 6 * sp, *rel(q), 0)

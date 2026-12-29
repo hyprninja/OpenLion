@@ -171,7 +171,7 @@ left over from the original would look to it like a disc it can't read.
 `fresh_start_4_new_id_vic_tas`: media error, no Navigation or Map option. No request for a code was reported.
 Its map is #3's byte for byte, and #3 had loaded.
 
-**The test had a fault.** The original's number is on the disc in four places, and `with_own_id` changes one:
+**The test had a fault.** The original's number is on the disc in four places, and the builder's `with_own_id` (since removed) changed one:
 
 | Where | Text | On #4 |
 |---|---|---|
@@ -240,10 +240,16 @@ Not known: whether a disc with another number can disturb the original's activat
 
 ## How a disc gets its number
 
-`carin_iso.with_own_id` replaces the five digits in `BIBLIOGR`, and nothing else on the disc: the header and
-`ABSTRACT` keep the original's number (see #4 above). The number comes from
-the map itself, so a rebuilt map, or another state's disc, always looks like a different disc. That
-matters between our own discs too: swapping VIC for NSW would mix them in the same way. It stays
-between 20000 and 32767: five digits as on the original, and the unit compares it as a signed 16 bits.
+Every disc keeps the original's 11175 in all four places: `carin_build` and `carin_probe` replace `carindb`
+and leave the other files' contents alone. `check_rules.py` checks all four; #4 fails it, the original and #3 pass.
 
-`carin_probe` discs get one as well, so they are no longer byte for byte the discs of doc 30.
+For one day, 29 December, the builder gave each map its own number (`with_own_id`). That went after #3 loaded and #4
+didn't. One try each doesn't prove the number was the reason, but it is the only planned difference between them.
+
+The cost: if Holden's unit keeps blocks the way BMW's does, two of our own discs (VIC and NSW, or an old
+build and a new one) can be mixed up with each other as well as with the original. Nothing handles that yet.
+
+A VIC and TAS disc built this way (29 December, not in a car) differs from #3 in three things only: the motorway
+mark on 7,891 street-level roads ([doc 36](36_the_units_own_code.md)), six blocks packed or not packed because
+one now saves a page and another doesn't, and the addresses and empty filler that shift with them. Every other
+file is the original's, byte for byte.

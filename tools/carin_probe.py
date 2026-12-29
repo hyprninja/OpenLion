@@ -118,7 +118,7 @@ def main(mode, src, out):
     new[0xC00:0xE00] = carin.encode_in_place(root_u, bytes(root))
     new = bytes(new)
     carin.units(new)                     # the chain must still walk end to end
-    open(out, "wb").write(carin_iso.with_own_id(carin_iso.replace_db(img, new)))
+    open(out, "wb").write(carin_iso.replace_db(img, new))
     print(f"{mode}: {note}; carindb {len(db):,} -> {len(new):,} bytes; wrote {out}")
 
 

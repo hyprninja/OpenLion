@@ -1309,7 +1309,7 @@ def main(argv=None):
         open(a.out, "wb").write(new)
     else:
         from . import carin_iso
-        open(a.out, "wb").write(carin_iso.with_own_id(carin_iso.replace_db(img, bytes(new))))
+        open(a.out, "wb").write(carin_iso.replace_db(img, bytes(new)))
     log(f"wrote {a.out}")
     return 0
 

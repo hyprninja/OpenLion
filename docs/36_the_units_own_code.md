@@ -124,7 +124,11 @@ answers on Fresh Start 3 are about the original's size at the zooms tried, so no
   blocks deliberately spoiled.
 
 **Found on the way:** the unit hands over a flag (value 4 in the last flag byte) with every road of form 0
-on the original, 476 of 476 looked at, and with none of ours (0 of 614). Not fixed yet. No sign that it matters for the blank map.
+(motorway) on the original, 476 of 476 looked at, and with none of ours (0 of 614). Read straight from the original it is
+bit 0x04 of the road's attribute word: on all 8,140 street-level motorway roads, and on none of the other
+1,153,575. The builder now sets it by the same rule, and `check_rules.py` checks it (786,535 of 786,535 roads on a
+new VIC and TAS build; 778,644 on the map of #3 and #4).
+No sign that it matters for the blank map.
 
 ## Not covered
 

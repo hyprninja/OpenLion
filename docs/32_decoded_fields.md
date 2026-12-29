@@ -111,6 +111,8 @@ Nothing here comes from it.
 |---|---|---|
 | 0x80 | urban; equals class bit 15 (100%) | correct |
 | 0x01 | this road has house numbers in its 0x04 record (100%: 303 of 303 set, 0 of 564 unset) | 0, which is right while there are no house numbers |
+| 0x04 | motorway: on all 8,140 roads of form 0 on the original's street level, and on none of the other 1,153,575 | 0, which is wrong; set since doc 36 |
+| 0x02 | not known: on 280 roads of form C and 275 of form D, nowhere else. The builder doesn't set it | 0 |
 
 ### Street-level name entries (s14 flags)
 

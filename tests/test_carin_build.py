@@ -197,6 +197,25 @@ class Tiles(unittest.TestCase):
             out.append((key[0], key, t, nodes, roads))
         return out
 
+    def test_every_motorway_road_has_the_motorway_mark(self):
+        # attribute bit 0x04: all 8,140 motorway roads on the original, none of its other 1,153,575
+        for form in (0x0, 0x1, 0x4, 0x8, 0xB, 0xC, 0xE):
+            net = tiny_net()
+            net.cls = [c & ~0xF | form if s % 2 else c for s, c in enumerate(net.cls)]
+            _net, tiles, addr = self.build(net)
+            seen = set()
+            for key, rec in tiles.items():
+                if key[0] != 6:
+                    continue
+                t = ct.parse(rec.logical(net, addr, struct.pack(">IHH", 0, 0, 0)), True)
+                for k in range(t.nroads):
+                    cls, = struct.unpack_from(">H", t.roads, 32 * k + 10)
+                    attributes, = struct.unpack_from(">H", t.roads, 32 * k + 28)
+                    seen.add(cls & 0xF)
+                    self.assertEqual(attributes & 0x0E, 4 if cls & 0xF == 0 else 0, f"form {cls & 0xF:x}")
+                    self.assertEqual(attributes & 0x80, cls >> 8 & 0x80)
+            self.assertIn(form, seen)
+
     def test_road_length_and_bearings(self):
         # +0x0C: metres; +0x0E, +0x0F: the bearing leaving node A and node B, 256 steps to
         # a circle from north, rounded down (doc 34; 100% of the factory's roads)
@@ -910,28 +929,14 @@ class Iso(unittest.TestCase):
     def disc(self, text=b"CD-ID  11175\rDB-CA-REL  27\rBSW-CA-REL 10\r\n"):
         return test_carin.iso_with([(b"BIBLIOGR", text), (b"DAYTON", b"CD-ID  11175"), (b"carindb", test_carin.sample_db())])
 
-    def test_a_disc_has_its_own_id(self):
-        # the unit keeps blocks of the last disc and uses them again if the next one has the same ID
-        img = self.disc()
-        out = carin_iso.with_own_id(img)
-        text = {f.path: out[f.lba * 2048:f.lba * 2048 + f.size] for f in carin.iso_files(out)}["/BIBLIOGR"]
-        number = int(text[7:12])
-        self.assertEqual(text, b"CD-ID  %d\rDB-CA-REL  27\rBSW-CA-REL 10\r\n" % number)
-        self.assertNotEqual(number, 11175)
-        at = img.index(b"CD-ID  11175")             # and nothing else on the disc changes
-        self.assertEqual(out[:at + 7] + b"11175" + out[at + 12:], img)
-
-    def test_the_id_follows_the_map(self):
-        db = test_carin.sample_db()
-        ids = {carin_iso.disc_id(db + bytes([k])) for k in range(200)}
-        self.assertGreater(len(ids), 190)
-        self.assertEqual(carin_iso.disc_id(db), carin_iso.disc_id(bytes(db)))
-        # five digits, as on the factory, and small enough for the signed 16 bits the unit compares
-        self.assertTrue(all(20000 <= i <= 32767 for i in ids))
-
-    def test_a_disc_without_an_id_is_an_error(self):
-        with self.assertRaises(carin.DamagedTable):
-            carin_iso.with_own_id(self.disc(b"DB-CA-REL  27"))
+    def test_a_rebuilt_disc_keeps_the_originals_number(self):
+        # in the car the same map loaded with the original's number and was refused with another (doc 37)
+        for text in (b"CD-ID  11175\rDB-CA-REL  27\rBSW-CA-REL 10\r\n", b"CD-ID  12345\rDB-CA-REL  27\r"):
+            for db in (test_carin.sample_db()[:-1] + b"\x01", test_carin.sample_db() + bytes(5 * 2048)):
+                out = carin_iso.replace_db(self.disc(text), db)
+                files = {f.path: out[f.lba * 2048:f.lba * 2048 + f.size] for f in carin.iso_files(out)}
+                self.assertEqual(files["/BIBLIOGR"], text)
+                self.assertEqual(files["/carindb"], db)
 
 
 if __name__ == "__main__":
