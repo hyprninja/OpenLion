@@ -104,8 +104,9 @@ class GnafRead(unittest.TestCase):
         self.assertEqual(sum(1 for r in got if r[1] == 5), 2)                                # far apart: both kept
         self.assertEqual(len(c), 2 + len(g) - 1)
 
-    def test_combine_ignores_punctuation(self):
-        for ours, theirs in (("O'BRIEN STREET", "OBRIEN STREET"), ("FRANKSTON-FLINDERS ROAD", "FRANKSTON FLINDERS ROAD")):
+    def test_combine_ignores_punctuation_and_mt_for_mount(self):
+        for ours, theirs in (("O'BRIEN STREET", "OBRIEN STREET"), ("FRANKSTON-FLINDERS ROAD", "FRANKSTON FLINDERS ROAD"),
+                             ("MOUNT ALEXANDER ROAD", "MT ALEXANDER ROAD")):
             with self.subTest(ours):
                 osm, official = osm_addr.Addresses(), osm_addr.Addresses()
                 osm.add(ours, 14900000, -3500000, [1])

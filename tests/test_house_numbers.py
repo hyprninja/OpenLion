@@ -105,8 +105,17 @@ class StreetNames(unittest.TestCase):
                 with self.subTest(road=a, address=b):
                     self.assertEqual(self.numbers(a, b), {(SUBURB, osm_names.normalise(a), 0): (1, 21)})
 
+    def test_mt_is_mount(self):
+        for road, address in (("Mount Alexander Road", "MT ALEXANDER ROAD"), ("Mount Buller Road", "MT. BULLER ROAD"),
+                              ("Foster-Mount Best Road", "FOSTER MT BEST ROAD"),
+                              ("Mount Margaret-Mount Weld Road", "MT MARGARET - MT WELD ROAD")):
+            for a, b in ((road, address), (address, road)):
+                with self.subTest(road=a, address=b):
+                    self.assertEqual(self.numbers(a, b), {(SUBURB, osm_names.normalise(a), 0): (1, 21)})
+
     def test_other_letters_or_digits_are_another_street(self):
         for road, address in (("O'Brien Street", "OBRIAN STREET"), ("O'Brien Street", "OBRIEN ROAD"),
+                              ("Mountain Road", "MTAIN ROAD"), ("Amount Road", "AMT ROAD"),
                               ("1st Avenue", "21ST AVENUE")):
             with self.subTest(road=road, address=address):
                 self.assertEqual(self.numbers(road, address), {})

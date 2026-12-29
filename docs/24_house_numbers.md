@@ -45,7 +45,7 @@ How a numbered segment is linked:
 `osm_addr.assign()` runs inside `osm_names.build`:
 
 1. **Stray numbers.** A number more than 3 × the spread + 6 away from the median of its 6 nearest neighbours on the same street (within ~150 m) is dropped. This removes tagging slips like a lone "7" among 23–29 on Lonsdale St, Braddon (0.9% of ACT numbers).
-2. **Matching.** Each address goes to the nearest segment of a street with the same name within ~280 m. Only letters and digits are compared, so `OBRIEN STREET` matches `O'BRIEN STREET` (report 25). It takes the side of the road it lies on and its position along the segment (0 at the left end, 1 at the right).
+2. **Matching.** Each address goes to the nearest segment of a street with the same name within ~280 m. Only letters and digits are compared, and `MT` is read as `MOUNT`, so `OBRIEN STREET` matches `O'BRIEN STREET` (report 25). It takes the side of the road it lies on and its position along the segment (0 at the left end, 1 at the right).
 3. **Ranges.** For each segment side:
    - **Parity:** at least 80% one parity makes the side even or odd, and the other-parity numbers are dropped. Anything else is mixed.
    - **Range:** a straight-line fit of number against position gives the direction. The range covers every number seen, and is extended towards the segment's ends by at most the span seen, so gaps between numbered segments shrink.

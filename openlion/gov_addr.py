@@ -136,7 +136,7 @@ def read(zip_path, bbox=None, states=STATES, stats=None):
 
 def combine(osm, gnaf, stats=None):
     """OSM addresses plus the G-NAF ones OSM doesn't have: a G-NAF number is dropped when
-    OSM has the same number on a street of the same name (spaces and punctuation aside)
+    OSM has the same number on a street of the same name (compared by spelling())
     within SAME_RADIUS."""
     stats = stats if stats is not None else collections.Counter()
     ids = {}                    # spelling -> street, the same for every way OSM writes it

@@ -2,11 +2,11 @@
 
 read():   every node / building with addr:housenumber and addr:street, as compact
           arrays (street name normalised like the road names).
-assign(): each address goes to the nearest segment of a street with the same name,
-          whatever its spaces and punctuation (within MAX_DIST), on the side of the
-          road it lies on. Per segment side the numbers become one range: base at the
-          segment's left end (seg_a), base + delta at its right end, with the side's
-          parity (even / odd / mixed).
+assign(): each address goes to the nearest segment of a street with the same name, as
+          spelling() compares them (within MAX_DIST), on the side of the road it lies on.
+          Per segment side the numbers become one range: base at the segment's left end
+          (seg_a), base + delta at its right end, with the side's parity (even / odd /
+          mixed).
 
 The factory card stores the same thing: one short_addr (or long_addr) link per
 numbered side instead of the plain abs_addr link, and the street's min / max number
@@ -125,9 +125,10 @@ def read(pbf_path, bbox=None, node_index="flex_mem"):
 
 
 def spelling(name):
-    """A normalised street name's letters and digits, to compare names by. OSM and the official
-    address files differ on the rest: "O'BRIEN STREET" and "OBRIEN STREET"."""
-    return "".join(filter(str.isalnum, name))
+    """A normalised street name's letters and digits, with MT written out, to compare names by.
+    OSM and the official address files differ on the rest: "O'BRIEN STREET" and "OBRIEN STREET",
+    "MOUNT ALEXANDER ROAD" and "MT ALEXANDER ROAD"."""
+    return "".join(filter(str.isalnum, re.sub(r"\bMT\b", "MOUNT", name)))
 
 
 def merge(parts):

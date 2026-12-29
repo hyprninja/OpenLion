@@ -95,6 +95,22 @@ Australia, December 2026 OSM extract and November 2026 G-NAF release, `combine()
 
 With OSM's numbers alone, 37,096 more are matched. Where OSM writes one road two ways along its length (`MORNINGTON - TYABB ROAD`, `MORNINGTON-TYABB ROAD`), each number now goes to the nearest piece whichever way it's written, so 24 road records gave all their numbers to the other spelling. LINZ's addresses go through the same two functions; that is covered by a test, not measured on the full New Zealand data.
 
+## Mt and Mount
+
+Also added 29 December 2026. `spelling()` writes the whole word `MT` out as `MOUNT`, anywhere in the name, so G-NAF's `MT ALEXANDER ROAD` matches "Mount Alexander Road". Every `MT` in the Australian road names stands for Mount. In 38 places a road is written both ways close together: 37 of those pairs join, and the last is two service roads of Mount Dandenong Road, so no two different streets are mixed up.
+
+Same data as above, only the streets with `MT` or `MOUNT` in their name (the rule doesn't touch any other):
+
+| | before | after |
+|---|---|---|
+| G-NAF numbers already in OSM | 8,267 | 11,297 |
+| matched to a street | 26,052 | 27,876 (+1,824) |
+| no street of that name nearby | 6,452 | 1,289 |
+| numbered segments | 4,396 | 4,696 |
+| numbered streets | 1,139 | 1,266 |
+
+Most of the G-NAF numbers under `MT` were houses OSM already had under `MOUNT`, so they now count as already in OSM instead of finding no street.
+
 ## In the app
 
 A **House Numbers** step comes after Road Warnings and before Voice (`HouseNumbersStep.cs`, `OpenLion.Core/Addresses/Gnaf.cs`):
@@ -111,5 +127,5 @@ Tested in the app (developer build, separate data folder): the catalogue check f
 
 ## Limits
 
-- **Street names:** G-NAF streets match OSM roads by the letters and digits of their names. Where the two abbreviate a name differently (`ST GEORGES ROAD` vs `SAINT GEORGES ROAD`, `MT ALEXANDER ROAD` vs `MOUNT ALEXANDER ROAD`), the G-NAF numbers find no street.
+- **Street names:** G-NAF streets match OSM roads by the letters and digits of their names, with `MT` read as `MOUNT`. Where the two abbreviate a name another way (`ST GEORGES ROAD` vs `SAINT GEORGES ROAD`), the G-NAF numbers find no street.
 - **In-car behaviour** of search with house numbers is still untested (report 24).
