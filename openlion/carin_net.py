@@ -113,13 +113,15 @@ def road_group(tags, urban, slip_form=None):
     return GROUPS.get(highway, LEAST_GROUP)
 
 
-URBAN_NODES = 40      # junctions per DENSITY_CELL (~1.5 km square) that make it built-up
+# junctions per DENSITY_CELL (~1.5 km square) that make it built-up. Fitted to what the genuine
+# 2004 and 2012 discs call in town (doc 41)
+URBAN_NODES = 12
 DENSITY_CELL = 0xC000
 
 
 def is_urban(tags, dense):
     sp = osm_import.parse_speed(tags.get("maxspeed"))
-    if sp is not None and (sp <= 60 or sp >= 90):
+    if sp is not None and (sp <= 60 or sp >= 90 and tags["highway"] != "motorway"):
         return sp <= 60
     return dense
 

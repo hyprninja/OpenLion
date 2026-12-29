@@ -568,6 +568,22 @@ class Network(unittest.TestCase):
         self.assertEqual(len({(net.x[n], net.y[n]) for n in used}), len(used))
         self.assertTrue(all((net.x[n] - cn.OX) % 64 == 0 for n in used))
 
+    def test_in_town_is_decided_as_on_the_genuine_discs(self):
+        # doc 41: a suburb has far fewer junctions than the middle of a city, and a motorway
+        # through one is in town whatever its sign says
+        def in_town(junctions, **tags):
+            road = [self.way(k, (k, 30 * k, 0), (k + 1, 30 * k + 30, 0), **tags) for k in range(junctions)]
+            side_streets = [self.way(100 + k, (k, 30 * k, 0), (100 + k, 30 * k, 90)) for k in range(junctions)]
+            net = cn.build_net(road + side_streets)
+            return {net.urban[s] for s in range(net.n_segs) if net.way[s] < 100}
+        suburb, farms = 20, 5
+        self.assertEqual(in_town(suburb), {True})
+        self.assertEqual(in_town(farms), {False})
+        self.assertEqual(in_town(farms, maxspeed="50"), {True})
+        self.assertEqual(in_town(suburb, highway="motorway", maxspeed="100"), {True})
+        self.assertEqual(in_town(farms, highway="motorway", maxspeed="100"), {False})
+        self.assertEqual(in_town(suburb, highway="primary", maxspeed="100"), {False})
+
     def test_roundabouts_carry_the_factory_junction_type(self):
         # 6 a roundabout, 5 a small one (a ring up to 66 m round), 0 any other road
         def ring(first, size):

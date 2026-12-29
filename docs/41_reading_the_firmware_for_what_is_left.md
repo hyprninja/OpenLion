@@ -13,6 +13,24 @@ software 0910, which we don't have. So this says what V9.80 does. That his unit 
 | Traffic messages' places pointed at the original's street tiles | the map reader follows the address. On our V14 it asked for a block that isn't there in 272 of 496 tries, and crashed in 94 | V14, V19 | the addresses are cleared, as they are for 1,207 of the genuine V14's 5,262 places. 8,254 tries, no problem |
 | Empty squares of the V12 grid had sub-squares that don't divide the square | near the edge the unit reads past the end of the list | V12 | an empty square is a zero, as on the genuine later discs |
 | Two of three points of interest had no street | shown without one | all | they take their road's name, as on the genuine discs |
+| Small towns, leafy suburbs and city motorways weren't marked as in town | the mark sets the speed a street is reckoned at (22 km/h for a back street in town, 40 in the country) and which name leads (street or route number), and guidance is told it at every turn | all | [see below](#in-town-or-not) |
+
+### In town or not
+
+Every road says whether it is in town. The builder called a street without a speed sign in town where a 1.5 km square had at least 40
+junctions, and any road signed 90 km/h or more in the country. Both were guesses. Compared street by street in Victoria and Tasmania
+with roads of the same name on two genuine discs (354,717 streets and 548,210):
+
+| Right on | Original (2004): town | country | all | V19 (2012): town | country | all |
+|---|---|---|---|---|---|---|
+| Before (40 junctions) | 85.6% | 59.9% | 84.8% | 78.7% | 82.5% | 79.3% |
+| Now (12 junctions, motorways too) | 97.2% | 40.0% | 95.4% | 93.3% | 76.3% | 90.9% |
+
+The original's country side is the weaker yardstick: suburbs have been built there since. On both discs a sign of 60 or less means in town
+(98% and 96% of the time), and so mostly does 70 or 80 (91% and 87%). Counting junctions within 750 m of each street, instead of in a fixed
+square, is right for 1 to 2 streets more in every 100. It wasn't worth the extra code.
+
+Motorways take the same test, whatever their sign: the original marks 1,586 km of motorway in town, and the builder marked almost none.
 
 ### The block memory
 
@@ -37,6 +55,15 @@ minute with no disc in, then insert the new disc. The same when going back, and 
 - **The kept blocks.** Everything carried over from the genuine disc was searched for addresses of blocks we replaced. All tables were
   read in full except the background shapes (0x14 to 0x16), where at least one block in eight was on V12, V14 and V19. Only the traffic
   places (0x17) had any.
+- **The turn-instruction program** (`gd_bjl`), whole, on planned trips across the country on the original, V19 and ours. Every trip reached its end
+  with nothing refused. Its turn angles match the roads, apart from merged double junctions and U-turns, on genuine discs as on ours. Over the same
+  7 trips it gives 86 instructions in 2,406 km on the original and 78 in 2,410 km on ours. Every value it passes on to the announcements
+  (`gd_man`) occurs on the genuine discs too.
+- **The positioning program's memory** (`dp`, in `NAVBOOT`). It keeps the roads near the car in at most 32 blocks of 3,072 bytes and drops them all
+  when they run out. For the largest square it asks for, about 500 m each way, the densest spots take up to 17 blocks on the original and V19
+  and 16 on ours. It finds a road in them by halving, which needs each tile once and its roads in falling order: so in all 3,345 tile lists tried.
+- **Division by a road's length**, which guidance does without checking for 0: no road on any disc, genuine or ours, has a length of 0.
+- **How much a screen of map takes**: at every street zoom no more than on the genuine discs. Zoomed out, within the range of V14 and V19.
 - **Every field of every record type** compared across the four genuine discs and ours: where each pointer leads and which values occur.
 - **The answers guidance and positioning work from** (0xC8, 0xC9, 0xDB, 0xD5) at the busiest tiles: road shapes, surroundings and
   the roads near the car are no bigger on ours than on the genuine discs. The longest road (255 points, 2,092 bytes) and the biggest
@@ -54,7 +81,8 @@ Known differences from the genuine discs that the code handles:
 ## Not covered
 
 - Software 0910. A pass on V9.80 has been followed by a failure in the car before.
-- `gd_man`, `gd_bjl` (guidance), `mm`, `dp` (positioning): not read through. They don't read the disc; what they are given was compared.
+- `gd_man` (announcements): its tables, divisions and limits were read, but it wasn't run. `mm` (the menus) and most of `dp` (positioning) weren't
+  read. None of them reads the disc; what they are given was compared.
 - The screen, voice, GPS and licensing programs.
 - Four requests that need inputs we couldn't make up (0xE6, 0xED, 0xEF, 0x1F4): they stop the same way on the genuine discs.
 - The drive: a burned disc read by a worn laser isn't in an emulator.
