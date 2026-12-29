@@ -476,9 +476,9 @@ What changed in the builder:
     their lengths and bearings (doc 38), and simplified piece by piece. So every coarse
     junction and edge point is a street point.
 - **Groups:**
-  - level 1 holds groups 0-1, level 2 adds rural secondary roads (2), level 3 adds urban
-    secondary roads (3);
+  - level 1 holds groups 0-1, level 2 adds secondary roads (2), level 3 their ramps (3);
   - tertiary and local streets are street level only;
+  - which road is in which group: [doc 39](39_pc5400_firmware_and_four_discs.md);
   - this matches the factory's per-level road counts (level 1 36 k against 35 k);
   - a state disc carries groups 0-3 nationally.
 - **Slip roads:** forms 1/2/3 and 8/9/A come from where an OSM `*_link` leads (onto or

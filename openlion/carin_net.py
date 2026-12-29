@@ -8,7 +8,7 @@ Codes follow the factory disc (calibrated against OSM, report 29):
          low byte:  bits 4-5 direction (0x10 one way A->B, 0x20 one way B->A),
                     low nibble road form (0 motorway, 4 dual carriageway, 1 slip road,
                     0xB rural road, 0xC urban road)
-  group  0-1 major roads, 2 rural secondary, 3 urban secondary, 4 tertiary and local
+  group  how important the road is, 0 most (GROUPS). The unit drives 0 faster than the rest
          (flags bits 8-10); level 1 holds groups 0-1, level 2 0-2, level 3 0-3, detail
          everything
 """
@@ -96,10 +96,21 @@ def route_refs(ref):
 FERRY = "ferry"         # stands in for the highway tag of a car ferry
 
 
-def road_group(tags):
-    if tags["highway"] == FERRY:
-        return 4
-    return 4 - osm_import.road_rank(tags)
+# A road's importance, matched to the kilometres of each group on the genuine discs (doc 39)
+LEAST_GROUP = 4
+GROUPS = {"motorway": 0, "trunk": 0, "primary": 1, "secondary": 2,
+          "motorway_link": 1, "trunk_link": 1, "primary_link": 2, "secondary_link": 3}
+MOTORWAY_TO_MOTORWAY = 0x3      # slip-road form
+SLOW_PRIMARY = 60               # km/h: in town, a primary road no faster than this is a secondary one
+
+
+def road_group(tags, urban, slip_form=None):
+    highway = tags["highway"]
+    if slip_form == MOTORWAY_TO_MOTORWAY:
+        return GROUPS["motorway"]
+    if highway == "primary" and urban and (osm_import.parse_speed(tags.get("maxspeed")) or 0) <= SLOW_PRIMARY:
+        return GROUPS["secondary"]
+    return GROUPS.get(highway, LEAST_GROUP)
 
 
 URBAN_NODES = 40      # junctions per DENSITY_CELL (~1.5 km square) that make it built-up
@@ -233,8 +244,8 @@ class Net:
         self.a.append(a)
         self.b.append(b)
         self.shape.append(shape)
-        self.group.append(road_group(tags))
-        self.cls.append((tags, direction))      # finished by finish()
+        self.group.append(LEAST_GROUP)          # these two are finished by finish()
+        self.cls.append((tags, direction))
         self.hw.append(tags.get("highway", ""))
         self.way.append(way)
         self.name.append(ascii_name(tags.get("name", "")))
@@ -254,12 +265,7 @@ class Net:
             dense = dens[((self.x[n] - OX) // DENSITY_CELL, (self.y[n] - OY) // DENSITY_CELL)] >= URBAN_NODES
             urban = is_urban(tags, dense)
             self.urban.append(urban)
-            # level groups, matched to the factory's density (level 1 ~35 k roads, level 2
-            # ~67 k, level 3 ~124 k nationwide): 0-1 from level 1 on, rural secondary roads
-            # (2) from level 2, urban secondary roads (3) from level 3, tertiary and local
-            # streets (4) on the street level only
-            g = self.group[s]
-            self.group[s] = LANE_GROUP if not is_street(tags) else 3 if (g == 2 and urban) else 4 if g >= 3 else g
+            self.group[s] = road_group(tags, urban, forms.get(s)) if is_street(tags) else LANE_GROUP
             self.cls[s] = class_code(tags, direction, urban, forms.get(s))
             # word +24, bits 8-9: the slip-road type, 100% of the factory's slip roads
             self.x24.append(SLIP_TYPE.get(self.cls[s] & 0xF, 0) << 8)

@@ -461,7 +461,7 @@ class InTheTiles(unittest.TestCase):
     def test_a_ban_across_a_gap_is_on_every_level_that_has_the_gap(self):
         # nothing else meets the road where the gap starts, so the two would be drawn as one road
         way = test_carin_build.Network().way
-        road = dict(name="divided road", oneway="yes", highway="primary")
+        road = dict(name="divided road", oneway="yes", highway="secondary")
         ways = [way(21, (1, -9000, 0), (2, 0, 0), **road), way(25, (2, 0, 0), (5, 0, 20), **road),
                 way(24, (5, 0, 20), (6, -9000, 20), **road), way(26, (5, 0, 20), (7, 0, 9000), name="side street")]
         rows = self.written(ways, (False, 21, (25,), 24))

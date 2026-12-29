@@ -44,7 +44,7 @@ def tiny_net():
     tags = {"highway": "residential", "name": "Test Street"}
     for e in ends:
         net.add_seg(c, e, [], tags, 0)
-    net.add_seg(ends[1], far, [P(20000, 105)], {"highway": "primary", "name": "Main Road", "ref": "A1"}, 1)
+    net.add_seg(ends[1], far, [P(20000, 105)], {"highway": "secondary", "name": "Main Road", "ref": "A1"}, 1)
     net.finish()
     return net
 
@@ -649,6 +649,31 @@ class Network(unittest.TestCase):
         net = cn.build_net(ways)
         carin_connect.join_levels(net)
         self.assertLessEqual(max(net.group), 1)
+
+    def test_a_road_s_group_follows_its_rank(self):
+        # as on the genuine discs: the planner drives group 0 at 63 km/h in town and the rest at 28,
+        # and only searches the zoomed-out levels (0-1 on level 1, 0-2 on level 2, 0-3 on level 3)
+        ranks = {"motorway": 0, "trunk": 0, "primary": 1, "secondary": 2, "tertiary": 4, "residential": 4,
+                 "motorway_link": 1, "trunk_link": 1, "primary_link": 2, "secondary_link": 3, "tertiary_link": 4}
+        for limit in ("60", "100"):         # in town or out of it
+            net = cn.build_net([self.way(k, (2 * k, 0, 9000 * k), (2 * k + 1, 9000, 9000 * k), highway=highway,
+                                         maxspeed=limit) for k, highway in enumerate(ranks)])
+            self.assertEqual(dict(zip(net.hw, net.group)), dict(ranks, primary=2 if limit == "60" else 1))
+
+    def test_a_city_s_slower_primary_roads_are_a_group_lower(self):
+        # that gives Melbourne's level 1 about 2,350 km; the genuine discs have 2,334 to 2,733
+        for limit, group in (("50", 2), ("60", 2), ("70", 1), ("80", 1), ("100", 1), (None, 1)):
+            tags = {"maxspeed": limit} if limit else {}
+            net = cn.build_net([self.way(1, (1, 0, 0), (2, 9000, 0), highway="primary", **tags)])
+            self.assertEqual((limit, net.group), (limit, [group]))
+        self.assertEqual(cn.road_group({"highway": "primary"}, True), 2)        # no limit given, in a built-up area
+
+    def test_a_ramp_from_freeway_to_freeway_is_as_important_as_they_are(self):
+        freeway = lambda k, *nodes: self.way(k, *nodes, highway="motorway", oneway="yes")
+        net = cn.build_net([freeway(1, (1, 0, 0), (2, 9000, 0)), freeway(2, (2, 9000, 0), (3, 18000, 0)),
+                            freeway(3, (4, 9000, 9000), (5, 18000, 9000)), freeway(4, (5, 18000, 9000), (6, 27000, 9000)),
+                            self.way(5, (2, 9000, 0), (5, 18000, 9000), highway="motorway_link", oneway="yes")])
+        self.assertEqual([net.group[s] for s in range(net.n_segs) if net.hw[s] == "motorway_link"], [0])
 
     def test_minor_country_roads_keep_the_factory_speeds(self):
         # rural group 4 on the factory: 0x0B (99%) or 0x11, never faster than 0x16
