@@ -79,6 +79,11 @@ called `carindb` is listed. It doesn't open the map. This step can't be quite th
 BMW's looks for lines starting `DB-REL` or `BSW-REL`, and our disc has `DB-CA-REL` and `BSW-CA-REL`. All of that is the same on our working and refused
 discs. The other programs contain the routine that sets the status, and none of them calls it.
 
+BMW's Mk3, a CD unit, does the same (`dbd` 0xBE0-0x11F0): the number comes from `CD-ID` in `BIBLIOGR` and
+nowhere else, and is compared with the one it saved. Another number is "New map CD", not an error. So on
+BMW's units Fresh Start 4 would not be refused for its number, nor for the old number left in the header.
+Whether Holden's compares them is still not known.
+
 If Holden's works the same way, a refusal at load comes from something the unit remembers, from an
 address that sends the drive somewhere it can't read, or from the burned disc itself. No disc
 known to be good has been tried since November, and no burned disc has been read back and

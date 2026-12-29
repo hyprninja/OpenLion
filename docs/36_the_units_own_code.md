@@ -88,8 +88,46 @@ Each of the three discs: every block unpacks; 12,000 of 12,000 positions lead to
 218,000 to 250,000 names typed in, all found; over 76,000 roads read; tens of thousands of steps from
 road to road, each junction right and every banned turn obeyed. None has been in a car.
 
+## Drawing the map: Fresh Start 3 draws (29 Dec 2026)
+
+Fresh Start 3 loaded in the car, but its map stayed blank at 200 m. So the map requests were run too, on
+VDO's code for BMW's Mk3, a CD unit (`Mk3_0103_BMWC01S`, `bsw` for the navigation half, `usw` for the
+screen half). `static_map` (screen) never reads the disc: it asks `dbq` (navigation) for each layer
+and draws the answer. `dbq` was run with its own position maths, `lib_coord`. Ours are only the disc
+reading, the unpacking, and turning addresses and 512-byte pages into that unit's.
+
+| Request | What it gets | Where in `dbq` |
+|---|---|---|
+| 0x1BB | Streets, with names, lengths and classes | 0x9694 |
+| 0x1C6 | Land, water and the zoomed-out roads, from the picture tiles (tables 0x14-0x16, 0x1C-0x1E) | 0x5E34 |
+| 0x1BE, 0x1B9 | Kinds of place in view, then their icons | 0xAD48, 0x6F74 |
+
+| Disc | Streets, zoomed in | In the car |
+|---|---|---|
+| Original, 6, C | every spot right | works |
+| 5, 7, 12 | **none at any spot with streets**: it looks where nothing is | blank (5), no roads below 1 km (7, 12) |
+| 11 | every spot right | no roads below 1 km: the drive can't read past the licence data, which this can't show |
+| H | every spot right, icons too | media error on opening Map |
+| K | every spot right | refused at load |
+| **Fresh Start 3** | **every spot right (412), icons and ground too (150)** | **loads, blank at 200 m** |
+
+In the car's suburb, painted from the unit's answers, Fresh Start 3 gives a complete street map that
+matches the original's. The screen half takes its memory in small pieces as it needs them, and the
+answers on Fresh Start 3 are about the original's size at the zooms tried, so no limit was found there.
+
+- **What it rules out**, as far as BMW's code goes: our streets, icons, names and index being unreadable.
+- **What it can't show:** Holden's own version, C-IQ, the car's position, and the real drive reading a
+  burned disc. H passes here and failed in the car, so passing isn't proof.
+- The picture tiles on Fresh Start 3 are the original's, and give the same answers. If the Map is blank
+  when zoomed right out as well, our streets aren't the reason.
+- Proved able to fail: 5, 7 and 12 fail, and so does Fresh Start 3 with its places' links to other
+  blocks deliberately spoiled.
+
+**Found on the way:** the unit hands over a flag (value 4 in the last flag byte) with every road of form 0
+on the original, 476 of 476 looked at, and with none of ours (0 of 614). Not fixed yet. No sign that it matters for the blank map.
+
 ## Not covered
 
-- Holden's own firmware, drawing, voice, place search by category, a whole route.
+- Holden's own firmware, voice, place search by category, a whole route.
 - The original's packed street tiles (BMW's version of that packing differs; ours has none).
 - What a unit does with a disc at load: see [doc 37](37_a_disc_needs_its_own_id.md).
