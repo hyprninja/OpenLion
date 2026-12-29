@@ -1,4 +1,4 @@
-# 37. A disc needs its own ID
+# 37. The disc's ID, and what the unit remembers
 
 Fresh Start (`fresh_start_victoria.iso`) was refused at load on 29 Dec 2026: "wrong or defect media",
 like D, E, G, I and K. This went back to how the unit recognises a disc.
@@ -82,18 +82,45 @@ address that sends the drive somewhere it can't read, or from the burned disc it
 known to be good has been tried since November, and no burned disc has been read back and
 compared with its image.
 
-## Each disc now gets a number
+## C-IQ: a new number probably needs a new code
 
-Fresh Start 3 is the first: 30086 for VIC and TAS. The unit's own code reads it and calls it a
-"changed disc", which drops both the saved blocks and the saved route. In BMW's
-code only a disc with another number clears the saved blocks, so this is the direct test. To make one burn tell the most:
+Holden's unit is a C-IQ one. BMW's, whose code is quoted above, isn't, so it can't show this part.
 
-- First read the burned Fresh Start back on a computer and compare it with its image. A bad burn
-  would explain the refusal without any of this.
-- Burn Fresh Start 3 with the burner's verify step on, and take disc 1, A or C to the car as well.
-- Fresh Start 3 refused, old disc loads: the drive is fine and the number isn't the cause (or Holden's
-  unit objects to a new number, which the original map with a new number would show).
-- Both refused: the drive, or the discs themselves.
+- Holden's bulletin TL0658-0404 (May 2004, [holden.wiki](https://holden.wiki/docs/gmh_sip1/service%20communications/2004/04techlines/),
+  PDF page 38) says that when a C-IQ map disc goes into a PC5400 "for the first time", a code to
+  activate the map data is required, from Siemens VDO. The PC5400 replaced the PC5100 in cars built
+  from 23 January 2004; our disc's map was built the day before.
+- European owners [describe the code](https://www.naviboard.de/index.php?thread/2088065/) as tied to
+  one unit and one map edition. The [MS 5400 manual](https://www.manualslib.com/manual/366102/Vdo-Ms-5400.html?page=12)
+  says that without one there is only a 1000 km map and no guidance.
+
+How the unit tells one edition from another isn't known. `CD-ID` is the obvious candidate, and if it
+is that, a disc with its own number needs a code that can probably no longer be had. The three
+Fresh Start 3 discs (30086 for VIC and TAS) are built that way. None has been in a car.
+
+C-IQ doesn't explain the refusals. Every disc, loaded or refused, had the original's number and its
+licensing files byte for byte (disc 4 apart), and H, 5, 7, 10 and 12 loaded with a rebuilt map.
+
+## The unit keeps an error log
+
+From Holden's VZ manual, [section 12L](https://holden.wiki/docs/gmh_sip1/service%20information/my05vz/sect12/v05_12l)
+(3.1 and 3.5), which covers this unit: Settings > System Information > Diagnosis Menu, code 6330, then
+Read Error. It lists each error, how often it happened, and whether it was software (SW) or hardware
+(HW). Reading it before and after a refused disc goes in should show whether the drive failed to read
+the disc. It has not been tried yet.
+
+## What to test next
+
+1. With no new disc: the error log before and after the burned Fresh Start is refused, and photos of
+   the C-IQ and System Information screens with the original disc in.
+2. Only then, and with the car's own activation code to hand: Fresh Start 3, then straight after it
+   the already burned Fresh Start. In BMW's code a disc with another number makes the unit drop what
+   it saved, so Fresh Start, with the original's number, would follow with nothing left over. If it
+   then loads, the saved memory was very likely the cause.
+
+Not known: whether a disc with another number can disturb the original's activation.
+
+## How a disc gets its number
 
 `carin_iso.with_own_id` replaces the five digits, and nothing else on the disc. The number comes from
 the map itself, so a rebuilt map, or another state's disc, always looks like a different disc. That
