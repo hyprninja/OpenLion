@@ -1,5 +1,8 @@
 # 37. The disc's ID, and what the unit remembers
 
+**Since then:** the PC5400's own V9.80 code keeps the blocks in RAM only, so a power cut clears them, and Fresh Start 3's blank map
+is what it shows when it takes the original's index for ours ([doc 41](41_reading_the_firmware_for_what_is_left.md)).
+
 Fresh Start (`fresh_start_victoria.iso`) was refused at load on 29 Dec 2026: "wrong or defect media",
 like D, E, G, I and K. This went back to how the unit recognises a disc.
 

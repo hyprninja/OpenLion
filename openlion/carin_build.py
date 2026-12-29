@@ -39,6 +39,7 @@ STORED_TILES = False
 # detail-level shape tolerance in tile steps (1 step = 64 units, about 1.3 m)
 DETAIL_SHAPE_TOL = 1.5
 EMPTY = "empty"
+TRAFFIC_TABLE, TRAFFIC_TILES = 0x17, 0x28     # the places traffic messages speak of; where one names its street tiles
 NO_CELL = 0             # what later discs have in a grid for an empty cell; the 2004 disc has an empty unit
 
 
@@ -72,6 +73,10 @@ class Factory:
         """The page count of a grid's units in the root. Only a grid of several units needs it: a
         single one can be shorter than the map's cells once were, so it counts as a full one."""
         return max(self.layer(i)[0] & 0xFF, GridUnit.PAGES)
+
+    def grid_of(self, layer, i, cell, tiles):
+        """make_grid for root entry i, in this disc's own way."""
+        return make_grid(layer, cell, tiles, self.grid_pages(i), empty_units=NO_CELL not in self.grid_cached(0)[1])
 
     def street_cell(self):
         """Side of a street-level grid cell."""
@@ -260,14 +265,15 @@ class GridUnit:
     def logical(self, addr, unit_header):
         out = bytearray(unit_header) + struct.pack(">HHI", 0x10, len(self.keys), self.cell)
         for k in self.keys:
-            out += struct.pack(">I", addr(k))
+            out += struct.pack(">I", addr(k) if k else NO_CELL)
         return bytes(out)
 
 
-def make_grid(layer, cell, tiles, pages=GridUnit.PAGES):
-    """tiles: [tile key (level, rect)] -> (grid units, cell units). As on the factory, every
+def make_grid(layer, cell, tiles, pages=GridUnit.PAGES, empty_units=True):
+    """tiles: [tile key (level, rect)] -> (grid units, cell units). As on the 2004 disc, every
     run of empty cells (x-major) gets an empty unit of its own, and an empty cell of levels
-    1-3 keeps a sub-grid no coarser than 0x300000 (doc 31, 2.13)."""
+    1-3 keeps a sub-grid no coarser than 0x300000 (doc 31, 2.13). The later discs have a zero
+    in the grid instead (docs/41): empty_units=False."""
     n = cn.WORLD // cell
     per = collections.defaultdict(list)
     for key in tiles:
@@ -276,13 +282,16 @@ def make_grid(layer, cell, tiles, pages=GridUnit.PAGES):
             for cy in range((y0 - cn.OY) // cell, (y0 + h - 1 - cn.OY) // cell + 1):
                 per[(cx, cy)].append(key)
     cells = {xy: CellUnit(layer, xy, cell, ts) for xy, ts in per.items()}
-    empty_sub = min(cell, 0x300000) if layer in (1, 2, 3) else cell
+    empty_sub = cell // math.ceil(cell / 0x300000) if layer in (1, 2, 3) else cell
     empties, keys, run = [], [], None
     for cx in range(n):
         for cy in range(n):
             if (cx, cy) in cells:
                 keys.append(cells[(cx, cy)].key)
                 run = None
+                continue
+            if not empty_units:
+                keys.append(None)
                 continue
             if run is None:
                 run = CellUnit(layer, EMPTY, cell, [], empty_sub)
@@ -931,13 +940,21 @@ def assemble(factory, units, fixed, start):
         ri = 0
         for u in units:
             p = est[u.key]
-            # skip every reserved range this unit would touch (a unit starting exactly
-            # on a range's first byte used to be written over the kept factory data)
-            while ri < len(fixed) and pos + p * PAGE > fixed[ri][0]:
-                if pos < fixed[ri][0]:
-                    order.append(("fill", pos, (fixed[ri][0] - pos) // PAGE))
-                pos = max(pos, fixed[ri][1])
-                ri += 1
+            while True:
+                if ri < len(fixed) and pos + p * PAGE > fixed[ri][0]:
+                    # skip every reserved range this unit would touch (a unit starting exactly
+                    # on a range's first byte used to be written over the kept factory data)
+                    if pos < fixed[ri][0]:
+                        order.append(("fill", pos, (fixed[ri][0] - pos) // PAGE))
+                    pos = max(pos, fixed[ri][1])
+                    ri += 1
+                elif pos in factory.by and factory.by[pos].pages == p:
+                    # never the address and size of a factory unit: with the same disc number
+                    # the car's unit can take the original's block for ours (docs/41)
+                    order.append(("fill", pos, 1))
+                    pos += PAGE
+                else:
+                    break
             place[u.key] = (pos, p)
             order.append(("unit", pos, u))
             pos += p * PAGE
@@ -1011,6 +1028,23 @@ def assemble(factory, units, fixed, start):
         # overflow went after the fixed block; the file ends where the last unit does
         del out[end:]
     return bytes(out), place
+
+
+def unlink_traffic(db, place_size):
+    """Take the street tile addresses out of the places traffic messages speak of. They are the
+    original disc's, and lead the unit to whatever is there now. A place with none is ordinary:
+    so are 1,207 of the 2007 disc's 5,262 (docs/41)."""
+    new = bytearray(db)
+    for u in carin.units(db):
+        if u.table != TRAFFIC_TABLE:
+            continue
+        logical = bytearray(carin.decode(db, u))
+        first, count = struct.unpack_from(">HH", logical, 8)
+        for k in range(count):
+            at = first + k * place_size + TRAFFIC_TILES
+            logical[at:at + 12] = bytes(12)         # two tile addresses, a road in each
+        new[u.off:u.off + u.size] = carin.encode_in_place(u, bytes(logical))
+    return bytes(new)
 
 
 class TileUnit:
@@ -1220,7 +1254,7 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
     grids = {}
     for num in (1, 2, 3, 6):
         lv = levels[num]
-        g, cells = make_grid(num, lv.cell, [k for k in tiles if k[0] == num], factory.grid_pages(lv.root_entry))
+        g, cells = factory.grid_of(num, lv.root_entry, lv.cell, [k for k in tiles if k[0] == num])
         grids[lv.root_entry] = g
         units += g + cells
     # POI layer: every cell empty (or, with keep_poi, the factory's own POI layer
@@ -1235,12 +1269,12 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
             states, poi_cache, poi_cell, airports, progress=log,
             header=factory.layout.header, kinds=factory.layout.kinds)
         log("POIs: " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
-        g, cells = make_grid("poi", poi_cell, ptiles, factory.grid_pages(1))
+        g, cells = factory.grid_of("poi", 1, poi_cell, ptiles)
         grids[1] = g
         units += pu + g + cells
     elif not keep_poi:
         poi_cell = factory.grid_cached(1)[0]
-        g, cells = make_grid("poi", poi_cell, [], factory.grid_pages(1))
+        g, cells = factory.grid_of("poi", 1, poi_cell, [])
         grids[1] = g
         units += g + cells
     build_db.poi_links = poi_links
@@ -1370,7 +1404,7 @@ def main(argv=None):
     root = slice(factory.layout.root, factory.layout.country_index)
     new[root] = patch_root(factory, new, grid_addr)
     log("root unit identical to the factory's: " + str(new[root] == db[root]))
-    new = carin_search.patch_fixed(factory, new, place)
+    new = unlink_traffic(carin_search.patch_fixed(factory, new, place), factory.layout.traffic_size)
     over = sum(1 for pos, _p in place.values() if pos >= len(db))
     log(f"carindb: {len(new):,} bytes ({len(db):,} before); {over:,} units past the licensing block")
     if over and not a.allow_overflow:

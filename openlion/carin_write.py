@@ -27,6 +27,7 @@ LEVELS = (
 COARSER = {6: (3, 2, 1), 3: (2, 1), 2: (1,), 1: ()}
 OVERVIEW_CONST = 0x0020C49B
 COUNTRY = "australia"
+NO_ENTRIES = 4             # in a street record, where the address of its name entries would be
 
 
 def level_of_group(g):
@@ -105,6 +106,29 @@ class TileRec:
         self.finest_child = None  # overview: smallest finer-level tile under this one
         self._layout = None
 
+    def find_places(self, labels):
+        """(the places in this street tile, {road: its (place, state)}). Every road has a place,
+        named or not, as on all four genuine discs: without one the unit takes it for a road in
+        another country (docs/41). A road outside every suburb takes the nearest road's, and so
+        does one whose suburb is over the limit: the factory's 2004 disc never has more than 10
+        places in a tile, so the busiest stay."""
+        own = {p.seg: labels(p.seg) for p in self.pieces}
+        busy = collections.Counter(own[p.seg] for p in self.pieces if own[p.seg][0])
+        kept = set(sorted(busy, key=lambda pk: -busy[pk])[:cn.PLACE_CAP])
+        middle = {p.seg: p.pts[len(p.pts) // 2] for p in self.pieces}
+        inside = [s for s in own if own[s] in kept]
+        states = collections.Counter(state for _place, state in own.values() if state)
+        state = max(states, key=states.get, default=COUNTRY)
+        place_of = {}
+        for s, pk in own.items():
+            if pk in kept:
+                place_of[s] = pk
+            elif inside:
+                place_of[s] = own[min(inside, key=lambda other: math.dist(middle[s], middle[other]))]
+            else:
+                place_of[s] = (state, state)
+        return list(dict.fromkeys(place_of[p.seg] for p in self.pieces)), place_of
+
     # -- build the static part once (everything but addresses) ---------------------
     def prepare(self, net, labels, node_levels):
         lv = self.level
@@ -122,33 +146,19 @@ class TileRec:
 
         street_of = {}
         if detail:
-            places, streets = {}, {}
+            self.places, place_of = self.find_places(labels)
+            streets = {}
             for p in self.pieces:
                 s = p.seg
-                place, state = labels(s)
-                pk = (place, state)
-                if place and pk not in places:
-                    places[pk] = len(places)
                 nm, refs = net.name[s], net.refs[s]
-                if nm or refs:
-                    number_first = bool(nm and refs and not net.urban[s])
-                    sk = (nm, refs, pk if place else None, number_first)
-                    if sk not in streets:
-                        streets[sk] = len(streets)
-                    street_of[s] = streets[sk]
-            self.places = sorted(places, key=places.get)
+                number_first = bool(nm and refs and not net.urban[s])
+                street_of[s] = streets.setdefault((nm, refs, place_of[s], number_first), len(streets))
             self.streets = sorted(streets, key=streets.get)
-            if len(self.places) > cn.PLACE_CAP:
-                # the factory never has more than 10 places in a tile: keep the busiest;
-                # streets of the others show no suburb here (search has its own lists)
-                busy = collections.Counter(labels(p.seg) for p in self.pieces)
-                keep = set(sorted(self.places, key=lambda pk: -busy[pk])[:cn.PLACE_CAP])
-                self.places = [pk for pk in self.places if pk in keep]
         # order roads: by group, then street record, then segment
         grp = lambda p: net.group[p.seg]
         for p in self.pieces:
             p.orient()
-        self.pieces.sort(key=lambda p: (grp(p), street_of.get(p.seg, -1), p.seg))
+        self.pieces.sort(key=lambda p: (grp(p), street_of.get(p.seg, 0), p.seg))
         self.street_of = street_of
         for i, p in enumerate(self.pieces):
             p.index = i
@@ -194,7 +204,7 @@ class TileRec:
                 elif nm:
                     self.entries.append((nm, 0x208))
                     self.entries += [(r, 0x11) for r in refs]
-                else:
+                elif refs:
                     self.entries.append((refs[0], 0x10))
                     self.entries += [(r, 0x11) for r in refs[1:]]
             self.state_entry = {}
@@ -290,11 +300,14 @@ class TileRec:
                                         eoff(self.place_entry[pk]), eoff(self.state_entry[pk])))
             t.s1.append(struct.pack(">HHHHH", 0, 0, s0r(0), first_street, names_end))
             t.s2 = [struct.pack(">HHHHH", 0, 0, s1r(0), 0, 0)]
+            # a tile where no road has a name or number has no entries to point at
+            entry_at = lambda at: at if first_street != first_state else NO_ENTRIES
             for sk in self.streets:
-                first = self.entries[self.street_entry[sk]][0]
-                parent = s1r(pidx[sk[2]]) if sk[2] in pidx else s1r(0)
-                t.s2.append(struct.pack(">HHHHH", sval(first), 0, parent, eoff(self.street_entry[sk]), 4))
-            t.s2.append(struct.pack(">HHHHH", 0, 0, s1r(0), first_state, 4))
+                name, refs, place, _number_first = sk
+                first = sval(self.entries[self.street_entry[sk]][0]) if name or refs else 0
+                t.s2.append(struct.pack(">HHHHH", first, 0, s1r(pidx[place]),
+                                        entry_at(eoff(self.street_entry[sk])), NO_ENTRIES))
+            t.s2.append(struct.pack(">HHHHH", 0, 0, s1r(0), entry_at(first_state), NO_ENTRIES))
         else:
             name_ptr = self.end
         # banned turns, in the order of the roads they belong to; each road points at its first
@@ -333,7 +346,8 @@ class TileRec:
                 struct.pack_into(">HHH", s7, 6 * sp, *rel(q), 0)
                 sp += 1
         fence = rs * len(self.pieces)
-        struct.pack_into(">HHH", roads, fence, 0 if detail else O[5] + 8 * len(self.real), 0, O[7] + 6 * sp)
+        last_node = 0 if detail else node_off[self.pieces[-1].ka] if self.pieces else O[5]
+        struct.pack_into(">HHH", roads, fence, last_node, 0, O[7] + 6 * sp)
         struct.pack_into(">HHH", roads, fence + 18, ban_ptr[-1], name_ptr, name_ptr)
         if detail:
             struct.pack_into(">H", roads, fence + 30, name_ptr)

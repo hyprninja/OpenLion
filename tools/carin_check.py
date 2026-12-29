@@ -9,9 +9,11 @@ Checks, per table:
                    at the section end, every per-node circular road list closes, s6
                    partner back-references (tile and offset) correct, rasters in range
   grids 0x08/0x09  every cell address resolves to a 0x09 unit, sub-grid not larger
-                   than its section, offset and address sections inside the unit
+                   than its section, offset and address sections inside the unit, a
+                   cell a whole number of its sub-squares across (docs/41)
   search 0x0A-0x11 sections on 4-byte boundaries, leaf offsets inside their target units
   places 0x06      every place is of a kind that the root lists
+  traffic 0x17     a place points at a street tile that is there, or at none (docs/41)
   root   0x07      all 12 layer entries resolve to 0x08 units
 In-tile references are absolute byte offsets into the tile (not indices). Node
 references may legitimately point into s5 (interior nodes) or s6 (edge nodes).
@@ -155,6 +157,20 @@ def main(argv):
                 e, = struct.unpack_from(">H", b, o0 + 2 * j)
                 if e and e + 4 > o1 + 4 * k:
                     out["cell_entry_oob"] += 1
+        elif u.table == 0x08:
+            o, c = struct.unpack_from(">HH", b, 8)
+            cell, = struct.unpack_from(">I", b, 12)
+            for a in struct.unpack_from(f">{c}I", b, o):
+                v = by.get((a >> 8) << 8) if a else None
+                if v and cell % struct.unpack_from(">I", carin.decode(db, v), 16)[0]:
+                    out["cell_not_whole_sub_squares"] += 1
+        elif u.table == 0x17:
+            o, c = struct.unpack_from(">HH", b, 8)
+            for k in range(c):
+                for a in struct.unpack_from(">II", b, o + layout.traffic_size * k + 0x28):
+                    v = by.get((a >> 8) << 8)
+                    if a and (v is None or v.table != 0x00 or v.pages != a & 0xFF):
+                        out["traffic_place_not_on_a_street_tile"] += 1
         elif u.table in SEARCH:
             for k in range((layout.header - 16) // 4):          # the header ends with the next and previous unit
                 o, c = struct.unpack_from(">HH", b, 8 + 4 * k)

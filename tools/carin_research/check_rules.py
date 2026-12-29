@@ -428,6 +428,9 @@ def check(path):
                 attributes, = struct.unpack_from(">H", m.b, r["off"] + 0x1C)
                 rule("street: motorway mark on motorways only", attributes & 0x0E == 4 if r["cls"] & 0xF == 0
                      else attributes & 0x04 == 0, where)
+                street, = struct.unpack_from(">H", m.b, r["off"] + 0x1A)
+                place, = struct.unpack_from(">H", m.b, street + 4)
+                rule("street: every road is in a place with a name (~99.99%, docs/41)", any(m.b[place:place + 2]), where)
                 # doc 34: +0x0C metres, +0x0E and +0x0F the bearings leaving A and B
                 metres, length = road_metres(m, r), r["rid"] >> 16
                 rule("street: stored length matches the line (3 m or 2%)", abs(length - metres) <= max(3, metres * 0.02), where)

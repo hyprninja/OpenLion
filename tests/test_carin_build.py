@@ -9,7 +9,10 @@ import math
 import os
 import struct
 import sys
+import types
 import unittest
+import zlib
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -109,9 +112,8 @@ class Clip(unittest.TestCase):
 
 
 class Tiles(unittest.TestCase):
-    def build(self, net=None):
+    def build(self, net=None, labels=lambda s: ("testville", "test state")):
         net = net or tiny_net()
-        labels = lambda s: ("testville", "test state")
         levels, tiles, node_levels = cb.build_levels(net, labels, FakeFactory())
         for rec in tiles.values():
             rec.prepare(net, labels, node_levels)
@@ -172,6 +174,70 @@ class Tiles(unittest.TestCase):
         self.assertCountEqual(listed, [[("king street", 0x208), ("a60", 0x11), ("c7", 0x11)],
                                        [("a60", 0x10), ("c7", 0x11), ("king street", 0x20A)],
                                        [("b2", 0x10)], [("queen road", 0x208)]])
+
+    def whereabouts(self, net, labels):
+        """What the only street tile says of each road, read the way the unit does: (street, how many
+        name entries it has, place, state, country), and the street records as stored."""
+        _net, tiles, addr = self.build(net, labels)
+        (rec,) = [r for k, r in tiles.items() if k[0] == 6]
+        b = rec.logical(net, addr, struct.pack(">IHH", 0, 0, 0))
+        t = ct.parse(b, True)
+        text = lambda p: b[p:b.index(b"\0", p)].decode() if p else ""
+        record = lambda p: struct.unpack_from(">5H", b, p)
+        said = {}
+        for i, p in enumerate(rec.pieces):
+            at = struct.unpack_from(">H", b, t.offsets[4] + ct.road_size(True) * i + 26)[0]
+            street, following = record(at), record(at + 10)
+            place = record(street[2])
+            said[p.seg] = (text(street[0]), (following[3] - street[3]) // 4,
+                           text(place[0]), text(place[1]), text(record(place[2])[0]))
+        return said, [struct.unpack(">5H", r) for r in t.s2]
+
+    def row_of_roads(self, tags):
+        net = cn.Net()
+        nodes = [net.add_node(*P(100 * i, 100)) for i in range(1, len(tags) + 2)]
+        for i, more in enumerate(tags):
+            net.add_seg(nodes[i], nodes[i + 1], [], {"highway": "residential", **more}, 0)
+        net.finish()
+        return net
+
+    def test_an_unnamed_road_says_what_place_it_is_in(self):
+        # so on every road of the four genuine discs. Without it the unit takes the road for one
+        # in another country (docs/41)
+        net = self.row_of_roads([{"name": "First Street"}, {}, {}, {"name": "Second Street"}])
+        towns = [("easton", "victoria"), ("easton", "victoria"), ("weston", "victoria"), ("weston", "victoria")]
+        said, _records = self.whereabouts(net, lambda s: towns[s])
+        self.assertEqual([said[s] for s in range(4)], [
+            ("first street", 1, "easton", "victoria", "australia"), ("", 0, "easton", "victoria", "australia"),
+            ("", 0, "weston", "victoria", "australia"), ("second street", 1, "weston", "victoria", "australia")])
+
+    def test_street_records_of_a_tile_with_no_names_point_at_none(self):
+        # the genuine discs write 4 for "no name entries", not an address
+        _said, records = self.whereabouts(self.row_of_roads([{}, {}]), lambda s: ("easton", "victoria"))
+        self.assertEqual([r[3:] for r in records], [(0, 0), (4, 4), (4, 4)])
+
+    def test_a_road_outside_every_suburb_takes_the_nearest_one(self):
+        net = self.row_of_roads([{"name": "Near Street"}, {"name": "Pier Road"}, {}, {"name": "Far Street"}])
+        towns = [("easton", "victoria"), ("", "victoria"), ("", ""), ("weston", "tasmania")]
+        said, _records = self.whereabouts(net, lambda s: towns[s])
+        self.assertEqual([said[s][2:] for s in range(4)],
+                         [("easton", "victoria", "australia")] * 2 + [("weston", "tasmania", "australia")] * 2)
+
+    def test_a_tile_outside_every_suburb_is_in_its_state(self):
+        net = self.row_of_roads([{"name": "Pier Road"}, {}])
+        for state, place in (("victoria", ("victoria", "victoria", "australia")), ("", ("australia",) * 3)):
+            said, _records = self.whereabouts(net, lambda s: ("", state))
+            self.assertEqual({said[s][2:] for s in range(2)}, {place})
+
+    def test_a_road_whose_place_does_not_fit_in_its_tile_takes_the_nearest_that_does(self):
+        spare = cn.PLACE_CAP + 2
+        net = self.row_of_roads([{"name": "Street %s" % i} for i in range(2 * cn.PLACE_CAP)] + [{}, {"name": "Last"}])
+        town = lambda s: ("town %02d" % (s // 2 if s < 2 * cn.PLACE_CAP else spare + s), "victoria")
+        with mock.patch.object(cn, "can_split", lambda *_a: False):         # a tile at its smallest
+            said, _records = self.whereabouts(net, town)
+        self.assertEqual([said[s][2] for s in range(2 * cn.PLACE_CAP)], [town(s)[0] for s in range(2 * cn.PLACE_CAP)])
+        for s in (2 * cn.PLACE_CAP, 2 * cn.PLACE_CAP + 1):
+            self.assertEqual(said[s][2:], ("town 09", "victoria", "australia"))
 
     def test_a_street_tile_has_the_compass_correction_it_was_given(self):
         net, tiles, addr = self.build()
@@ -968,6 +1034,100 @@ class Grid(unittest.TestCase):
         grids, _cells = cb.make_grid(6, 0x180000, [])
         full = (48 * 512 - 16) // 4
         self.assertEqual([len(g.keys) for g in grids], [full] * 10 + [256 * 256 - 10 * full])
+
+    def test_an_empty_cell_is_a_unit_on_the_2004_disc_and_a_zero_on_the_later_ones(self):
+        # so on every cell of the four genuine discs (docs/41)
+        tile = (1, (cn.OX, cn.OY, 0x300000, 0x300000))
+        for empty_units, distinct in ((True, 2), (False, 1)):
+            grids, cells = cb.make_grid(1, 0xC00000, [tile], empty_units=empty_units)
+            self.assertEqual(len(cells), distinct)
+            keys = {unit.key: n for n, unit in enumerate(cells, 1)}
+            b = b"".join(g.logical(lambda k: keys[k] << 9 | 1, bytes(8))[0x10:] for g in grids)
+            cell = struct.unpack(f">{len(b) // 4}I", b)
+            self.assertEqual(len(cell), 32 * 32)
+            self.assertEqual(cell[0], 1 << 9 | 1)
+            self.assertEqual(set(cell[1:]), {2 << 9 | 1 if empty_units else 0})
+
+    def test_a_cell_is_a_whole_number_of_sub_squares_across(self):
+        # the 2005 disc's cells aren't a multiple of 0x300000, and a unit finds a sub-square by
+        # dividing: a remainder sends it past the end of the list
+        for size in (0x28000000, 0x30000000, 0x18000000):
+            with mock.patch.object(cn, "WORLD", size):
+                for layer, across in ((1, 64), (2, 128), (3, 128), (6, 512), ("poi", 256)):
+                    _grids, cells = cb.make_grid(layer, size // across, [])
+                    for unit in cells:
+                        self.assertEqual(unit.sub * unit.n, size // across, (hex(size), layer))
+
+
+class Placing(unittest.TestCase):
+    """The unit keeps blocks from the last disc when the next has the same number, and gives one
+    back when its address and size are the ones asked for (docs/41)."""
+
+    def test_no_block_has_the_address_and_size_of_a_factory_one(self):
+        page = carin.PAGE
+        def unit(off, pages, table):
+            return struct.pack(">IHH", off | pages, table, 0).ljust(pages * page, b"\0")
+        # the original: a header block, four blocks of 2 pages, and the end block we keep
+        db = unit(0, 1, 0x12) + b"".join(unit((1 + 2 * k) * page, 2, 0) for k in range(4)) + unit(9 * page, 1, 0x14)
+        factory = types.SimpleNamespace(db=db, by={u.off: u for u in carin.units(db)})
+        end = (9 * page, 10 * page)
+
+        def ours(sizes, fixed):
+            us = [cb.Blob(("t", i), 0, lambda addr, h, n=n: h + b"x" * (n * page - 8), n * page, compress=False)
+                  for i, n in enumerate(sizes)]
+            new, place = cb.assemble(factory, us, fixed, page)
+            return {(place[u.key][0], place[u.key][1]) for u in us}, carin.units(new)
+
+        old = {(u.off, u.pages) for u in factory.by.values()}
+        kept = (3 * page, 5 * page)         # a kept range the builder has to jump over
+        for sizes, fixed in (([2], [end]), ([1, 2], [end]), ([2, 2, 2], [end]), ([1, 1, 2, 3], [end]),
+                             ([2, 2], [kept, end]), ([1, 1, 2], [kept, end])):
+            placed, units = ours(sizes, fixed)
+            self.assertEqual(len(placed), len(sizes))
+            self.assertEqual(placed & old, set(), (sizes, fixed))
+            self.assertLessEqual(placed, {(u.off, u.pages) for u in units})
+
+
+class Traffic(unittest.TestCase):
+    """Later discs list the places traffic messages speak of, each with the address of the street
+    tile it is on. Our tiles are elsewhere, so a place must point at none (docs/41)."""
+    SIZE, FIRST = 100, 0x1C
+
+    def disc(self, codec):
+        """A header block, six traffic places (every other one on a street tile) and another block."""
+        def place(i):
+            rec = bytearray(b"\x55" * self.SIZE)
+            rec[0x28:0x34] = struct.pack(">IIHH", 0x07CAE61D, 0x07CAE61D, 0x944, 0x684) if i % 2 else bytes(12)
+            return bytes(rec)
+        page = carin.PAGE
+        logical = struct.pack(">IHHHH", page | 2, 0x17, codec << 8 | (2 if codec else 0), self.FIRST, 6)
+        logical = (logical.ljust(self.FIRST, b"\x11") + b"".join(map(place, range(6)))).ljust(2 * page, b"n")
+        body = logical[:8] + zlib.compress(logical[8:], 9) if codec else logical
+        return (struct.pack(">IHH", 1, 0x12, 0).ljust(page, b"\0") + body.ljust(2 * page, b"\0")
+                + struct.pack(">IHH", 3 * page | 1, 0x16, 0).ljust(page, b"\x07")), logical
+
+    def test_a_traffic_place_points_at_no_street_tile(self):
+        for codec in (carin.STORED, carin.ZLIB):
+            db, logical = self.disc(codec)
+            new = cb.unlink_traffic(db, self.SIZE)
+            self.assertEqual(len(new), len(db))
+            was, now = carin.units(db), carin.units(new)
+            self.assertEqual([(u.off, u.pages, u.table, u.codec) for u in was], [(u.off, u.pages, u.table, u.codec) for u in now])
+            traffic, = [u for u in now if u.table == 0x17]
+            t = carin.decode(new, traffic)
+            for i in range(6):
+                rec, old = (x[self.FIRST + self.SIZE * i:][:self.SIZE] for x in (t, logical))
+                self.assertEqual(rec[0x28:0x34], bytes(12), (codec, i))
+                self.assertEqual(rec[:0x28] + rec[0x34:], old[:0x28] + old[0x34:])
+            self.assertEqual(t[8:self.FIRST], logical[8:self.FIRST])
+            self.assertEqual(t[self.FIRST + 6 * self.SIZE:], logical[self.FIRST + 6 * self.SIZE:])
+            for u in was:
+                if u.table != 0x17:
+                    self.assertEqual(new[u.off:u.off + u.size], db[u.off:u.off + u.size])
+
+    def test_a_disc_without_traffic_places_is_untouched(self):
+        db = struct.pack(">IHH", 1, 0x12, 0).ljust(carin.PAGE, b"\0")
+        self.assertEqual(cb.unlink_traffic(db, self.SIZE), db)
 
 
 class Search(unittest.TestCase):

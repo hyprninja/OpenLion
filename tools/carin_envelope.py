@@ -6,6 +6,10 @@ The factory disc is the only proof of what the head unit can handle, so every co
 shape a rebuild writes should stay inside what the factory itself does. This reports,
 per measure, the factory maximum, the build's maximum and where the build exceeds it.
 Exit status 1 when anything exceeds the factory (docs/30).
+
+It also counts the blocks that have the address and size of a factory one but not its
+contents: changing discs without a power cut, the head unit can take the factory's for ours
+(docs/41). Only the blocks at the front and the map grids should: their places are fixed.
 """
 import collections
 import os
@@ -58,6 +62,17 @@ def measures(db):
     return m
 
 
+FILLER = 0x05            # nothing asks for these
+FIXED_PLACE = {0x07, 0x08, 0x0A, 0x0B, 0x0D, 0x12}
+
+
+def mistakable(fdb, bdb):
+    """{table: blocks} of the build that have a factory block's address and size, not its contents."""
+    ours = {(u.off, u.size): u.table for u in carin.units(bdb)}
+    return collections.Counter(ours[u.off, u.size] for u in carin.units(fdb) if ours.get((u.off, u.size), FILLER) != FILLER
+                               and fdb[u.off:u.off + u.size] != bdb[u.off:u.off + u.size])
+
+
 def main(argv):
     fimg, bimg = (open(p, "rb").read() for p in argv[:2])
     _f, fdb = carin.read_db(fimg)
@@ -71,7 +86,11 @@ def main(argv):
         over += bad
         print(f"{k:40s} {a:9,d} {b:9,d}{'   <== over the factory' if bad else ''}")
     print(f"\n{over} measure(s) over the factory envelope")
-    return 1 if over else 0
+    same = mistakable(fdb, bdb)
+    loose = sum(n for t, n in same.items() if t not in FIXED_PLACE)
+    print(f"{sum(same.values())} block(s) could be taken for the factory's, {loose} of them not at a fixed place: "
+          + (", ".join(f"{t:#04x}: {n}" for t, n in sorted(same.items())) or "none"))
+    return 1 if over or loose else 0
 
 
 if __name__ == "__main__":

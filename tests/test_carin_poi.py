@@ -24,9 +24,9 @@ def servos(brand, count, east=100, **tags):
     return places(*[(PETROL, east + 10 * k, 20, dict({"brand": brand, "name": f"{brand} {k}"}, **tags)) for k in range(count)])
 
 
-def built(pois, kinds=carin_layout.ORIGINAL.kinds):
+def built(pois, kinds=carin_layout.ORIGINAL.kinds, **road):
     """(all units, POI tiles, links) on one street that runs 1 km east from the test spot."""
-    net = cn.build_net([test_carin_build.Network().way(1, (1, 0, 0), (2, 1000, 0))])
+    net = cn.build_net([test_carin_build.Network().way(1, (1, 0, 0), (2, 1000, 0), **road)])
     levels, tiles, node_levels = cb.build_levels(net, labels, test_carin_build.FakeFactory())
     for rec in tiles.values():
         rec.prepare(net, labels, node_levels)
@@ -69,6 +69,27 @@ class Kinds(unittest.TestCase):
     def test_the_root_lists_a_discs_kinds(self):
         root = b"unithead" + struct.pack(">HH", 0x14, 2) + bytes(8) + struct.pack(">HHHHHH", 0x0C, 0x30, 0, 0x1E, 0x31, 0)
         self.assertEqual(carin_layout.kinds_of_place(root), {0x0C, 0x1E})
+
+
+class Street(unittest.TestCase):
+    """A place on the genuine discs always gives its road's name as its street, when the road has one (docs/41)."""
+
+    def street(self, own, **road):
+        _units, tiles, _links = built(places((PETROL, 100, 20, {"name": "servo", **own})), **road)
+        (place,) = [p for t in tiles for p in t.pois]
+        return place.street
+
+    def test_its_own_address_comes_first(self):
+        self.assertEqual(self.street({"addr:street": "Side Lane"}, name="High Street"), "side lane")
+
+    def test_without_an_address_it_is_on_its_road(self):
+        self.assertEqual(self.street({}, name="High Street", ref="A1;M2"), "high street")
+
+    def test_a_road_with_only_a_number(self):
+        self.assertEqual(self.street({}, name=None, ref="A1;M2"), "a1")
+
+    def test_a_road_with_neither(self):
+        self.assertEqual(self.street({}, name=None), "")
 
 
 class Brands(unittest.TestCase):

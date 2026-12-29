@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from . import carin
 
 # record types in the first unit's list of sizes
-LAYER, PLACE, COUNTRY, SEARCH_HEADER, STREET = 0x18, 0x1F, 0x20, 0x2B, 0x41
+LAYER, PLACE, COUNTRY, SEARCH_HEADER, STREET, TRAFFIC_PLACE = 0x18, 0x1F, 0x20, 0x2B, 0x41, 0x46
 NUMBER_TABLE = 0x29
 SPLIT_STREET = 8                # bytes of a street record where the numbers have their own table
 
@@ -31,6 +31,7 @@ class Layout:
     place_size: int
     country_size: int
     street_size: int
+    traffic_size: int           # bytes of a place traffic messages speak of (table 0x17)
     numbers_apart: bool         # house-number ranges are in table 0x29
     world: tuple                # (x, y, size) of the square the grids cover
     kinds: frozenset            # the kinds of place it has (carin_poi)
@@ -51,7 +52,7 @@ class Layout:
         apart = NUMBER_TABLE in tables
         return cls(where[0x07].off, where[0x0B].off, where[0x0A].off, where[0x0D].off, layers, sizes[LAYER],
                    sizes[SEARCH_HEADER], sizes[PLACE], sizes[COUNTRY], SPLIT_STREET if apart else sizes[STREET],
-                   apart, (x0, y0, x1 - x0), kinds_of_place(root))
+                   sizes[TRAFFIC_PLACE], apart, (x0, y0, x1 - x0), kinds_of_place(root))
 
 
 def record_sizes(unit):
@@ -71,7 +72,7 @@ def table_list(unit):
 
 
 ORIGINAL = Layout(root=0xC00, country_index=0xE00, country=0x1000, start=0x1200, layers=0x10, layer_size=24, header=0x28,
-                  place_size=20, country_size=44, street_size=4, numbers_apart=False,
+                  place_size=20, country_size=44, street_size=4, traffic_size=56, numbers_apart=False,
                   world=(0x2A518800, 0xEE924000 - (1 << 32), 0x18000000),
                   kinds=frozenset([*range(0x0C, 0x0F), *range(0x14, 0x18), 0x19, 0x1A, 0x1D, *range(0x1F, 0x36),
                                    *range(0x37, 0x3A), 0x3C, 0x3D]))

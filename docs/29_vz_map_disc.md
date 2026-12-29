@@ -121,7 +121,7 @@ Header after the bbox: `0x54 u32` the tile's house-number unit (0x04, detail onl
 
 | Section | Record | Fields |
 |---|---|---|
-| s0 / s1 / s2 | 10 B | name hierarchy: country; place + state; street. `u16 str, u16 str2, u16 parent record, u16 first name entry (s14), u16 flags`. Record 0 is blank, the last is a fence |
+| s0 / s1 / s2 | 10 B | name hierarchy: country; place + state; street + suburb. On the genuine discs the place is a city or region; ours put the suburb there and leave the street's second name empty. `u16 str, u16 str2, u16 parent record, u16 first name entry (s14), u16 flags`. Record 0 is blank, the last is a fence |
 | s3 | 4 B x 8 | first road and first s5 node of each of the 7 road groups, plus a fence. Roads are sorted by group = `(flags >> 8) & 7` |
 | s4 | 26 B (overview) / 32 B (detail) + fence | `u16 node A, u16 node B, u16 first shape point, u16 next road at A, u16 next road at B` (a ring round each inner node, a list ending with 0 at a tile-edge node), `u16 class`, `u16 length in metres`, `u8 bearing leaving A`, `u8 bearing leaving B` (1/256 turn; [doc 34](34_review_from_first_principles.md)), `u16 flags`, `3 x u16 name pointers`, `u16`. Detail adds `u16 street record (s2), u16 attributes, u16 name pointer`. The fence record carries the end of the shape list |
 | s5 | 8 B | node in the tile: `u16 x, u16 y, u16 first road, u16 flags` (bits 14/15: the node also exists on coarser levels) |

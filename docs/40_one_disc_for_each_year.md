@@ -70,6 +70,12 @@ V19 no longer has five of the kinds our map uses, so on that disc the builder pu
 
 Our first V19 build kept the old numbers for 27,287 places, and the symbols were refused at 1 spot in 4. `carin_check.py` now looks for it.
 
+## Traffic messages
+
+V14 and V19 list the places traffic messages speak of (table 0x17, 5,262 and 45,759 of them; 0x18 is its index), each with up to two
+street tile addresses at +0x28 and +0x2C and the road in them at +0x30 and +0x32. Our tiles are elsewhere, so the builder clears
+these (`carin_build.unlink_traffic`, [doc 41](41_reading_the_firmware_for_what_is_left.md)). The names and positions stay.
+
 ## Checking a disc
 
 `tools/carin_check.py` and `tools/carin_research/check_rules.py` read the layout from the disc too, so they check any year's. Two limits:

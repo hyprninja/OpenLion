@@ -189,7 +189,9 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
         # many a branded place has the brand for a name and no brand tag
         brand = next((b for b in (_brand(tags), name) if (cat, b) in brands), "")
         out.append(Poi(cat=cat if cat in kinds else STAND_IN[cat], x=x, y=y, name=name, brand=brand,
-                       street=_clean(tags.get("addr:street")), house=_clean(tags.get("addr:housenumber"))[:10],
+                       # with no address of its own it is on its road, as on the genuine discs (docs/41)
+                       street=_clean(tags.get("addr:street")) or net.name[seg] or next(iter(net.refs[seg]), ""),
+                       house=_clean(tags.get("addr:housenumber"))[:10],
                        phone=_phone(tags), postcode="", city=_clean(tags.get("addr:city")) or place,
                        place=place, state=state, seg=seg, national=terminal is not None))
         if not home:
