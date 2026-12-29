@@ -40,7 +40,7 @@ B is the factory disc with the street grid copied over the first 239 units of th
 block. Those units are the house numbers of 239 factory street tiles, which B still carries
 and which still point there (header 0x54). Doc 30 looked for pointers into the block and
 listed exactly this one, but didn't connect it with B. The damaged tiles are all in the
-south of Western Australia, and one of them holds **Mount Barker**, the tester's saved
+south of Western Australia, and one of them holds the tester's saved
 destination in the photo of 3:38 PM.
 
 So B says nothing about whether the grid may move. "B is refused although its content is
@@ -62,7 +62,7 @@ What remains is an **untested idea**: the unit keeps addresses from the previous
 destination, last position) and reads them on the new one. A rebuild has the same disc
 identity as the original, so the unit has no reason to drop them.
 
-- For: at the factory address of Mount Barker's house numbers, all seven refused discs have
+- For: at the factory address of that town's house numbers, all seven refused discs have
   something else. 2, 6, A, C, 7, 10 and 11 have the original data and loaded.
 - For: 10, 11 and 12 went in after a mains power pull and loaded. B, D, E and G went in
   straight after a working disc and were refused.

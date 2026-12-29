@@ -255,7 +255,7 @@ Also asked of the tester: does destination search work on the untouched factory 
 
 **A and C clear both compression suspects**: the unit reads zlib grid units and zlib street-level tiles like the factory's own, so stored units buy nothing and cost space.
 
-**B and D, the saved destination.** The unit had a destination set from earlier testing (photographed: Mount Barker, WA / Muirs Highway). The 245 house-number units B overwrote belong to 239 tiles at 114.9-118.3°E, 32.0-35.2°S, which takes in Mount Barker (117.7°E, 34.6°S); the Melbourne discs have no WA roads at all. A unit that restores its destination at start-up by following a pointer into the disc would find damaged or foreign data on both, and calling that a defective medium fits. The destination may also be behind disc 3's rejection (it may have been set during the disc 2 label test, which was on the Muirs Highway) and behind the "no street level, search locks" state on 7, 10 and 12.
+**B and D, the saved destination.** The unit had a destination set from earlier testing (photographed: a town in the south of WA). The 245 house-number units B overwrote belong to 239 tiles at 114.9-118.3°E, 32.0-35.2°S, which takes in that town; the Melbourne discs have no WA roads at all. A unit that restores its destination at start-up by following a pointer into the disc would find damaged or foreign data on both, and calling that a defective medium fits. The destination may also be behind disc 3's rejection (it may have been set during the disc 2 label test, which was in the same area) and behind the "no street level, search locks" state on 7, 10 and 12.
 
 D is also the only disc ever tested with large stored street-level tiles (2,480 over 4 pages; the factory's largest is 2 pages), which could be a second, independent cause.
 
@@ -404,7 +404,7 @@ Residual differences between the rebuilt H and the factory layout, none known to
 
 Comparing what the unit reads there with the factory found two definite differences:
 - **POIs inside a POI tile are sorted x then y** on the factory (all 440 tiles with 3+ POIs); H sorted y then x.
-- **Tiles per grid cell.** The street cell under Hoppers Crossing held 414 tiles on H; the factory has 75 there and never more than 267 in any cell (the Melbourne CBD). Part of the reason: a quarter of factory tiles are **2:1 rectangles**. The factory splits a square into two wide halves and a half into two squares (smallest 0xC000 × 0x6000); my four-way split made twice as many tiles, each a quarter to fully used.
+- **Tiles per grid cell.** One street cell in Melbourne's suburbs held 414 tiles on H; the factory has 75 there and never more than 267 in any cell (the Melbourne CBD). Part of the reason: a quarter of factory tiles are **2:1 rectangles**. The factory splits a square into two wide halves and a half into two squares (smallest 0xC000 × 0x6000); my four-way split made twice as many tiles, each a quarter to fully used.
 
 `tools/carin_envelope.py FACTORY.iso BUILT.iso` now measures a build against the factory's own maxima (tiles per grid cell per layer; places, roads, shape points, neighbours and names per tile; POIs per tile and their order; POI tiles per cell; unpacked unit size per table; tile shapes) and exits 1 when anything is over.
 
@@ -420,7 +420,7 @@ Changes, all in disc I:
 | POI index units | at most 24 KB (2,040 entries), the factory's largest |
 | Search leaves | split by size as well as count |
 
-Disc I (`discI_victoria_factory_shaped.iso`) against the factory envelope: inside on every measure except the **Melbourne CBD street cell (296 tiles vs 267**: it holds 9% more data than the factory's same cell, and closing the gap would mean tiles bigger than any factory street tile or dropping named streets), **level-3 neighbours per tile (10 vs 8)**, **level-3 tiles in one cell (62 vs 61)** and **the place trie unit (4.6 KB vs 1.5 KB)**, a single unit read only when searching. Around Hoppers Crossing every measure is inside (205 tiles in the home cell). Not measured by the gate: more coarse tiles without a parent than the factory (27% of level-3 tiles against 1.7%), since levels 1 and 2 carry fewer roads than the factory's.
+Disc I (`discI_victoria_factory_shaped.iso`) against the factory envelope: inside on every measure except the **Melbourne CBD street cell (296 tiles vs 267**: it holds 9% more data than the factory's same cell, and closing the gap would mean tiles bigger than any factory street tile or dropping named streets), **level-3 neighbours per tile (10 vs 8)**, **level-3 tiles in one cell (62 vs 61)** and **the place trie unit (4.6 KB vs 1.5 KB)**, a single unit read only when searching. Around the car every measure is inside (205 tiles in its cell). Not measured by the gate: more coarse tiles without a parent than the factory (27% of level-3 tiles against 1.7%), since levels 1 and 2 carry fewer roads than the factory's.
 
 Checks: root, background and licensing byte-identical to the factory, same file size, nothing past the licensing block; `carin_check` 0 problems; tile validator 0 errors; search walk 339,668 streets, 1,301,621 road links, 0 errors; POI walk 85,600 POIs on the map, 85,455 through place search, 0 errors.
 
