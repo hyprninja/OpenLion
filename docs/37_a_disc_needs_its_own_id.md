@@ -82,7 +82,7 @@ address that sends the drive somewhere it can't read, or from the burned disc it
 known to be good has been tried since November, and no burned disc has been read back and
 compared with its image.
 
-## C-IQ: a new number probably needs a new code
+## C-IQ: could a new number need a new code?
 
 Holden's unit is a C-IQ one. BMW's, whose code is quoted above, isn't, so it can't show this part.
 
@@ -94,29 +94,59 @@ Holden's unit is a C-IQ one. BMW's, whose code is quoted above, isn't, so it can
   one unit and one map edition. The [MS 5400 manual](https://www.manualslib.com/manual/366102/Vdo-Ms-5400.html?page=12)
   says that without one there is only a 1000 km map and no guidance.
 
-How the unit tells one edition from another isn't known. `CD-ID` is the obvious candidate, and if it
-is that, a disc with its own number needs a code that can probably no longer be had. The three
-Fresh Start 3 discs (30086 for VIC and TAS) are built that way. None has been in a car.
+The tester's C-IQ screens (29 Dec 2026) make this less likely. The disc is shown as "CD AUS 2004/1", and
+the active products as "47041, Australia Whereis" and "47041, Australia C-IQ Information". 47041 is the
+map edition. On the disc it appears as text in `ABSTRACT` and in the map's description block (0x13),
+and nowhere readable next to `CD-ID` 11175; the unit may well take it from the encrypted `DAYTON`. Our
+discs keep all of those unchanged. Not ruled out: that `DAYTON` also holds 11175 and the unit compares
+the two. The three Fresh Start 3 discs (30086 for VIC and TAS) have a new number. None has been in a car.
 
 C-IQ doesn't explain the refusals. Every disc, loaded or refused, had the original's number and its
 licensing files byte for byte (disc 4 apart), and H, 5, 7, 10 and 12 loaded with a rebuilt map.
 
-## The unit keeps an error log
+## The error log, and a lock-up (29 Dec 2026)
 
-From Holden's VZ manual, [section 12L](https://holden.wiki/docs/gmh_sip1/service%20information/my05vz/sect12/v05_12l)
-(3.1 and 3.5), which covers this unit: Settings > System Information > Diagnosis Menu, code 6330, then
-Read Error. It lists each error, how often it happened, and whether it was software (SW) or hardware
-(HW). Reading it before and after a refused disc goes in should show whether the drive failed to read
-the disc. It has not been tried yet.
+Holden's VZ manual, [section 12L](https://holden.wiki/docs/gmh_sip1/service%20information/my05vz/sect12/v05_12l)
+(3.1 and 3.5): Settings > System Information > Diagnosis Menu, code 6330, then Read Error.
+
+The unit is a PC5400/00, hardware 0109, software 0910, language 0520, made in week 36 of 2004. The
+tester started with the original, then put in Fresh Start (refused), then the original again:
+
+- **The original locked the unit up.** It worked again after the power was pulled.
+- The two photos of the error log are the same: code 1, 4 times, "HW failure". If one was taken before
+  the refusal and one after (to be confirmed), the refusal added no error, so the unit didn't log the
+  drive failing to read the disc. A [Dutch owner](http://www.navigatiehelpsite.nl/forum/vaste-vdo-dayton-systemen/vdo-ms3200-t14790.html)
+  of another C-IQ unit had the same entry, so it may be an old and common one.
+
+The lock-up is what the shared number predicts in reverse: the original goes in, has the same number as
+Fresh Start, and gets Fresh Start's blocks. Tried with the unit's own lookup, 30 random parts of the
+earlier disc's blocks laid over the original:
+
+| In before the original | Clashes in 30 |
+|---|---|
+| 1, 2, 6, A, C | 0 |
+| B | 14 |
+| I | 27 |
+| K, Fresh Start | 28 |
+| H | 29 |
+
+It also means Fresh Start probably got far enough for its map to be read. The power pull fits too: BMW's
+unit writes its memory to flash at a normal power-off, so pulling the plug leaves the older copy, made
+with the original in.
+
+It isn't proof. A unit left in a bad state by any refused disc could also lock up on the next one. Whether
+the original locked up after the earlier refused discs isn't recorded.
 
 ## What to test next
 
-1. With no new disc: the error log before and after the burned Fresh Start is refused, and photos of
-   the C-IQ and System Information screens with the original disc in.
-2. Only then, and with the car's own activation code to hand: Fresh Start 3, then straight after it
-   the already burned Fresh Start. In BMW's code a disc with another number makes the unit drop what
-   it saved, so Fresh Start, with the original's number, would follow with nothing left over. If it
-   then loads, the saved memory was very likely the cause.
+Fresh Start 3 (own number), then the already burned Fresh Start (the original's number), then Fresh Start 3
+again, then the original. No two discs in a row share a number, so nothing should be reused:
+
+| Step | If the memory is the cause | If it isn't |
+|---|---|---|
+| Fresh Start 3 after the original | loads, or asks for a C-IQ code | refused |
+| Fresh Start after Fresh Start 3 | loads | refused, as before |
+| Original after Fresh Start 3 | works, no lock-up | may lock up |
 
 Not known: whether a disc with another number can disturb the original's activation.
 
