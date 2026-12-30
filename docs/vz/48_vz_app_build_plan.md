@@ -64,7 +64,7 @@ The new session should ask these before the phase that needs them. My pick comes
 
 | # | Question | My pick, and why | Needed by |
 |---|---|---|---|
-| 1 | Merge the two open pull requests first? ([house-number matching](https://github.com/hyprninja/OpenLion/pull/50), [route planning](https://github.com/hyprninja/OpenLion/pull/51)) | Yes, both. The second changes the road data the disc builder reads, so fitting the builder to the old form would be wasted work. If route planning has to wait for its car test, build on top of its branch meanwhile | Phase 0 |
+| 1 | Merge the two open pull requests first? | **Settled 31 December:** [route planning](https://github.com/hyprninja/OpenLion/pull/51) is in `main`. [House-number matching](https://github.com/hyprninja/OpenLion/pull/50) was closed, because route planning does the same job | Done |
 | 2 | Who tests Windows burning? | You, or a tester with a burner. If nobody can, the Windows version only saves the image, and the Burn button comes later | Phase 1 |
 | 3 | How does OpenLion recognise its own discs? | A short line of text in a part of the disc label that is empty on all four genuine discs and isn't signed. It has to go on a test disc before release. Without it, OpenLion only recognises discs it built on the same computer | Phase 2 |
 | 4 | Put the unit's 40-byte public key in the public repo? | Yes. OpenLion needs it to check a disc before anyone burns it. It can only check a signature, not make one. It comes from VDO's firmware, so you should know it would be published | Phase 2 |
@@ -132,12 +132,11 @@ Agree these with the owner before writing tests. Each needs a test that has been
 
 | Branch | At | Holds |
 |---|---|---|
-| `main` | `b1f1b90` | OpenLion 2.0.0 |
-| `vz-map-disc` | `e3b5607` and this plan | The disc builder: 74 commits `main` lacks. It lacks 31 of `main`'s |
-| `route-planning` | `83efeb4` | Another session's work, open as PR 51 |
-| `claude/competent-feynman-ca5a9a` | | PR 50 |
+| `vz-app` | | This work: `vz-map-disc` with `main` merged in |
+| `main` | `c30e7a7` | OpenLion 2.0.0 and route planning (PR 51), not released yet |
+| `vz-map-disc` | `242f1e2` | The disc builder before the join |
 
-A trial merge of `main` into `vz-map-disc` conflicts only in `.gitignore`. Doc numbers clash: both have a 29 and a 30.
+The iQ reports are in `docs/`, the disc's in `docs/vz/`. Both have a 29 and a 30.
 
 ### Code the plan touches
 
@@ -202,6 +201,10 @@ Each phase ends with: all tests pass, a fresh reviewer has checked the change ag
 
 **Check:** the same iQ tests pass as on `main`, and all disc tests pass.
 
+**Done 31 December** (measured on the Mac). Before the join every test passed on both sides, and `vz-map-disc` failed only the formatting check, which `main` had already fixed. After it: 794 engine tests, 257 app tests and the formatting check pass. Outside the disc files, nothing differs from `main`.
+
+16 disc tests broke in the join and none was changed to pass. The address matcher returns its results by street name now, and `way_ok` lets named public driveways through for the iQ card. With the road data the discs have used so far (`roads2`) driveways stay off the disc. With the new data they wouldn't: see 1b.
+
 ### Phase 1. Four trials
 
 Small throwaway scripts, not app code. Write up each result in a doc.
@@ -231,6 +234,13 @@ Watch for two traps. The 2004 image has 47,110 sectors but its label says 46,960
 | `boundaries4`, `addr1`, `gnaf1` | the same names | |
 
 The builder also needs ferries, lanes and turn bans from its own scripts (`tools/carin_research/extract_*.py`). Try to use the pipeline's own instead, and keep one way of reading each. Airports have no counterpart in the pipeline.
+
+Named driveways open to the public, about 5,100 (report 45), are in `roads5` as plain service roads with a name: the cached read drops the `service` tag. The builder would take them for streets, and today it leaves driveways out (doc 39). Ask the owner which it should be.
+
+Two more traps the Phase 0 review found (inferred from the code, no disc built):
+
+- Ferries are `openlion:ferry` in `roads5`, and the builder only knows `ferry`. Unchanged, it would build them as ordinary roads, and twice if `--ferries` is given too.
+- `extract_lanes.py` takes the service roads `way_ok` refuses. That rule changed, so run again it misses named driveways and offers some roads closed to cars. The saved `lanes_AU.pickle` is from before and is fine.
 
 Build the whole country on the 2004 disc from the new data. Compare it with Fresh Start 11: roads per level, places, turn bans, ferries, banned turns, the Melbourne to Mildura and Phillip Island routes. Explain every difference.
 

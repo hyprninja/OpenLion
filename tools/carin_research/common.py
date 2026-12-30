@@ -1,4 +1,4 @@
-"""Shared helpers for researching the VY/VZ map disc (docs 29-33).
+"""Shared helpers for researching the VY/VZ map disc (docs/vz, 29-33).
 
   from common import Disc
   f = Disc("1-control-factory.iso")          # the original disc

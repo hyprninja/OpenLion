@@ -32,7 +32,8 @@ LANE_GROUP = 5          # off the disc, unless carin_connect needs the road to j
 
 def is_street(tags):
     """Tracks, busways and service roads aren't streets, except a service road with a name:
-    OSM tags many real streets and laneways so (doc 39). A driveway isn't one, named or not."""
+    OSM tags many real streets and laneways so (doc 39). A driveway isn't one, named or not,
+    where the road data still marks it (roads2 has none, roads5 drops the mark)."""
     highway = tags.get("highway")
     if highway != "service":
         return highway not in SKIP
