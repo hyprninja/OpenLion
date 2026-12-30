@@ -7,7 +7,7 @@ Date: 2026-11-16. Modules: `openlion/carin.py` (container, ISO), `carin_tile.py`
 
 ## Headline
 
-- The VY/VZ system is a **VDO Dayton PC5400**, and its disc is a **Siemens VDO CARiN** database. This format family is separate from the Continental/Navteq tables on the VE cards (reports [01](01_inventory_report.md)–[21](21_my10_card.md)). Nothing on the iQ cards carries over except the general approach.
+- The VY/VZ system is a **VDO Dayton PC5400**, and its disc is a **Siemens VDO CARiN** database. This format family is separate from the Continental/Navteq tables on the VE cards (reports [01](../01_inventory_report.md)–[21](../21_my10_card.md)). Nothing on the iQ cards carries over except the general approach.
 - Map data: **Sensis** (the Whereis supplier), built 2004-01-22, database "C-IQ 47041 (COMMERCIAL)", CD-ID 11175.
 - The disc is a **96 MB CD**, not a DVD: plain ISO 9660, no Joliet or Rock Ridge.
 - Almost all of it is one file, `carindb` (95.4 MB): a big-endian chain of **31,213 units**. Each unit is zlib-compressed, stored, or packed with a second codec.

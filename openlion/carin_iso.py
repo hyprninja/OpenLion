@@ -5,7 +5,7 @@ names without ';1', record padding). Where the new carindb is smaller, the rest 
 is left blank and nothing moves: a unit remembers parts of the last disc, and this one has the
 same number. Where it is larger, files and directories after it move by the difference; their directory
 records, both path tables and the volume size in both descriptors are updated to match.
-The licensing files (DAYTON, TPD/...) keep their bytes, and so does the disc's number: it is signed (docs/43).
+The licensing files (DAYTON, TPD/...) keep their bytes, and so does the disc's number: it is signed (docs/vz/43).
 """
 import struct
 

@@ -12,7 +12,7 @@
   ztiles      every stored street-level tile (502 units, table 0x00) recompressed with zlib
               in place (the factory zlib-compresses 2 of its 6,454 detail tiles)
 
-far and gridinside change the root, which the disc's signature covers (docs/43): their discs
+far and gridinside change the root, which the disc's signature covers (docs/vz/43): their discs
 were refused or broken in the car, and it says so when it makes one.
 
 Every other byte of carindb is factory; `far` grows the file, the rest keep its size.

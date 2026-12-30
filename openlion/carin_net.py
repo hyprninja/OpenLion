@@ -1,9 +1,9 @@
 """OSM roads -> a CARiN road network: junction split, codes, levels, tiles, pieces.
 
-See docs/29_vz_map_disc.md. Coordinates are absolute CARiN units (1.8e-7 degree, lon
+See docs/vz/29_vz_map_disc.md. Coordinates are absolute CARiN units (1.8e-7 degree, lon
 offset +30), snapped to the 64-unit grid tiles use, and kept off tile edges.
 
-Codes follow the factory disc (calibrated against OSM, report 29):
+Codes follow the factory disc (calibrated against OSM, docs/vz/29):
   class  high byte: bit 7 urban, low 7 bits a typical speed in m/s
          low byte:  bits 4-5 direction (0x10 one way A->B, 0x20 one way B->A),
                     low nibble road form (0 motorway, 4 dual carriageway, 1 slip road,
@@ -298,7 +298,7 @@ class Net:
 
     def put_inside_junction(self, s):
         """Mark a road as inside a junction. OSM has many of these as links, but there they are
-        ordinary roads: 2 of the factory's 75,491 have a slip road's form (docs/42)."""
+        ordinary roads: 2 of the factory's 75,491 have a slip road's form (docs/vz/42)."""
         self.junction[s] = INSIDE_JUNCTION
         code = self.cls[s]
         if code & 0xF in SLIP_TYPE:
@@ -332,7 +332,7 @@ class Net:
     def turn_lanes(self):
         """The links that only cut a corner. OSM has 4,452 in greater Melbourne, and 40 longer links away
         from the motorways. The factory has 34 slip roads there: its turning lanes are ordinary streets of the
-        least group (docs/42)."""
+        least group (docs/vz/42)."""
         ends = collections.defaultdict(list)
         links = {s for s, highway in enumerate(self.hw) if highway.endswith("_link")}
         for s, highway in enumerate(self.hw):

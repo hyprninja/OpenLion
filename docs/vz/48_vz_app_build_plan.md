@@ -413,4 +413,4 @@ Could get stuck: the burner is unplugged during Burning. The burn command needs 
 - Nothing that identifies a tester or their car goes in the repo. That includes unit serial numbers, suburbs and saved destinations.
 - VDO's maps and firmware stay out of the repo and out of releases.
 - At most two whole-country builds at once on this Mac.
-- `docs/36`, `39`, `41`, `42` and `43` say what the unit reads and what is signed. Read 43 and 40 before touching the builder.
+- `docs/vz/36`, `39`, `41`, `42` and `43` say what the unit reads and what is signed. Read 43 and 40 before touching the builder.

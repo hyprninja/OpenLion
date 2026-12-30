@@ -97,7 +97,7 @@ def unpacked(plain, body):
 
 class Packing(unittest.TestCase):
     """Every genuine disc packs its town street tiles this way, and no unit in a car has yet taken one of ours packed
-    any other way (docs/41). A packed tile must give back exactly the tile it was made from."""
+    any other way (docs/vz/41). A packed tile must give back exactly the tile it was made from."""
 
     def test_a_tile_comes_back_the_same(self):
         for plain in (tile(), tile(names=("o'connell st. no 2", "m31", "bridport", "wa", "australia")), tile(pages=48),

@@ -1,6 +1,6 @@
 # VY/VZ map disc research helpers
 
-Read-only tools for taking apart the factory map disc (docs 29-34). They never write a
+Read-only tools for taking apart the factory map disc (docs/vz, 29-34). They never write a
 disc.
 
 | File | What it does |

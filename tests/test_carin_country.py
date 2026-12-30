@@ -1,4 +1,4 @@
-"""The blocks the disc's signature covers stay VDO's, and the new map's lists are where they say (docs/43)."""
+"""The blocks the disc's signature covers stay VDO's, and the new map's lists are where they say (docs/vz/43)."""
 import contextlib
 import os
 import struct

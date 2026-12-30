@@ -10,15 +10,15 @@ Checks, per table:
                    partner back-references (tile and offset) correct, rasters in range
   grids 0x08/0x09  every cell address resolves to a 0x09 unit, sub-grid not larger
                    than its section, offset and address sections inside the unit, a
-                   cell a whole number of its sub-squares across (docs/41)
+                   cell a whole number of its sub-squares across (docs/vz/41)
   search 0x0A-0x11 sections on 4-byte boundaries, leaf offsets inside their target units
   places 0x06      every place is of a kind that the root lists
-  traffic 0x17     a place points at a street tile that is there, or at none (docs/41)
+  traffic 0x17     a place points at a street tile that is there, or at none (docs/vz/41)
   root   0x07      all 12 layer entries resolve to 0x08 units
 In-tile references are absolute byte offsets into the tile (not indices). Node
 references may legitimately point into s5 (interior nodes) or s6 (edge nodes).
 
-Part of the analysis behind docs/29_vz_map_disc.md and docs/30_protection_and_rebuild.md.
+Part of the analysis behind docs/vz/29_vz_map_disc.md and docs/vz/30_protection_and_rebuild.md.
 Needs the `openlion` package importable (run from the repo root).
 """
 import collections

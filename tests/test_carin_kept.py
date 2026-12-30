@@ -1,4 +1,4 @@
-"""What stays VDO's on a disc that covers another country too: V19's New Zealand (docs/44)."""
+"""What stays VDO's on a disc that covers another country too: V19's New Zealand (docs/vz/44)."""
 import os
 import struct
 import sys

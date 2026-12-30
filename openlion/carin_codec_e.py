@@ -1,6 +1,6 @@
 """Codec 0x0E on CARiN street tiles (table 0x00): VDO's own packing, read and written.
 
-See docs/33_codec_0x0e.md for the format. Every genuine disc packs its street tiles this way, and
+See docs/vz/33_codec_0x0e.md for the format. Every genuine disc packs its street tiles this way, and
 hardly ever any other (2 of 5,952 on the 2004 one).
 
     from openlion import carin, carin_codec_e

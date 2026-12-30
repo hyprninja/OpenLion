@@ -1,4 +1,4 @@
-"""CARiN destination search, rebuilt for new road tiles. See docs/29_vz_map_disc.md.
+"""CARiN destination search, rebuilt for new road tiles. See docs/vz/29_vz_map_disc.md.
 
   0x0B country trie (fixed at 0xE00) -> 0x0A country record (fixed at 0x1000). Both are signed, so
   they stay as they are, and the place trie goes where they say it is (carin_country)
@@ -124,7 +124,7 @@ class TrieWriter:
         return u.key, 0x0C + 12 * start, len(trie)
 
     def add_at(self, place, trie, leaf_target):
-        """add, for an index the signed country record speaks of (docs/43): raises unless it is at that place, with as many entries."""
+        """add, for an index the signed country record speaks of (docs/vz/43): raises unless it is at that place, with as many entries."""
         where = self.add(trie, leaf_target)
         first = self.units[0]
         if where != (first.key, place.offset, place.count) or first.pin != place.pin:

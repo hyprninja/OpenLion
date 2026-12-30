@@ -1,6 +1,6 @@
 """CARiN road tiles (carindb tables 0x00-0x03): parse to a model and write back.
 
-See docs/29_vz_map_disc.md. Big-endian. Offsets inside a tile are from the first byte
+See docs/vz/29_vz_map_disc.md. Big-endian. Offsets inside a tile are from the first byte
 of its 8-byte unit header. A tile is laid out as:
 
   0x00  unit header (carin.py)

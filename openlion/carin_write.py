@@ -1,5 +1,5 @@
 """Build CARiN road tiles (tables 0x00-0x03) and house-number units (0x04) from a
-carin_net network. See docs/29_vz_map_disc.md and carin_tile.py for the layout.
+carin_net network. See docs/vz/29_vz_map_disc.md and carin_tile.py for the layout.
 
 Units refer to each other by address (offset >> 8 | pages), which is only known once
 everything is laid out, so tiles are built as TileRec objects and turned into bytes by
@@ -141,7 +141,7 @@ class TileRec:
     def find_places(self, labels):
         """(the places in this street tile, {road: its (place, state)}). Every road has a place,
         named or not, as on all four genuine discs: without one the unit takes it for a road in
-        another country (docs/41). A road outside every suburb takes the nearest road's, and so
+        another country (docs/vz/41). A road outside every suburb takes the nearest road's, and so
         does one whose suburb is over the limit: the factory's 2004 disc never has more than 10
         places in a tile, so the busiest stay."""
         own = {p.seg: labels(p.seg) for p in self.pieces}
@@ -183,7 +183,7 @@ class TileRec:
                 s = p.seg
                 nm, refs = net.name[s], net.refs[s]
                 street_of[s] = nm, refs, place_of[s], bool(nm and refs and not net.urban[s])
-            # in order of the name shown, nameless ones first (every factory tile, docs/42)
+            # in order of the name shown, nameless ones first (every factory tile, docs/vz/42)
             shown = lambda sk: sk[1][0] if sk[1] and (sk[3] or not sk[0]) else sk[0] or ""
             self.streets = sorted(dict.fromkeys(street_of.values()), key=shown)
             index = {sk: i for i, sk in enumerate(self.streets)}
@@ -213,7 +213,7 @@ class TileRec:
         # inner nodes: by group, then x, then y (factory: every tile)
         real.sort(key=lambda k: (ming[k], npos[k]))
         # edge junctions: by the road cut there, then which of its cuts it is, so that two tiles
-        # list the junctions they share in the same order (every factory tile, docs/42)
+        # list the junctions they share in the same order (every factory tile, docs/vz/42)
         bnd.sort(key=lambda k: k[1:])
         self.real, self.bnd, self.inc, self.ming = real, bnd, inc, ming
         self.node_levels = node_levels
@@ -253,7 +253,7 @@ class TileRec:
                     soff[s] = len(strings)
                     strings += s.encode("ascii", "replace")[:250] + b"\0"
             self.strings, self.soff = bytes(strings), soff
-        # neighbours in the order the edge junctions name them (docs/42), children are set by the caller
+        # neighbours in the order the edge junctions name them (docs/vz/42), children are set by the caller
         self.neigh = list(dict.fromkeys(self.bnodes[k][2] for k in bnd))
         t = ct.Tile(detail, (x0, y0, x0 + w, y0 + h), bytes(32))
         t.s0 = [bytes(10)] * (3 if detail else 2)
@@ -451,7 +451,7 @@ class TileRec:
 
     def edge_point(self, prect):
         """The point this tile gives for its neighbour prect, in this tile's units: where the line
-        between their middles leaves this tile, or the corner if that is all they share (docs/42)."""
+        between their middles leaves this tile, or the corner if that is all they share (docs/vz/42)."""
         x0, y0, w, h = self.rect
         px, py, pw, ph = prect
         dx, dy = 2 * px + pw - 2 * x0 - w, 2 * py + ph - 2 * y0 - h      # twice middle to middle

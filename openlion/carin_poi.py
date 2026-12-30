@@ -1,5 +1,5 @@
 """OSM POIs for a CARiN disc: selection, road links, records (0x10), POI tiles (0x06),
-the POI index (0x11) and the per-place category lists. See docs/29_vz_map_disc.md.
+the POI index (0x11) and the per-place category lists. See docs/vz/29_vz_map_disc.md.
 
 Input is the POI read cache of an OpenLion build (pois2_<country>.pickle): a list of
 (iQ category, lon * 1e5, lat * 1e5, tags), categories as in osm_poi.RULES.
@@ -20,7 +20,7 @@ from . import carin_layout
 from . import carin_net as cn
 from . import carin_search
 
-# iQ category (osm_poi.RULES) -> CARiN category (docs/29). Missing = left out.
+# iQ category (osm_poi.RULES) -> CARiN category (docs/vz/29). Missing = left out.
 CATEGORY = {
     1: 0x2F, 2: 0x3C, 3: 0x24, 4: 0x16, 5: 0x0C, 6: 0x15, 7: 0x2F, 8: 0x2F, 9: 0x17,
     10: 0x17, 11: 0x19, 12: 0x38, 13: 0x0E, 14: 0x37, 16: 0x23, 17: 0x32, 18: 0x30,
@@ -192,7 +192,7 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
         # many a branded place has the brand for a name and no brand tag
         brand = next((b for b in (_brand(tags), name) if (cat, b) in brands), "")
         out.append(Poi(cat=cat if cat in kinds else STAND_IN[cat], x=x, y=y, name=name, brand=brand,
-                       # with no address of its own it is on its road, as on the genuine discs (docs/41)
+                       # with no address of its own it is on its road, as on the genuine discs (docs/vz/41)
                        street=_clean(tags.get("addr:street")) or net.name[seg] or next(iter(net.refs[seg]), ""),
                        house=_clean(tags.get("addr:housenumber"))[:10],
                        phone=_phone(tags), postcode="", city=_clean(tags.get("addr:city")) or place or state,

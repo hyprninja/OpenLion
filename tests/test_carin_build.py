@@ -203,7 +203,7 @@ class Tiles(unittest.TestCase):
 
     def test_an_unnamed_road_says_what_place_it_is_in(self):
         # so on every road of the four genuine discs. Without it the unit takes the road for one
-        # in another country (docs/41)
+        # in another country (docs/vz/41)
         net = self.row_of_roads([{"name": "First Street"}, {}, {}, {"name": "Second Street"}])
         towns = [("easton", "victoria"), ("easton", "victoria"), ("weston", "victoria"), ("weston", "victoria")]
         said, _records = self.whereabouts(net, lambda s: towns[s])
@@ -417,7 +417,7 @@ class Tiles(unittest.TestCase):
                 self.assertGreater(joined, 5, f"level {level}")
 
     def test_two_tiles_list_the_junctions_they_share_in_the_same_order(self):
-        # docs/42: every one of the original's 9,598 tiles
+        # docs/vz/42: every one of the original's 9,598 tiles
         shared, most = 0, 0
         for lv, _key, t, _nodes, _roads in self.parsed(self.crossing_net(), lambda s: (f"suburb {s % 2}", "victoria")):
             partners = collections.defaultdict(list)
@@ -434,7 +434,7 @@ class Tiles(unittest.TestCase):
         self.assertEqual(most, 2)
 
     def test_places_and_street_records_are_in_alphabetical_order(self):
-        # docs/42: every one of the original's 6,454 street tiles, nameless streets first
+        # docs/vz/42: every one of the original's 6,454 street tiles, nameless streets first
         labels = lambda s: (("sunbury", "yea", "altona")[s % 3], "victoria")
         net, tiles, addr = self.build(self.crossing_net(), labels)
         most = []
@@ -1243,7 +1243,7 @@ class Grid(unittest.TestCase):
         self.assertEqual([len(g.keys) for g in grids], [full] * 10 + [256 * 256 - 10 * full])
 
     def test_an_empty_cell_is_a_unit_on_the_2004_disc_and_a_zero_on_the_later_ones(self):
-        # so on every cell of the four genuine discs (docs/41)
+        # so on every cell of the four genuine discs (docs/vz/41)
         tile = (1, (cn.OX, cn.OY, 0x300000, 0x300000))
         for empty_units, distinct in ((True, 2), (False, 1)):
             grids, cells = cb.make_grid(1, 0xC00000, [tile], empty_units=empty_units)
@@ -1268,7 +1268,7 @@ class Grid(unittest.TestCase):
 
 class Placing(unittest.TestCase):
     """The unit keeps blocks from the last disc when the next has the same number, and gives one
-    back when its address and size are the ones asked for (docs/41)."""
+    back when its address and size are the ones asked for (docs/vz/41)."""
 
     def test_no_block_has_the_address_and_size_of_a_factory_one(self):
         page = carin.PAGE
@@ -1296,7 +1296,7 @@ class Placing(unittest.TestCase):
 
 
 class StreetPacking(unittest.TestCase):
-    """Street tiles are packed as on every genuine disc, and left plain where that saves no page (docs/33)."""
+    """Street tiles are packed as on every genuine disc, and left plain where that saves no page (docs/vz/33)."""
 
     def build(self, sizes):
         import test_carin_codec_e
@@ -1325,7 +1325,7 @@ class StreetPacking(unittest.TestCase):
 
 class Traffic(unittest.TestCase):
     """Later discs list the places traffic messages speak of, each with the address of the street
-    tile it is on. Our tiles are elsewhere, so a place must point at none (docs/41)."""
+    tile it is on. Our tiles are elsewhere, so a place must point at none (docs/vz/41)."""
     SIZE, FIRST = 100, 0x1C
 
     def disc(self, codec):

@@ -7,8 +7,8 @@ Kept byte for byte from the user's disc: every file except carindb; in carindb t
 volume header, metadata, the C-IQ licensing tables and the whole background block
 (sea, land, water at six scales, with its grids). Rebuilt: road tiles at four levels,
 house-number units, the road and POI grids and the search
-tables, and the points of interest. On V19 New Zealand stays VDO's (docs/44).
-See docs/29_vz_map_disc.md.
+tables, and the points of interest. On V19 New Zealand stays VDO's (docs/vz/44).
+See docs/vz/29_vz_map_disc.md.
 """
 import argparse
 import collections
@@ -285,7 +285,7 @@ def make_grid(layer, cell, tiles, pages=GridUnit.PAGES, empty_units=True):
     """tiles: [tile key (level, rect)] -> (grid units, cell units). As on the 2004 disc, every
     run of empty cells (x-major) gets an empty unit of its own, and an empty cell of levels
     1-3 keeps a sub-grid no coarser than 0x300000 (doc 31, 2.13). The later discs have a zero
-    in the grid instead (docs/41): empty_units=False."""
+    in the grid instead (docs/vz/41): empty_units=False."""
     n = cn.WORLD // cell
     per = collections.defaultdict(list)
     for key in tiles:
@@ -442,7 +442,7 @@ def build_levels(net, labels, factory, excl=None):
                                  and labels(o) == labels(s))
         else:
             # the short roads inside junctions go into the road they are on, and lose their mark
-            # there (756 of 756 on the factory's zoomed-out levels, docs/42)
+            # there (756 of 756 on the factory's zoomed-out levels, docs/vz/42)
             kind = lambda s: 0 if net.junction[s] == cn.INSIDE_JUNCTION else net.junction[s]
             same = lambda o, s: (net.cls[o] == net.cls[s] and net.group[o] == net.group[s] and kind(o) == kind(s))
         # two roads with a banned turn between them must not become one, nor either of them and the
@@ -973,7 +973,7 @@ def assemble(factory, units, fixed, start):
                     ri += 1
                 elif pos in factory.by and factory.by[pos].pages == p:
                     # never the address and size of a factory unit: with the same disc number
-                    # the car's unit can take the original's block for ours (docs/41)
+                    # the car's unit can take the original's block for ours (docs/vz/41)
                     order.append(("fill", pos, 1))
                     pos += PAGE
                 else:
@@ -1065,7 +1065,7 @@ def assemble(factory, units, fixed, start):
 def unlink_traffic(db, place_size, kept=frozenset()):
     """Take the street tile addresses out of the places traffic messages speak of. They are the
     original disc's, and lead the unit to whatever is there now. A place with none is ordinary:
-    so are 1,207 of the 2007 disc's 5,262 (docs/41). kept: the original's street tiles that are still there."""
+    so are 1,207 of the 2007 disc's 5,262 (docs/vz/41). kept: the original's street tiles that are still there."""
     new = bytearray(db)
     for u in carin.units(db):
         if u.table != TRAFFIC_TABLE:
@@ -1082,8 +1082,8 @@ def unlink_traffic(db, place_size, kept=frozenset()):
 
 
 def finished_disc(img, factory, kept, new):
-    """The disc image with the new map in it. Raises where the map isn't what the disc's signature allows (docs/43), or
-    another country's part of it has changed (docs/44)."""
+    """The disc image with the new map in it. Raises where the map isn't what the disc's signature allows (docs/vz/43), or
+    another country's part of it has changed (docs/vz/44)."""
     new = unlink_traffic(new, factory.layout.traffic_size, kept.units)
     carin_country.check_signed(factory.db, new)
     built = Factory(new)
@@ -1466,7 +1466,7 @@ def main(argv=None):
                             key=nearest_first(a.first) if a.first else lambda u: disc_order(u, order))
     # every grid at its factory address, in its factory slot sizes, stored like the
     # factory's: then the root is the factory's own, and the unit never has to find a
-    # grid's later units anywhere a factory disc doesn't put them (docs/30)
+    # grid's later units anywhere a factory disc doesn't put them (docs/vz/30)
     for entry, gs in grids.items():
         slots = factory.grid_cached(entry)[2]
         if len(slots) != len(gs):

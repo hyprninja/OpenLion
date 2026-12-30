@@ -72,7 +72,7 @@ class Kinds(unittest.TestCase):
 
 
 class Street(unittest.TestCase):
-    """A place on the genuine discs always gives its road's name as its street, when the road has one (docs/41)."""
+    """A place on the genuine discs always gives its road's name as its street, when the road has one (docs/vz/41)."""
 
     def street(self, own, **road):
         _units, tiles, _links = built(places((PETROL, 100, 20, {"name": "servo", **own})), **road)

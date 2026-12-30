@@ -5,11 +5,11 @@
 The factory disc is the only proof of what the head unit can handle, so every count and
 shape a rebuild writes should stay inside what the factory itself does. This reports,
 per measure, the factory maximum, the build's maximum and where the build exceeds it.
-Exit status 1 when anything exceeds the factory (docs/30).
+Exit status 1 when anything exceeds the factory (docs/vz/30).
 
 It also counts the blocks that have the address and size of a factory one but not its
 contents: changing discs without a power cut, the head unit can take the factory's for ours
-(docs/41). Only the blocks at the front and the map grids should: their places are fixed.
+(docs/vz/41). Only the blocks at the front and the map grids should: their places are fixed.
 """
 import collections
 import os

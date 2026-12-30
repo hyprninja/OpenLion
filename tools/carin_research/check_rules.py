@@ -173,7 +173,7 @@ def neighbour_point(box, other):
 
 
 def check_order(tiles, by, rule):
-    """The order of the lists in a road tile (docs/42)."""
+    """The order of the lists in a road tile (docs/vz/42)."""
     for m in tiles:
         where, level = hex(m.u.off), "street" if m.L == 0 else "zoomed out"
         partners = collections.defaultdict(list)
@@ -498,7 +498,7 @@ def check(path):
                      else attributes & 0x04 == 0, where)
                 street, = struct.unpack_from(">H", m.b, r["off"] + 0x1A)
                 place, = struct.unpack_from(">H", m.b, street + 4)
-                rule("street: every road is in a place with a name (~99.99%, docs/41)", any(m.b[place:place + 2]), where)
+                rule("street: every road is in a place with a name (~99.99%, docs/vz/41)", any(m.b[place:place + 2]), where)
                 # doc 34: +0x0C metres, +0x0E and +0x0F the bearings leaving A and B
                 metres, length = road_metres(m, r), r["rid"] >> 16
                 rule("street: stored length matches the line (3 m or 2%)", abs(length - metres) <= max(3, metres * 0.02), where)
@@ -609,7 +609,7 @@ def check(path):
         if L:
             meet = [m.inc[o] for m in tiles if m.L == L for o, nd in m.nodes.items() if not nd["edge"]]
             R[f"{level}: junctions where more than two roads meet (the original: 82, 89 and 93%)"] = [sum(n != 2 for n in meet), len(meet)]
-        rule("every level marks its toll roads (docs/41)",
+        rule("every level marks its toll roads (docs/vz/41)",
              any(r["cls"] & TOLL for m in tiles if m.L == L for r in m.roads), level)
     check_levels(tiles, rule)
     check_bans(tiles, by, rule)

@@ -1,6 +1,6 @@
 """Read (and patch in place) the VY/VZ Commodore map DVD: a Siemens VDO CARiN database.
 
-See docs/29_vz_map_disc.md. Everything here is big-endian.
+See docs/vz/29_vz_map_disc.md. Everything here is big-endian.
 
 The disc is plain ISO 9660 holding one big file, `carindb`, plus a few small ones that
 belong to the C-IQ licensing layer (DAYTON, TPD/...) and are copied untouched.
