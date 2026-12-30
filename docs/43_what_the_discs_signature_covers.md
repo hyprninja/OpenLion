@@ -4,6 +4,9 @@
 one that does.** No rebuilt disc before `victas25` had one that fits, so none of them has tested our streets in the car. Builds now keep
 every signed byte as VDO made it.
 
+**30 December 2026, in the car: the first of those discs works.** `victas25` (Fresh Start 10: the 2004 disc, every street of Victoria and Tasmania) loads
+in the tester's PC5400, software 0910. The map draws, zooms normally and shows roads built since VDO's map. Search, house numbers, routes and guidance haven't been reported yet.
+
 ## Measured
 
 `DAYTON` holds an ECDSA signature over a SHA-1 hash, on the published curve secp160r2. The unit has the public key (`CAPUBKEY`), which can
@@ -29,6 +32,7 @@ discs (2004, V12, V14, V19) come out valid.
 | | Signature fits | In the car |
 |---|---|---|
 | 1, 2, 6, A, C | yes | worked |
+| Fresh Start 10 | yes | worked: loads, draws and zooms |
 | 3, 4, 5, 7, 10, 11, 12, B, D, E, G, H, I, K, the first Fresh Start, 3, 4 and 9 | no | refused, or loaded and broken |
 
 What each broken disc changed: the root (3, 10, 11, 12, B, D, E and others), the country record (every rebuild, for its place index and
@@ -36,8 +40,8 @@ nationwide lists), a licence file read as blank (4), the disc's number (Fresh St
 
 ## Inferred
 
-- **That the tester's software 0910 makes this check.** We don't have it. For: the split above, and VDO
-  still signing the 2012 disc the 2004 way. Against: 7, 10, 11 and 12 loaded without the message, reportedly after a power cut.
+- **That the tester's software 0910 makes this check.** We don't have it. For: the split above, with Fresh Start 10 as the first rebuild that
+  fits and the first that works, and VDO still signing the 2012 disc the 2004 way. Fresh Start 10 had other changes too, so it isn't proof on its own. Against: 7, 10, 11 and 12 loaded without the message, reportedly after a power cut.
 - **Why some of these discs loaded**: one way is found, but it doesn't explain them all. See "A bad disc can pass on the last disc's blocks" below.
 
 ## What the driver sees when it doesn't fit
