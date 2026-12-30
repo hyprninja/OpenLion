@@ -65,7 +65,7 @@ The new session should ask these before the phase that needs them. My pick comes
 | # | Question | My pick, and why | Needed by |
 |---|---|---|---|
 | 1 | Merge the two open pull requests first? ([house-number matching](https://github.com/hyprninja/OpenLion/pull/50), [route planning](https://github.com/hyprninja/OpenLion/pull/51)) | Yes, both. The second changes the road data the disc builder reads, so fitting the builder to the old form would be wasted work. If route planning has to wait for its car test, build on top of its branch meanwhile | Phase 0 |
-| 2 | Who tests Windows burning? | You, or a tester with a burner. If nobody can, the Windows version saves the image and tells the owner how to burn it, and the Burn button comes later | Phase 1 |
+| 2 | Who tests Windows burning? | You, or a tester with a burner. If nobody can, the Windows version only saves the image, and the Burn button comes later | Phase 1 |
 | 3 | How does OpenLion recognise its own discs? | A short line of text in a part of the disc label that is empty on all four genuine discs and isn't signed. It has to go on a test disc before release. Without it, OpenLion only recognises discs it built on the same computer | Phase 2 |
 | 4 | Put the unit's 40-byte public key in the public repo? | Yes. OpenLion needs it to check a disc before anyone burns it. It can only check a signature, not make one. It comes from VDO's firmware, so you should know it would be published | Phase 2 |
 | 5 | What happens with a factory year we've never seen (V13, V15 to V18)? | The app says it can't use the disc yet and offers to save a report, as it does for unknown iQ cards | Phase 3 |
@@ -73,7 +73,6 @@ The new session should ask these before the phase that needs them. My pick comes
 | 7 | Credit on the disc itself? | Yes, "Map data © OpenStreetMap contributors, ODbL" in the same line of text as 3, plus the credit in the app and README. No screen on the unit shows it | Phase 2 |
 | 8 | If the disc build can't fit in 8 GB of memory? | Try to make it fit first. If it can't, say "16 GB for VY/VZ discs" in the app and README, and leave iQ at 8 GB | Phase 1 |
 | 9 | How the two testers want to be named in the README | Ask them. The agreed wording is in the project's memory notes, and you see the final text first | Phase 6 |
-| 10 | Save a short "how to burn this" text file beside the image? | Yes. The person at the old computer won't have OpenLion's last page in front of them. It would hold the burning steps, the "cut the power" step and the map credit | Phase 4 |
 
 ---
 
@@ -86,6 +85,7 @@ Don't reopen these. They came from the owner.
 - If a card and a disc are both in, show both and let the owner choose.
 - Changing from one kind to the other clears the earlier choices.
 - No explanations for discs that obviously don't belong (music CDs, other cars' discs).
+- No help on making or burning disc images, in the app or beside the saved image. Anyone doing this knows how.
 - Recognise discs OpenLion made, and don't build from them.
 - G-NAF house numbers are optional, ticked to begin with.
 - Owners always use their own current factory disc. The disc number is never changed, on any disc.
@@ -218,7 +218,7 @@ Small throwaway scripts, not app code. Write up each result in a doc.
 
 Watch for two traps. The 2004 image has 47,110 sectors but its label says 46,960, so copy to the end of the disc's data and don't trust the label. And some drives add unreadable sectors at the end of a disc burned track-at-once.
 
-*If block-by-block copying is refused on the Mac:* every file is still readable from the mounted disc, but not where each sits on it. The fallback is then to ask for an image file and explain how to make one in Disk Utility.
+*If block-by-block copying is refused on the Mac:* every file is still readable from the mounted disc, but not where each sits on it. The fallback is then to ask for an image file.
 
 *If burning fails from the app:* save the image and hand it to the system's own burner.
 
@@ -318,7 +318,7 @@ Use a slow burn speed the blank is rated for. That's what the discs that worked 
 - With no burner connected, "Save Disc Image…" is the main button, and nothing suggests a burner is needed.
 - The whole workflow has to work on a computer that never has a disc drive: factory disc image in, new disc image out.
 - The old computer may be too old to run OpenLion, so the image has to burn with ordinary software. It's a plain ISO, as the test discs that worked were.
-- OpenLion can't read that disc back, so the instructions say to turn on "Verify" in the burning software.
+- OpenLion can't read that disc back.
 - "Done" after saving means the image is saved and checked. It doesn't claim a disc was made.
 - "Burn Disc" is a working name for the step. "Your New Disc" may suit both routes better.
 
