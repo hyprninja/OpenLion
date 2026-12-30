@@ -13,7 +13,8 @@
    can drive into and out of (up to 100 km may be cut off), every ferry meets a road or another ferry at both ends, no turn
    ban leaves a driver no way on, every name link lands on a road record, every .fea parcel parses, no suburb's street list is empty, names carry
    the card's own number for English, no live-traffic location points at the factory's
-   roads, each street's count of the other streets it meets is right, every council has a
+   roads, no two suburbs of a state look the same, no street has lost its house numbers, in
+   either suburb where it runs along a border, each street's count of the other streets it meets is right, every council has a
    second name and is in the country of its cities, every city's box holds its centre,
    and CBD street lookups resolve
    (--skip-lookups for builds of a small area without the capitals).
@@ -135,6 +136,7 @@ def raw(fn):
 problems = len(protected) + len(wrong_files) + show(unrepaired) + (check_voice() if ARGS.voice_pack else 0)
 rd = raw("auz.rd"); road_by_off = {r["offset"]: r for r in roads.iter_roads(rd)}; starts = set(road_by_off)
 numbered = badnum = oddcode = outside = 0
+house_numbers = card_rules.HouseNumbers()
 met = collections.defaultdict(set)      # street record -> the street records sharing a junction with it
 print(f"road records: {len(starts):,}")
 seginfo = list(mapfile.load_seginfo(raw("auz.si")))
@@ -164,11 +166,13 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
         bad += not (p._node_end == p.offs["seg"][0] and p._seg_end == p.offs["attr"][0] and len(P) == len(ns))
         segs += len(S)
         if layer == "mp0":
-            streets_of = collections.defaultdict(set)
+            streets_of, links_of = collections.defaultdict(set), collections.defaultdict(list)
             for nl in p.name_links():
                 streets_of[nl["seg"]].add(nl["road_off"])
                 names += 1; badname += nl["road_off"] not in starts
                 hn = mapwrite.decode_range(nl["kind"], nl["range"])
+                if road_by_off.get(nl["road_off"], {}).get("names"):
+                    links_of[nl["seg"]].append((nl["road_off"], road_by_off[nl["road_off"]]["names"][0][0], hn))
                 if hn and nl["road_off"] in starts:
                     # a house-number range. Negative numbers mean a broken encoding; rare side
                     # codes and ranges past the street's max are info only (the factory has both)
@@ -180,6 +184,8 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
                     badnum += lo < 0
                     oddcode += code not in mapwrite.HN_SIDE
                     outside += not inside
+            for links in links_of.values():
+                house_numbers.add_piece(links)
             for node in ns:
                 streets = set().union(*(streets_of[s] for s in node["segs"])) if not node.get("continuation") else ()
                 for street in streets:
@@ -254,6 +260,13 @@ cities = search.parse_cities(tables["auz.cty"])
 abroad = sum(state_country[counties[c["countyID"]]["stateID"]] != c["cataloglistIdFirst"] for c in cities)
 off_centre = sum(not (c["cover"][0] <= c["centre"][0] <= c["cover"][2] and c["cover"][1] <= c["centre"][1] <= c["cover"][3])
                  for c in cities)
+names_at = {o: text.decode("latin-1") for o, _, text in roads.parse_strings(tables["auz.str"])}
+state_names = [search._name(r[25:61]) for r in search.records(raw("auz.stt"), search.RECORD_SIZES["stt"])]
+alike = card_rules.look_alike_problems((names_at[c["name_offsets"][0]], state_names[counties[c["countyID"]]["stateID"]]) for c in cities)
+promised = {off for off, r in road_by_off.items() if r["names"] and (r.get("maxNumber") or r.get("hasNumbers"))}
+lost = house_numbers.problems(promised, lambda off: names_at[road_by_off[off]["names"][0][0]])
+print(f"suburbs that look the same as another in their state: {len(alike)}, streets that lost house numbers: {len(lost)} of {len(promised):,}")
+problems += show(alike) + show(lost)
 print(f"streets with a wrong count of the streets they meet: {wrong_counts:,} of {len(met):,}, councils without a second name: "
       f"{unnamed}, cities in another country's council: {abroad}, cities whose box misses their centre: {off_centre}")
 problems += wrong_counts + unnamed + abroad + off_centre

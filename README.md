@@ -37,7 +37,7 @@ Same spot, same car. The factory map stops at Worland Road. The OpenLion card sh
   | New Zealand | National Speed Limit Register, NZTA | about 55,000 km |
 
   Queensland, South Australia and the Northern Territory don't publish up-to-date speed limits in an open format, so they're not offered.
-- **Address search** by suburb, street and house number, with suburbs, councils and postcodes from OpenStreetMap.
+- **Address search** by suburb, street and house number, with suburbs, councils and postcodes from OpenStreetMap. A road is also found by its route number (M1) or second name, and a street on a suburb border under both suburbs.
   - **Australia:** house numbers from OpenStreetMap and, if you choose, from G-NAF, the government's national address file, which fills in most streets OpenStreetMap doesn't cover.
   - **New Zealand:** house numbers and suburbs also come from LINZ, the government's official lists, so suburbs sit under their town or city ("TE RAPA, HAMILTON") just like the factory maps.
 - **Points of interest**: about 270,000 fuel stations, shops, cafés, hospitals and more.
@@ -195,7 +195,7 @@ The datamodel is detected from `au.mod` and `auz.mp0`. For every card, every rep
 3. **Add official data**: speed limits where OSM has none, G-NAF and LINZ house numbers, LINZ suburbs, government camera, school zone and level crossing lists.
 4. **Write the tables**: the road graph is tiled into `mp0` with a kd-tree, its main roads are joined into one network per level, `mg1`–`mg4` are derived from it, and the road records, names, search tables, background features and POI database are written in the card's own datamodel. Australia and New Zealand each get their own search catalog.
 5. **Assemble** a complete `navigation/` folder: only map tables (and voice files, with a voice pack, and the map program, with the MY13 repair) are replaced, and every other file is copied and hash-verified against the factory copy.
-6. **Check** the result (`tests/card_check.py`): every parcel frames, the kd-tree reaches each parcel once, no road piece is without length, each wider road level is one network, no turn ban leaves a road without a way on, every name link lands on a road record, no street list is empty, no traffic location points at the factory's roads, every feature parses, POIs keep the factory structure, and sample address lookups in each capital succeed.
+6. **Check** the result (`tests/card_check.py`): every parcel frames, the kd-tree reaches each parcel once, no road piece is without length, each wider road level is one network, no turn ban leaves a road without a way on, every name link lands on a road record, no street list is empty, no two suburbs of a state look the same, no street has lost its house numbers, no traffic location points at the factory's roads, every feature parses, POIs keep the factory structure, and sample address lookups in each capital succeed.
 7. **Write** it to the blank card (app only), reading every file back before the folder is put in place.
 
 The build picks a memory plan from the PC's free RAM: about 3.6 GB peak on an 8 GB PC, or in parallel on a big one (Australia and New Zealand in about 25 minutes on 44 threads). The maps are identical either way.
@@ -232,6 +232,7 @@ The reports in [`docs/`](docs) describe the format and each part of the build in
 | School zones, level crossings, LINZ addresses and suburbs | [27](docs/27_alerts_linz.md) |
 | What differs between card years, and the live-traffic table | [30](docs/30_card_years.md) |
 | Main roads, ferries, tolls and turn bans for route planning | [45](docs/45_route_planning.md) |
+| Route numbers, second names, border streets and spellings in the address search | [46](docs/46_search_and_names.md) |
 | The app's state machines: every step's states and moves, as logged in `app.log` | [28](docs/28_app_states.md) |
 
 Not done yet: making the `.fea` smaller, and the other road-sense alerts (blackspots, "check speed").
@@ -325,7 +326,7 @@ Settings for development:
 | Module | Purpose |
 |---|---|
 | `download.py` | The one way the engine fetches anything: allowed hosts, size limit, timeout, certificates |
-| `card_rules.py` | The final card check's rules on files, block sizes and road networks |
+| `card_rules.py` | The final card check's rules on files, block sizes, road networks, suburb names and house numbers |
 | `flat.py` | Unpack and re-pack `zip\x01` FLAT tables |
 | `common.py` | Shared 0x5E table header |
 | `schema.py` | Datamodel versions (MY10 compact, 5.2.1, MY13, MY15, 5.3), detected from `au.mod` and `auz.mp0` |
@@ -343,6 +344,8 @@ Settings for development:
 | `turn_bans.py` | Which OSM turn restrictions count for a car, and how the map stores them |
 | `main_roads.py` / `connectivity.py` | Joins the main roads of each level into one network a car can drive into and out of |
 | `osm_names.py` | OSM boundaries and names → road records, cities and all search tables |
+| `street_names.py` | How names are written: which route numbers count, when two spellings are one street, ferry and council names |
+| `suburb_borders.py` | Which suburbs lie on either side of a road |
 | `osm_fea.py` | OSM areas, lines and coastline → background feature file |
 | `osm_poi.py` | OSM amenities → POI database, keeping the factory schema and statements; categories matched by name |
 | `osm_addr.py` | OSM addresses → house-number ranges on street segments |

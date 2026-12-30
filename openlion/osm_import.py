@@ -12,9 +12,9 @@ import collections
 import math
 import sys
 
-from . import road_choice, turn_bans
+from . import road_choice, street_names, turn_bans
 from .graph import Graph, Shape, shared
-from .mapfile import SEGINFO_FIELDS
+from .mapfile import SEGINFO_FIELDS, seginfo_fields as unpack_fields
 
 # private tag put on collected ways: the catalog of the extract they came from
 COUNTRY_TAG = "openlion:country"
@@ -168,7 +168,7 @@ def bearing(p, q):
 
 
 # tags the build reads after way_ok() has passed; the rest are dropped at read time
-KEEP_TAGS = ("highway", "oneway", "junction", "maxspeed", "surface", "toll", "name", "ref")
+KEEP_TAGS = ("highway", "oneway", "junction", "maxspeed", "surface", "toll", "name", "ref", "alt_name")
 
 
 class WayPoints:
@@ -237,6 +237,12 @@ def _points(way, c):
     return WayPoints(ids, xy) if hit and len(ids) >= 2 else None
 
 
+def ferry_tags(tags):
+    name, second = street_names.ferry_names(tags.get("name"))
+    others = ";".join(n for n in (second, tags.get("alt_name")) if n)
+    return {k: v for k, v in (("highway", FERRY), ("name", name), ("ref", tags.get("ref")), ("alt_name", others)) if v}
+
+
 def read(pbf_path, bbox=None, progress=None, node_index="flex_mem"):
     """Collect routable ways (any node inside bbox, in degrees*1e5) and restrictions, and the
     ferries and spare lanes that road_choice.finish() then chooses from.
@@ -258,7 +264,7 @@ def read(pbf_path, bbox=None, progress=None, node_index="flex_mem"):
             if way_ok(tags):
                 kind = c.ways
             elif road_choice.is_car_ferry(tags):
-                kind, tags = c.ferries, {"highway": FERRY, **{k: tags[k] for k in ("name", "ref") if k in tags}}
+                kind, tags = c.ferries, ferry_tags(tags)
             elif road_choice.is_spare_lane(tags):
                 kind = c.lanes
             else:
@@ -364,6 +370,12 @@ def bends(xy):
     return shape
 
 
+def roundabouts(g, seginfo):
+    """The segments on a roundabout. seginfo: build_graph()'s record list."""
+    records = {k for k, v in enumerate(seginfo) if unpack_fields(v)["landmark"] == LANDMARK_ROUNDABOUT}
+    return {s for s, k in enumerate(g.seg_info) if k in records}
+
+
 def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=None):
     """Collected OSM data -> (Graph, seginfo record list, stats).
     consume=True empties c.ways as it goes, so the raw ways and the finished graph are
@@ -375,7 +387,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
     junction = junction_nodes(c.ways)
     in_restriction = turn_bans.ways_named(c.restrictions)
     g = Graph()
-    g.seg_label = []      # OSM (name, ref) per segment, for osm_names
+    g.seg_label = []      # OSM (name, ref, alt_name) per segment, for osm_names
     g.seg_country = []    # catalog (countries.Country.catalog) per segment
     nodes = {}
     si_index, si_records = {}, []
@@ -394,7 +406,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
         rec = pack_fields(seginfo_fields(tags))
         ow = oneway_dir(tags)
         speed = parse_speed(tags.get("maxspeed"))
-        label = shared((tags.get("name"), tags.get("ref")))
+        label = shared((tags.get("name"), tags.get("ref"), tags.get("alt_name")))
         # split points: junctions, plus extra cuts to bound shape length / avoid self-loops
         cuts = [0]
         ids = pts.ids
@@ -479,7 +491,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
                 si_index[v] = len(si_records)
                 si_records.append(v)
             con = g.add_segment(n, twin, length_ft([here, beside]), si_index[v], None, None, [], None)
-            g.seg_label.append(shared((None, None)))
+            g.seg_label.append(shared((None, None, None)))
             g.seg_country.append(g.seg_country[keep[0]])
             for s in move:
                 if g.seg_a[s] == n:

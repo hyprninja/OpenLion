@@ -1,6 +1,7 @@
 """What tests/card_check.py demands of a finished card beyond reading it back: the right set
 of files, no map block bigger than the biggest one on a factory card, and roads a route can
-run on: each wider level one network but for a few roads, no loose ferries, no turn bans that leave a driver no way on."""
+run on: each wider level one network but for a few roads, no loose ferries, no turn bans that leave a driver no way on;
+suburbs that can be told apart, and house numbers that are really on the roads."""
 import array
 import collections
 
@@ -33,6 +34,37 @@ def size_problems(name, blocks, limit):
     """blocks: (unpacked, stored) bytes of each block, in file order."""
     return [f"{name} block {i} is too big: {raw:,} bytes, {stored:,} stored (factory maximum {limit[0]:,}, {limit[1]:,})"
             for i, (raw, stored) in enumerate(blocks) if raw > limit[0] or stored > limit[1]]
+
+
+def look_alike_problems(suburbs):
+    """suburbs: (name shown, state) of each. A driver can't choose between two that look the same."""
+    return [f"{count} suburbs in {state.title()} are all shown as {name}"
+            for (name, state), count in sorted(collections.Counter(suburbs).items()) if count > 1]
+
+
+class HouseNumbers:
+    """The house numbers on the road pieces against the streets they belong to."""
+
+    def __init__(self):
+        self.on_a_piece = set()     # streets with a number on some piece
+        self.one_sided = set()      # streets on a suburb border with numbers under one suburb only
+
+    def add_piece(self, links):
+        """links: (street, its name, numbers or None) of one road piece; a border street has a street
+        record with the same name in each suburb."""
+        by_name = collections.defaultdict(lambda: collections.defaultdict(set))
+        for street, name, numbers in links:
+            by_name[name][street] |= {numbers} - {None}
+            if numbers is not None:
+                self.on_a_piece.add(street)
+        for streets in by_name.values():
+            everything = set().union(*streets.values())
+            self.one_sided.update(street for street, numbers in streets.items() if numbers != everything)
+
+    def problems(self, promised, name_of):
+        """promised: the streets whose record says they have house numbers."""
+        return ([f"{name_of(street)} has lost its house numbers" for street in sorted(promised - self.on_a_piece)]
+                + [f"{name_of(street)} has house numbers under one suburb only" for street in sorted(self.one_sided)])
 
 
 # Of a wider road level, each direction by itself. The MY12 factory card has up to 4 km, version 2.0.0 had thousands.

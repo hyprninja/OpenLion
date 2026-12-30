@@ -61,9 +61,11 @@ class Names(unittest.TestCase):
     def test_every_street_piece_links_to_a_record(self):
         starts = {r["offset"] - 0x5E for r in roads.iter_roads(self.tables["auz.rd"])}
         self.assertEqual(len(starts), self.stats["road records"])
-        for links in self.g.seg_names:
-            self.assertEqual(len(links), 1)
-            self.assertIn(links[0][2], starts)
+        for s, links in enumerate(self.g.seg_names):
+            west, east = (self.g.node_xy[n][0] for n in (self.g.seg_a[s], self.g.seg_b[s]))
+            crosses_the_border = west < small_town.MIDDLE < east
+            self.assertEqual(len({link[2] for link in links}), 2 if crosses_the_border else 1)
+            self.assertLessEqual({link[2] for link in links}, starts)
 
     def test_a_road_counts_the_other_roads_it_meets(self):
         """The unit reserves room for a street's crossings by this number. On the factory cards it is
@@ -71,7 +73,7 @@ class Names(unittest.TestCase):
         roads_at = collections.defaultdict(set)
         for s, links in enumerate(self.g.seg_names):
             for n in (self.g.seg_a[s], self.g.seg_b[s]):
-                roads_at[n].add(links[0][2])
+                roads_at[n].update(link[2] for link in links)
         met = collections.defaultdict(set)
         for here in roads_at.values():
             for road in here:
@@ -95,6 +97,12 @@ class Names(unittest.TestCase):
             self.assertGreaterEqual(east, r["min_long"] + r["delta_long"])
             self.assertLessEqual(south, r["min_lat"])
             self.assertGreaterEqual(north, r["min_lat"] + r["delta_lat"])
+
+    def test_a_point_is_found_in_a_suburb_with_a_long_border(self):
+        """Long borders are looked up in bands."""
+        ring = [(k, 0) for k in range(1000)] + [(999, k) for k in range(1000)] + [(0, 999), (0, 0)]
+        suburb = osm_names.Area(9, "Longville", None, [(ring, [])], 9)
+        self.assertEqual([suburb.contains(*p) for p in ((500, 500), (998, 1), (1200, 500), (500, -1))], [True, True, False, False])
 
     def test_the_council_gets_its_state_and_time_zone(self):
         county, = [search.parse_county(r) for r in search.records(self.tables["auz.cny"], 106)]

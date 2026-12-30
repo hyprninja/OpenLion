@@ -114,5 +114,29 @@ class NoWayOn(unittest.TestCase):
         self.assertFalse(card_rules.closed_in([False, False], 0b11))
 
 
+class Searching(unittest.TestCase):
+    def test_suburbs_of_a_state_must_be_told_apart(self):
+        self.assertEqual(card_rules.look_alike_problems([("ASCOT", "VICTORIA"), ("ASCOT", "QUEENSLAND"), ("SALE", "VICTORIA")]), [])
+        self.assertEqual(card_rules.look_alike_problems([("ASCOT", "VICTORIA"), ("ASCOT", "VICTORIA")]),
+                         ["2 suburbs in Victoria are all shown as ASCOT"])
+
+    def lost(self, *pieces, promised):
+        numbers = card_rules.HouseNumbers()
+        for links in pieces:
+            numbers.add_piece(links)
+        return numbers.problems(promised, lambda street: f"street {street}")
+
+    def test_house_numbers_are_where_the_street_says(self):
+        odd, even = (13, 1, 8), (3, 2, 8)
+        whole = [(1, "HIGH STREET", odd), (1, "HIGH STREET", even), (2, "HIGH STREET", odd), (2, "HIGH STREET", even), (3, "M1", None)]
+        self.assertEqual(self.lost(whole, [(4, "SIDE STREET", None)], promised={1, 2}), [])
+        self.assertEqual(self.lost(whole, [(4, "SIDE STREET", None)], promised={1, 2, 4}), ["street 4 has lost its house numbers"])
+
+    def test_a_border_street_has_them_in_both_suburbs(self):
+        odd, even = (13, 1, 8), (3, 2, 8)
+        self.assertEqual(self.lost([(1, "HIGH STREET", odd), (1, "HIGH STREET", even), (2, "HIGH STREET", odd)], promised={1, 2}),
+                         ["street 2 has house numbers under one suburb only"])
+
+
 if __name__ == "__main__":
     unittest.main()
