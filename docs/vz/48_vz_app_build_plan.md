@@ -71,7 +71,7 @@ The new session should ask these before the phase that needs them. My pick comes
 | 5 | What happens with a factory year we've never seen (V13, V15 to V18)? | The app says it can't use the disc yet and offers to save a report, as it does for unknown iQ cards | Phase 3 |
 | 6 | Wording for New Zealand | "New Zealand is planned" rather than "is coming", because the only factory disc whose signed country list has New Zealand is V19. Owners of older discs may never get it | Phase 4 |
 | 7 | Credit on the disc itself? | Yes, "Map data © OpenStreetMap contributors, ODbL" in the same line of text as 3, plus the credit in the app and README. No screen on the unit shows it | Phase 2 |
-| 8 | If the disc build can't fit in 8 GB of memory? | Try to make it fit first. If it can't, say "16 GB for VY/VZ discs" in the app and README, and leave iQ at 8 GB | Phase 1 |
+| 8 | If the disc build can't fit in 8 GB of memory? | Get it as low as it will go first. If that is still over 8 GB, ask for the measured amount in the app and README, for VY/VZ discs only, and leave iQ at 8 GB. It peaks at 19.5 GB today, so 16 GB isn't a safe promise yet | Phase 1 |
 | 9 | How the two testers want to be named in the README | Ask them. The agreed wording is in the project's memory notes, and you see the final text first | Phase 6 |
 
 ---
@@ -175,14 +175,16 @@ The emulator scripts run with `venv/bin/python` from `analysis/vz_firmware`.
 
 The README promises that OpenLion works with 8 GB of memory. **The disc builder doesn't meet that yet.** Measured on 31 December with Fresh Start 11's code, on a 12-core Mac with 24 GB:
 
-- Memory: at least 8.4 GB, seven minutes in, while the street tiles are being made. The peak may be higher.
-- Time: 31 minutes for the whole country with two builds running. The iQ build takes about half an hour on a fast computer.
+- Memory: a peak of 19.5 GB, counting what macOS compressed or moved to disk (`peak memory footprint`). At most 10.9 GB of it was in memory at once.
+- Time: 43 minutes, with a second build running for about the last 12. An earlier run of the same build took 31, also with two running. The iQ build takes about half an hour on a fast computer.
 
 These don't include reading OpenStreetMap and G-NAF, which the iQ pipeline does in about 3.6 GB on an 8 GB computer (README).
 
 Where to look first (inferred from the code, not measured): `main` holds the factory image and its unpacked map for the whole build, the road network keeps every road as Python objects, and house numbers and places are loaded before the search lists need them. `memory.py` shows how the iQ build plans for a small computer.
 
-If it can't be brought under about 6 GB, tell the owner. The choice is then to say "16 GB for VY/VZ discs" or to build the country in parts.
+Fitting an 8 GB computer means about 6 GB for the build, under a third of today's peak, so this is one of the bigger jobs. Building the country in parts looks the likeliest way (inferred from the code). If it can't be done, tell the owner (decision 8). That today's build would struggle with 16 GB is inferred, not tried.
+
+The writer of this plan reports that the measured build came out byte for byte the same as Fresh Start 11. So a change that should only save memory can be checked by comparing the files.
 
 ---
 
@@ -422,5 +424,5 @@ Could get stuck: the burner is unplugged during Burning. The burn command needs 
 - Before each commit and push, do the identity and privacy checks in the owner's global instructions. This repo is public.
 - Nothing that identifies a tester or their car goes in the repo. That includes unit serial numbers, suburbs and saved destinations.
 - VDO's maps and firmware stay out of the repo and out of releases.
-- At most two whole-country builds at once on this Mac.
+- One whole-country build at a time on this Mac, until the builder uses less memory: two would need about 39 GB, and it has 24.
 - `docs/vz/36`, `39`, `41`, `42` and `43` say what the unit reads and what is signed. Read 43 and 40 before touching the builder.
