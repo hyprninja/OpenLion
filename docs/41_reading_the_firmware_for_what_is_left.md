@@ -115,7 +115,7 @@ Known differences from the genuine discs that the code handles:
 
 ## Not covered
 
-- Software 0910. A pass on V9.80 has been followed by a failure in the car before.
+- Software 0910. A pass on V9.80 has been followed by a failure in the car before. The nearest we have, V9.41, has only had its disc reading run ([doc 39](39_pc5400_firmware_and_four_discs.md)).
 - `gd_man` (announcements): its tables, divisions and limits were read, but it wasn't run. `mm` (the menus) and most of `dp` (positioning) weren't
   read. None of them reads the disc; what they are given was compared.
 - The screen, voice, GPS and licensing programs.

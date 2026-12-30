@@ -178,7 +178,7 @@ signed country record says, with as many entries as it says. Where a whole count
 
 Three discs were made because a full map doesn't fit before the licensing block, and disc 11 was taken to show that
 the unit can't read past it. Disc 11 had changed the root, which is signed, so it doesn't show that ([doc 43](43_what_the_discs_signature_covers.md)).
-V12, V14 and V19 keep most of their map past that address, though for software 11.
+V12, V14 and V19 have larger maps, 132 to 223 MB as stored, though for software 11.
 
 With `--allow-overflow` only street tiles and house numbers now go past the block. Every index, search list, place and
 zoomed-out road stays in front of it, and every grid stays where the original has it.
@@ -186,6 +186,28 @@ zoomed-out road stays in front of it, and every grid stays where the original ha
 `--first LON LAT` puts the streets nearest that point, with their house numbers, in front of the block first. Without it the room goes to the west
 coast. On the 2004 disc with every street in Australia, from central Melbourne, it holds 2,808 of 15,335 street tiles: everything within 305 km.
 So a unit that can't read past the block should still have one whole area. Whether the car's 0910 can is what that disc is for; it hasn't been tried yet.
+
+On the four genuine discs the licensing block is at the end of the map: at most three small tables follow it, and no streets. So no factory disc shows a unit reading
+streets past it.
+
+**V9.41 can.** It is from November 2003, the oldest software we have and the nearest to 0910. Its block store (`db_con`), disc reader (`db_bh_read`) and unpacker
+(`db_pub`) were run together on the Mac on that disc image, with a stand-in for the operating system and the drive. Asked for blocks by address, as another program in the unit
+would ask, and compared with V9.80's unpacker (street tiles), zlib or the bytes on the disc:
+
+| Disc | Blocks | Result |
+|---|---|---|
+| All of Australia, past the licensing block | all 21,267 | all the same, about 120 million bytes |
+| The same disc, in front of the block | a spread of 1,312 | all the same but the root |
+| The original | a spread of 351 | all the same but the root |
+| Disc 11, its moved street grid | all 11 | all the same |
+| All of Australia with one byte changed in 71 blocks | those 71 | 69 noticed; the other two changes were in padding and in a zlib checksum |
+
+The root "differs" because V9.41 keeps the first 512 bytes from start-up and answers with those. It does the same on the original.
+
+In the code, the reader goes to the position it is given and reads the length it is given. No step compares the position with a limit, and the
+licensing block isn't mentioned.
+
+Not run in V9.41: the signature check, drawing, searching and route planning. In 0910, which we don't have, that the same holds is an inference.
 
 ## Names and numbers
 
