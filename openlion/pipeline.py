@@ -25,9 +25,9 @@ import time
 
 if not __package__:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import (alerts, cameras, countries, flat, gov_addr, gov_nz, gov_speed, graph, layers, mapfile, memory, osm_addr,  # noqa: E402
-                      osm_fea, osm_import,
-                      osm_names, osm_poi, resources, schema, search, tiler, traffic)
+from openlion import (alerts, cameras, countries, flat, gov_addr, gov_nz, gov_speed, graph, layers,  # noqa: E402
+                      main_roads, mapfile, memory, osm_addr, osm_fea, osm_import, osm_names, osm_poi, resources,
+                      road_choice, schema, search, tiler, traffic)
 from openlion.common import DamagedTable, build_header  # noqa: E402
 
 AU_BBOX = (9000000, -4810918, 17998594, -726427)   # factory map extent (deg * 1e5)
@@ -162,16 +162,16 @@ def run(pbf, db, out, bbox=None, lookups=(), stage=None, memory_mode=None, speed
 # gained `town` in 1.5 without a bump, so 1.4 crashed on 1.5/1.6 caches). An installed
 # engine also keys the cache on its release (make_card.reset_cache), so a missed bump
 # only bites developer runs.
-READS = ("roads2", "boundaries4", "places3", "fea2", "pois2", "cams1", "addr1", "alerts2")
+READS = ("roads3", "boundaries4", "places3", "fea2", "pois2", "cams1", "addr1", "alerts2")
 GNAF = "gnaf1"                       # the G-NAF read (Australia only), when asked for
-CACHES = READS + ("overview2", GNAF)  # overview2: written alongside roads2
+CACHES = READS + ("overview3", GNAF)  # overview3: written alongside roads3
 
 
 def _read(name, code, path, region, node_index):
     cn = countries.BY_CODE[code]
-    if name == "roads2":
+    if name == "roads3":
         # only what lies on the map (the AU extract has Heard Island, NZ's the Chathams)
-        return osm_import.read(path, region, node_index=node_index)
+        return road_choice.finish(osm_import.read(path, region, node_index=node_index))
     if name == "boundaries4":
         return osm_names.read_boundaries(path, region, cn.boundary_levels, cn.catalog, node_index=node_index)
     if name == "places3":
@@ -206,7 +206,7 @@ def _read_job(job):
     name, code, path, region, cache, node_index = job
     t = time.time()
     res = cached(cache, lambda: _read(name, code, path, region, node_index))
-    if name == "roads2":     # the background map's share, so it needn't load every road
+    if name == "roads3":     # the background map's share, so it needn't load every road
         cached(_overview_cache(cache), lambda: _road_lines(res, with_ids=True))
     res = None
     gc.collect()
@@ -342,14 +342,14 @@ def _road_lines(c, with_ids=False):
 
 
 def _overview_cache(roads_cache):
-    return roads_cache.replace("roads2_", "overview2_")
+    return roads_cache.replace("roads3_", "overview3_")
 
 
 def _roads_stage(ctx, stage, q):
     """Road network -> names and search tables, seginfo, routing layers mp0, mg1-4."""
     stage("roads")
     ctx.write("auz.tmc", traffic.clear(ctx.raw("auz.tmc")))
-    c = osm_import.merge([(cn.catalog, col) for cn, col in ctx.per_country("roads2")])
+    c = osm_import.merge([(cn.catalog, col) for cn, col in ctx.per_country("roads3")])
     log(f"roads: {len(c.ways):,} ways, {len(c.restrictions):,} restriction relations")
     fill = None
     if ctx.speed_zones:
@@ -368,6 +368,7 @@ def _roads_stage(ctx, stage, q):
     zones = None
     del c
     gc.collect()
+    main_roads.join(g, si, log=log)
     # POIs only need the road map's extent: within 10 km of it (card_check's rule), so
     # tramping huts deep in Fiordland, beyond every map parcel, stay out
     m, region = 10000, ctx.region
@@ -500,8 +501,8 @@ def _fea_stage(ctx, stage, q):
     stage("fea_read")
     road_lines, seen = [], set()
     for cn, _ in ctx.countries():      # catalog order, first extract wins: as osm_import.merge
-        oc = _overview_cache(ctx.cache("roads2", cn))
-        roads_cache = ctx.cache("roads2", cn)
+        oc = _overview_cache(ctx.cache("roads3", cn))
+        roads_cache = ctx.cache("roads3", cn)
         lines = cached(oc, lambda p=roads_cache: _road_lines(load_cache(p), with_ids=True))
         for item in lines:
             if item[0] not in seen:
@@ -581,7 +582,7 @@ def _run(pbf, db, out, bbox, lookups, stage, region, plan, speed_zones=(), gov_c
     if jobs:
         import concurrent.futures as cf
         # biggest first: Australia before New Zealand, roads and background before the rest
-        jobs.sort(key=lambda j: (j[1] != "AU", j[0] not in ("roads2", "fea2")))
+        jobs.sort(key=lambda j: (j[1] != "AU", j[0] not in ("roads3", "fea2")))
         n = min(plan.read_workers, len(jobs))
         log(f"reading OSM: {len(jobs)} reads, {n} at a time")
         try:

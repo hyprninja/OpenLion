@@ -12,23 +12,25 @@ import collections
 import math
 import sys
 
+from . import road_choice, turn_bans
 from .graph import Graph, Shape, shared
 from .mapfile import SEGINFO_FIELDS
 
 # private tag put on collected ways: the catalog of the extract they came from
 COUNTRY_TAG = "openlion:country"
+FERRY = "openlion:ferry"        # the private highway=* value of a car ferry
 
 FT = 0.3048
 
 # highway=* -> (base rank, class). road_rank() refines rank by speed (urban vs rural);
 # class follows the factory meaning (0 freeway, 1 highway, 2 arterial, 3 street,
-# 6 ramp, 7 track, 8 busway). Base ranks calibrated on inner Melbourne: factory km per
+# 6 ramp, 7 track, 8 busway, 9 ferry). Base ranks calibrated on inner Melbourne: factory km per
 # rank 4/3/2/1 = 19/49/196/68; OSM motorway/trunk/primary+secondary/tertiary = 35/41/210/145.
 HIGHWAY = {
     "motorway": (4, 0), "trunk": (3, 1), "primary": (2, 1), "secondary": (2, 2),
     "tertiary": (1, 2), "unclassified": (0, 3), "residential": (0, 3),
     "living_street": (0, 3), "service": (0, 3), "road": (0, 3), "track": (0, 7),
-    "busway": (0, 8),
+    "busway": (0, 8), FERRY: (0, 9),
     "motorway_link": (None, 6), "trunk_link": (None, 6), "primary_link": (None, 6),
     "secondary_link": (None, 6), "tertiary_link": (None, 6),
 }
@@ -37,15 +39,23 @@ LINK_RANK = {"motorway_link": 3, "trunk_link": 2, "primary_link": 1, "secondary_
 UNSEALED = {"unpaved", "gravel", "dirt", "ground", "earth", "sand", "compacted", "fine_gravel",
             "grass", "mud", "pebblestone"}
 NO_ACCESS = {"no", "private"}
+OPEN_ACCESS = {None, "yes", "customers", "permissive", "destination", "designated", "public"}
 CAR_ACCESS_TAGS = ("motorcar", "motor_vehicle", "vehicle")     # most specific first; each overrules access=*
+SPARE_LANES = ("parking_aisle", "drive-through", "driveway")   # service=* kinds left out (but see road_choice.py)
+
+
+def car_access(tags):
+    return next((tags[k] for k in (*CAR_ACCESS_TAGS, "access") if k in tags), None)
 
 
 def way_ok(tags):
     hw = tags.get("highway")
     if hw not in HIGHWAY:
         return False
-    if hw == "service" and tags.get("service") in ("parking_aisle", "drive-through", "driveway"):
-        return False
+    if hw == "service" and tags.get("service") in SPARE_LANES:
+        public_driveway = tags["service"] == "driveway" and "name" in tags and car_access(tags) in OPEN_ACCESS
+        if not public_driveway:
+            return False
     car = next((tags[k] for k in CAR_ACCESS_TAGS if k in tags), None)
     if car in NO_ACCESS or (tags.get("access") in NO_ACCESS and car not in ("yes", "designated")):
         return False
@@ -113,6 +123,9 @@ def seginfo_fields(tags):
     rank = road_rank(tags)
     f = {n: 0 for n, _, _ in SEGINFO_FIELDS}
     f["rank"], f["class"] = rank, cls
+    if hw == FERRY:                 # as on the factory cards: no toll mark, no road surface
+        f["detailedcity"] = 1
+        return f
     if tags.get("surface") in UNSEALED or hw == "track":
         f["restclass"] = 3
     if tags.get("toll") == "yes":
@@ -201,15 +214,32 @@ class _Collector:
     def __init__(self, bbox):
         self.bbox = bbox
         self.ways = []          # (way_id, tags dict (KEEP_TAGS), WayPoints)
-        self.restrictions = []  # (type, from_way, via_node, to_way)
+        self.ferries, self.lanes = [], []       # the same for road_choice.finish, which empties them
+        self.restrictions = []  # (type, from way, via, to way); see turn_bans.read
 
     def inside(self, x, y):
         b = self.bbox
         return b is None or (b[0] <= x <= b[2] and b[1] <= y <= b[3])
 
 
+def _points(way, c):
+    """A way's points, or None if it has none on the map."""
+    ids, xy = array.array("q"), array.array("i")
+    hit = False
+    for nd in way.nodes:
+        if not nd.location.valid():
+            return None
+        x, y = round(nd.location.lon * 1e5), round(nd.location.lat * 1e5)
+        hit |= c.inside(x, y)
+        ids.append(nd.ref)
+        xy.append(x)
+        xy.append(y)
+    return WayPoints(ids, xy) if hit and len(ids) >= 2 else None
+
+
 def read(pbf_path, bbox=None, progress=None, node_index="flex_mem"):
-    """Collect routable ways (any node inside bbox, in degrees*1e5) and restrictions.
+    """Collect routable ways (any node inside bbox, in degrees*1e5) and restrictions, and the
+    ferries and spare lanes that road_choice.finish() then chooses from.
     node_index: osmium location storage ("flex_mem", or "sparse_file_array,<path>"
     to keep the node locations on disk; see resources.py)."""
     import osmium
@@ -220,43 +250,24 @@ def read(pbf_path, bbox=None, progress=None, node_index="flex_mem"):
     fp = (osmium.FileProcessor(pbf_path, osmium.osm.NODE | osmium.osm.WAY | osmium.osm.RELATION)
           .with_locations(node_index)
           .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY | osmium.osm.RELATION))
-          .with_filter(osmium.filter.KeyFilter("highway", "type")))
+          .with_filter(osmium.filter.KeyFilter("highway", "route", "type")))
     n = 0
     for obj in fp:
+        tags = {t.k: t.v for t in obj.tags}
         if obj.is_way():
-            tags = {t.k: t.v for t in obj.tags}
-            if not way_ok(tags):
+            if way_ok(tags):
+                kind = c.ways
+            elif road_choice.is_car_ferry(tags):
+                kind, tags = c.ferries, {"highway": FERRY, **{k: tags[k] for k in ("name", "ref") if k in tags}}
+            elif road_choice.is_spare_lane(tags):
+                kind = c.lanes
+            else:
                 continue
-            ids, xy = array.array("q"), array.array("i")
-            hit, ok = False, True
-            for nd in obj.nodes:
-                if not nd.location.valid():
-                    ok = False
-                    break
-                x, y = round(nd.location.lon * 1e5), round(nd.location.lat * 1e5)
-                hit |= c.inside(x, y)
-                ids.append(nd.ref)
-                xy.append(x)
-                xy.append(y)
-            if ok and hit and len(ids) >= 2:
-                c.ways.append((obj.id, compact_tags(tags), WayPoints(ids, xy)))
+            points = _points(obj, c)
+            if points:
+                kind.append((obj.id, compact_tags(tags), points))
         elif obj.is_relation():
-            tags = {t.k: t.v for t in obj.tags}
-            if tags.get("type") != "restriction":
-                continue
-            r = tags.get("restriction") or tags.get("restriction:motorcar")
-            if not r:
-                continue
-            frm = via = to = None
-            for mem in obj.members:
-                if mem.role == "from" and mem.type == "w":
-                    frm = mem.ref
-                elif mem.role == "to" and mem.type == "w":
-                    to = mem.ref
-                elif mem.role == "via" and mem.type == "n":
-                    via = mem.ref
-            if frm and via and to:
-                c.restrictions.append((sys.intern(r), frm, via, to))
+            c.restrictions += turn_bans.read(tags, [(m.role, m.type, m.ref) for m in obj.members])
         n += 1
         if progress and n % 2_000_000 == 0:
             progress(n, len(c.ways))
@@ -334,10 +345,23 @@ def join_junctions_in_one_spot(ways):
 
 # The longest bend on the five factory cards has 446 (MY17) to 484 (MY13) points.
 MAX_SHAPE_POINTS = 440
+MAX_SHAPE_STEP = 32767       # the map stores each step of a curve in 16 bits
 
 # How far east of an oversized junction its second half goes (about 2 m): apart, so that the
 # road joining them has a length.
 TWIN_STEP = 2
+
+
+def bends(xy):
+    """The points between a road piece's ends, without repeats, and with more of them on a straight
+    leg too long for the map (a ferry's; no road has one)."""
+    shape, last = [], xy[0]
+    for x, y in xy[1:-1]:
+        dx, dy = x - last[0], y - last[1]
+        steps = -(-max(abs(dx), abs(dy)) // MAX_SHAPE_STEP)
+        shape += [(last[0] + dx * k // steps, last[1] + dy * k // steps) for k in range(1, steps + 1)]
+        last = x, y
+    return shape
 
 
 def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=None):
@@ -349,14 +373,14 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
     they run beside bigger roads and would pick up those roads' limits."""
     joined = join_junctions_in_one_spot(c.ways)
     junction = junction_nodes(c.ways)
-    in_restriction = {w for _, frm, _, to in c.restrictions for w in (frm, to)}
+    in_restriction = turn_bans.ways_named(c.restrictions)
     g = Graph()
     g.seg_label = []      # OSM (name, ref) per segment, for osm_names
     g.seg_country = []    # catalog (countries.Country.catalog) per segment
     nodes = {}
     si_index, si_records = {}, []
     stats = collections.Counter({"junctions in one spot joined": len(junction & set(joined.values()))})
-    piece_of = collections.defaultdict(list)   # osm way id -> [(seg, a_osm, b_osm)]
+    segments_of = collections.defaultdict(list)     # osm way id in a turn ban -> its segments
 
     def node(nid, x, y):
         if nid not in nodes:
@@ -398,10 +422,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             fwd = True
             if g.node_xy[a] > g.node_xy[b]:
                 a, b, xy, fwd = b, a, xy[::-1], False
-            shape = []
-            for p in xy[1:-1]:
-                if p != (shape[-1] if shape else xy[0]):
-                    shape.append(p)
+            shape = bends(xy)
             lower = ow == 0 or (ow == 1) == fwd     # drivable left -> right
             upper = ow == 0 or (ow == -1) == fwd    # drivable right -> left
             v = rec | (int(lower) << 8) | (int(upper) << 9)
@@ -410,7 +431,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
                 si_records.append(v)
             piece_speed = speed
             hw = tags["highway"]
-            if speed is None and speed_fill is not None and hw != "service" and not hw.endswith("_link"):
+            if speed is None and speed_fill is not None and hw not in ("service", FERRY) and not hw.endswith("_link"):
                 piece_speed = speed_fill(xy, hw)
                 stats["speed limit from government data"] += bool(piece_speed)
             adas = shared({"content": 2, "speed_kmh": piece_speed, "lanes": None, "n_limits": 0}) if piece_speed else None
@@ -418,7 +439,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             g.seg_label.append(label)
             g.seg_country.append(tags.get(COUNTRY_TAG, 0))
             if wid in in_restriction:
-                piece_of[wid].append((s, seq[0][0], seq[-1][0]))
+                segments_of[wid].append(s)
             stats["segments"] += 1
             stats["with speed limit"] += bool(piece_speed)
 
@@ -490,40 +511,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             masks.append(m)
         g.seg_restr[s] = shared(tuple(masks)) if any(masks) else None
 
-    # turn restriction relations (single via node) go into the same masks, as on the factory
-    # cards (report 30); several relations can state the same ban
-    seen_turns = set()
-    for kind, frm, via, to in c.restrictions:
-        via = joined.get(via, via)
-        if via not in nodes:
-            continue
-        vn = nodes[via]
-        fs = [s for s, a, b in piece_of.get(frm, []) if via in (a, b)]
-        ts = [s for s, a, b in piece_of.get(to, []) if via in (a, b)]
-        if len(fs) != 1 or len(ts) != 1:
-            stats["restrictions skipped (ambiguous)"] += 1
-            continue
-        arms = g.node_arms[vn]
-        if ts[0] not in arms or fs[0] not in arms:
-            stats["restrictions skipped (split junction)"] += 1
-            continue
-        if kind.startswith("no_"):
-            banned = [arms.index(ts[0])]
-        elif kind.startswith("only_"):
-            banned = [k for k, t in enumerate(arms) if t != ts[0]]
-        else:
-            continue
-        for k in banned:
-            key = (fs[0], vn, k)
-            if k < 8 and key not in seen_turns:
-                seen_turns.add(key)
-                left, right = g.seg_restr[fs[0]] or (0, 0)
-                if g.seg_a[fs[0]] == vn:
-                    left |= 1 << k
-                else:
-                    right |= 1 << k
-                g.seg_restr[fs[0]] = shared((left, right))
-                stats["turn restrictions"] += 1
+    turn_bans.apply(g, si_records, c.restrictions, segments_of, lambda nid: nodes.get(joined.get(nid, nid)), stats)
     if consume:
         c.ways = []
     stats["nodes"] = g.n_nodes

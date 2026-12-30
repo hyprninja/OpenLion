@@ -9,8 +9,9 @@
    replaceable tables may differ, and no file may be missing or new.
 2. The new tables are read back through the decoders: every map layer's parcels
    frame cleanly, are no bigger than the factory cards' and the kd-tree reaches each
-   parcel once, no road piece is without length, every name link lands on
-   a road record, every .fea parcel parses, no suburb's street list is empty, names carry
+   parcel once, no road piece is without length, each wider road level is one network a car
+   can drive into and out of (up to 100 km may be cut off), every ferry meets a road or another ferry at both ends, no turn
+   ban leaves a driver no way on, every name link lands on a road record, every .fea parcel parses, no suburb's street list is empty, names carry
    the card's own number for English, no live-traffic location points at the factory's
    roads, each street's count of the other streets it meets is right, every council has a
    second name and is in the country of its cities, every city's box holds its centre,
@@ -29,7 +30,7 @@
 import argparse, collections, csv, os, sqlite3, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE)); sys.path.insert(0, HERE)
-from openlion import card_rules, dll_repair, flat, mapfile, mapwrite, features, osm_names, osm_poi, roads, schema, search, traffic, voice_grammar, voicepack
+from openlion import card_rules, dll_repair, flat, graph, mapfile, mapwrite, features, osm_names, osm_poi, roads, schema, search, traffic, voice_grammar, voicepack
 from openlion.build import POI_DB, REPLACEABLE, sha256
 from osm_names_region import lookup
 
@@ -118,6 +119,15 @@ def check_voice():
     return show(out)
 
 
+def ends_of(seg, ends, positions, border):
+    """The places of a road piece's two ends; one in another block is a border point."""
+    if len(ends) == 2:
+        return positions[ends[0]], positions[ends[1]]
+    if seg["left_node"] is not None:
+        return border[seg["left_node"]], positions[ends[0]]
+    return positions[ends[0]], border[seg["right_node"]]
+
+
 def raw(fn):
     d = open(os.path.join(DB, fn), "rb").read()
     return flat.unpack(d) if d[:4] == bytes([0x7A, 0x69, 0x70, 0x01]) else d
@@ -127,15 +137,18 @@ rd = raw("auz.rd"); road_by_off = {r["offset"]: r for r in roads.iter_roads(rd)}
 numbered = badnum = oddcode = outside = 0
 met = collections.defaultdict(set)      # street record -> the street records sharing a junction with it
 print(f"road records: {len(starts):,}")
-road_info = [mapfile.seginfo_fields(v) for v in mapfile.load_seginfo(raw("auz.si"))]
-two_way_ends = u_turns_banned = 0
+seginfo = list(mapfile.load_seginfo(raw("auz.si")))
+road_info = [mapfile.seginfo_fields(v) for v in seginfo]
+two_way_ends = u_turns_banned = closed_in = loose_ferries = 0
 for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
-    m = mapfile.MapFile(open(os.path.join(DB, f"auz.{layer}"), "rb").read())
+    data = open(os.path.join(DB, f"auz.{layer}"), "rb").read()
+    m = mapfile.MapFile(data)
     leaves = []
     for (edge, lo, hi, info) in m.kd:
         if info & 8: leaves.append(lo)
         if info & 128: leaves.append(hi)
     bad = segs = names = badname = no_length = 0
+    street_map = card_rules.Streets()
     chains = [0, 0]     # bans on a chain of roads, stored from the first road and from the last
     for i in range(m.pcl_cnt):
         p = mapfile.Parcel(m.parcel(i))
@@ -143,8 +156,11 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
         shapes = p.shapes(); p.speed_limits()
         for t in p.turn_restrictions():
             chains[t["direction"]] += 1
+        border = p.positions("exc_pos")
         for s, ends in p.seg_ends().items():
             no_length += len(ends) == 2 and P[ends[0]] == P[ends[1]] and not (s < len(shapes) and shapes[s])
+            if layer == "mp0":
+                street_map.add(*ends_of(S[s], ends, P, border), S[s]["length_ft"])
         bad += not (p._node_end == p.offs["seg"][0] and p._seg_end == p.offs["attr"][0] and len(P) == len(ns))
         segs += len(S)
         if layer == "mp0":
@@ -168,11 +184,17 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
                 streets = set().union(*(streets_of[s] for s in node["segs"])) if not node.get("continuation") else ()
                 for street in streets:
                     met[street] |= streets
-                for arm, s in enumerate(node["segs"] if len(node["segs"]) > 1 else ()):
-                    info = road_info[mapfile.seginfo_index(S[s])]
-                    if info["drivable_lower"] and info["drivable_upper"]:
+                arms = [road_info[mapfile.seginfo_index(S[s])] for s in node["segs"]]
+                ends = [node["hands"] >> arm & 1 for arm in range(len(arms))]       # 1: the road's right end is here
+                loose_ferries += card_rules.loose_ferry(info["class"] for info in arms)
+                exits = [info[("drivable_lower", "drivable_upper")[end]] for info, end in zip(arms, ends)]
+                for arm, s in enumerate(node["segs"] if len(arms) > 1 else ()):
+                    banned = (S[s]["restr"] or (0, 0))[ends[arm]]
+                    arrives = arms[arm][("drivable_upper", "drivable_lower")[ends[arm]]]
+                    closed_in += bool(arrives and card_rules.closed_in(exits, banned))
+                    if arrives and exits[arm]:
                         two_way_ends += 1
-                        u_turns_banned += (S[s]["restr"] or (0, 0))[node["hands"] >> arm & 1] >> arm & 1
+                        u_turns_banned += banned >> arm & 1
     kd_ok = sorted(leaves) == list(range(m.pcl_cnt))
     blocks = [(raw_bytes, stored) for _, raw_bytes, stored in m.handles]
     # the factory stores each ban from both ends; from one end only, plain turn bans are in the wrong list
@@ -185,7 +207,15 @@ for layer in ("mp0", "mg1", "mg2", "mg3", "mg4"):
           f"({no_length} without length){extra}, "
           f"largest parcel {max(b[0] for b in blocks):,} B")
     problems += show(card_rules.size_problems(layer, blocks, card_rules.FACTORY_ROAD_BLOCK))
+    if layer == "mp0":
+        landmass, big_landmasses = street_map.landmasses()
+    else:
+        cut_off, found = card_rules.level_problems(layer, graph.extract(data), m.layer, seginfo, landmass, big_landmasses)
+        print(f"  cut off from the main network: {cut_off:,.1f} km")
+        problems += show(found)
 
+print(f"ferries with a loose end: {loose_ferries}, roads with every way on banned: {closed_in}")
+problems += loose_ferries + closed_in
 print(f"U-turns banned on two-way roads: {u_turns_banned:,} of {two_way_ends:,}")
 problems += u_turns_banned > two_way_ends * MOST_U_TURNS_BANNED
 

@@ -1,7 +1,11 @@
 """openlion/card_rules.py: the parts of the final card check that need no card."""
+import os
+import sys
 import unittest
 
-from openlion import card_rules, osm_fea, tiler
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+from openlion import card_rules, layers, osm_fea, tiler  # noqa: E402
+from made_up_roads import graph, road  # noqa: E402
 
 FILES = ["db_aunz/db/auz.mp0", "db_aunz/db/auz.rd", "voices/en_GB/navready.wav"]
 
@@ -44,6 +48,70 @@ class Sizes(unittest.TestCase):
         self.assertLess(tiler.DEFAULT_LIMITS["max_bytes"], card_rules.FACTORY_ROAD_BLOCK[0])
         self.assertLess(osm_fea.MAX_PARCEL, card_rules.FACTORY_FEATURE_BLOCK[0])
         self.assertLess(osm_fea.MAX_ZIPPED, card_rules.FACTORY_FEATURE_BLOCK[1])
+
+
+class RoadNetworks(unittest.TestCase):
+    """Every wider road level is one network per landmass for a car that obeys the signs."""
+    HIGHWAY = {"highway": "trunk", "name": "Great Highway"}
+    WEST, EAST = road(1, [(0, 0), (900, 0)], **HIGHWAY), road(2, [(910, 0), (1800, 0)], **HIGHWAY)      # 79 km each
+    STREET = road(3, [(900, 0), (910, 0)], name="Main Street")
+
+    def problems(self, *ways, bans=(), own_network_km=1000):
+        g, si, _ = graph(ways, bans)
+        streets = card_rules.Streets()
+        for s in range(g.n_segs):
+            streets.add(g.node_xy[g.seg_a[s]], g.node_xy[g.seg_b[s]], g.seg_len[s])
+        return card_rules.level_problems("mg4", layers.derive(g, 4, si), 4, si, *streets.landmasses(own_network_km))[1]
+
+    def test_one_network_passes(self):
+        self.assertEqual(self.problems(self.WEST), [])
+
+    def test_a_level_without_roads_passes_in_a_small_area_only(self):
+        self.assertEqual(self.problems(self.STREET), [])
+        self.assertEqual(self.problems(self.STREET, own_network_km=0.5), ["mg4: a landmass without roads"])
+
+    def test_one_road_with_an_unreachable_direction_passes(self):
+        spur = road(2, [(900, 0), (1300, 0)], oneway="yes", **self.HIGHWAY)        # 35 km
+        self.assertEqual(self.problems(self.WEST, spur), [])
+
+    def test_a_level_in_pieces_fails(self):
+        self.assertEqual(len(self.problems(self.WEST, self.STREET, self.EAST)), 1)
+
+    def test_a_road_that_cant_be_left_again_fails(self):
+        trap = road(2, [(900, 0), (2200, 0)], oneway="yes", **self.HIGHWAY)
+        self.assertEqual(len(self.problems(self.WEST, trap)), 1)
+
+    def test_a_road_cut_off_by_a_turn_ban_fails(self):
+        """No legal way from the west into the east: only the signs say so, the roads do meet."""
+        east = road(2, [(900, 0), (1800, 0)], **self.HIGHWAY)
+        self.assertEqual(self.problems(self.WEST, east), [])
+        side = road(4, [(900, 0), (900, 9)], name="Side Street")
+        ban = ("no_straight_on", 1, self.WEST[2].ids[-1], 2)
+        self.assertEqual(len(self.problems(self.WEST, east, side, bans=[ban])), 1)
+
+    def test_a_big_landmass_may_have_a_network_of_its_own(self):
+        self.assertEqual(self.problems(self.WEST, self.EAST, own_network_km=50), [])
+
+    def test_a_small_island_may_not(self):
+        self.assertEqual(len(self.problems(self.WEST, self.EAST)), 1)
+
+    def test_a_ferry_with_a_loose_end(self):
+        self.assertTrue(card_rules.loose_ferry([9]))
+        self.assertFalse(card_rules.loose_ferry([9, 9]))
+        self.assertFalse(card_rules.loose_ferry([3]))
+
+
+class NoWayOn(unittest.TestCase):
+    def test_every_exit_banned_is_a_trap(self):
+        self.assertTrue(card_rules.closed_in([False, True, True], 0b111))
+        self.assertTrue(card_rules.closed_in([True, True], 0b11))
+
+    def test_one_open_exit_is_enough(self):
+        self.assertFalse(card_rules.closed_in([False, True, True], 0b011))
+        self.assertFalse(card_rules.closed_in([True, True], 0b10))         # turning back
+
+    def test_a_one_way_road_that_just_ends_is_not_a_ban(self):
+        self.assertFalse(card_rules.closed_in([False, False], 0b11))
 
 
 if __name__ == "__main__":
