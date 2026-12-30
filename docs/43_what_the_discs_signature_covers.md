@@ -36,16 +36,56 @@ nationwide lists), a licence file read as blank (4), the disc's number (Fresh St
 
 ## Inferred
 
-- **That the tester's software 0910 makes this check.** We don't have it. For: the split above, with nothing against it, and VDO
-  still signing the 2012 disc the 2004 way.
-- **What the driver sees when it doesn't fit.** In V9.80 the answer has been followed this far, by reading the code:
-  1. `ca` sends it on as message 0x4D (at 0x31038), with 2 for good and 1 for bad.
-  2. `bsi_com` takes it (at 0xa3e0). Only for a 2 does it call `cc_signature_check_ok`, which sends command 0x2D to the navigation program, `hdlbsi`.
-     For a 1 it doesn't.
-  3. `hdlbsi` (at 0x4f28) turns that command into a signal to itself, 0x24be, if it is in the right state.
+- **That the tester's software 0910 makes this check.** We don't have it. For: the split above, and VDO
+  still signing the 2012 disc the 2004 way. Against: 7, 10, 11 and 12 loaded without the message, reportedly after a power cut.
+- **Why some of these discs loaded**: one way is found, but it doesn't explain them all. See "A bad disc can pass on the last disc's blocks" below.
 
-  So navigation is told when a disc is good, and only then. What it holds back until it is told, which program shows "media error", and why some of
-  these discs loaded with a blank map, haven't been traced.
+## What the driver sees when it doesn't fit
+
+Read in V9.80, and the steps marked * were run in the emulator with a good, a bad and an unfinished answer, each routine on its own with the
+rest of the unit stood in for.
+
+1. `ca` sets the state to "checking" when a map disc goes in (0x300A8), runs the check (0x3111C) and sets it to good or bad (0x31038)*. Anything
+   that stops the check counts as bad if the disc is still in. So a disc whose signed blocks, `DAYTON` or `TPD` files can't be read gets the same message as
+   one whose signature doesn't fit.
+2. On bad, `device_dialog` opens one screen (0xC298)*: "Wrong or defect media! Please use only original C-IQ Media or contact C-IQ Service." If
+   the menus aren't up yet it waits for them. No other routine opens that screen for a map disc, and other disc faults have their own wording ("This CD contains no map
+   information!").
+3. On bad, `device_dialog` 0xA000* switches off Navigation, Map, Info and Travel info in the main menu, and the C-IQ items. Trip computer, Settings and
+   Emergency stay. "Checking" counts as fine, so the menus can be there first and go later.
+4. Only on good does `bsi_com` (0xA3E0)* tell `hdlbsi` (0x4F28), which sends signal 0x24BE to `supervisor`. Its own name for it is "Correct CIQ map".
+5. Until that signal comes, `supervisor` holds back four kinds of report to the menus: guidance ready, stopped, planning and route
+   restored (names inferred from what triggers them). It keeps the last one and sends it when the signal arrives (0x16CC)*. Navigation itself isn't stopped.
+
+## A bad disc can pass on the last disc's blocks
+
+The check fetches its blocks with the map's ordinary read (`dbq` 0x3E7F8 through 0x3F630), which asks `db_con`. `db_con` keeps the blocks it holds when the next disc has the same number and throws them
+out when it doesn't (0x81D8)*. It gives a held block back when the address and size match (0x120A0). So a rebuild with the original's number can be checked against
+the original's start-up blocks, pass, and then run on its own, different map.
+
+Each disc's check, worked out both ways:
+
+| | Read off the disc | With the original's start-up blocks still held |
+|---|---|---|
+| 3, 5, 7, 10, 11, 12, B, D, E, G, H, I, K, the first Fresh Start, 3 and 9 | doesn't fit | fits |
+| 4 (a licence file read as blank), Fresh Start 4 (its own number in `BIBLIOGR`) | doesn't fit | doesn't fit |
+
+**What fits.** In the car Fresh Start 3 loaded with a blank map and no message, on a test meant to follow the original with the power left on. Fresh Start 4 was refused, and
+after it Fresh Start 3 was reported as no longer working. The order of numbers alone gives that: the original's blocks are kept for 3, thrown out
+for 4, and thrown out again when 3 goes back in. The first Fresh Start, tried after a power cut, was refused, which fits too.
+
+**What doesn't.** [Doc 30](30_protection_and_rebuild.md) has 7, 10, 11 and 12 going in after a power cut, and they loaded. Read off the disc, their signatures don't
+fit. B, D, E and G went in straight after a working disc and were refused, though the original's blocks would have passed them. That is the wrong way round for all eight. It can be saved
+only if the original went in between the power cut and 7, 10, 11 and 12, and if the start-up blocks had been pushed out of memory by the time B, D, E and G went in. Neither is recorded.
+
+**Another way to load without the message** (a guess, not tried): "checking" counts as fine, and the check waits for the same map reader (`dbq`) as the map does. If the reader gets
+stuck on a broken map first, the check never finishes and no message comes. 7, 10, 11 and 12 all locked up.
+
+So this is a likely cause for Fresh Start 3, not a proven one, and the older discs that loaded are still unexplained. The whole chain hasn't been run in one go, and the
+tester's software is 0910, which we don't have.
+
+- A rebuild that loads without the message hasn't shown that its signature fits.
+- Cut the power before trying a new disc, so it is checked and drawn from its own blocks.
 
 ## What this overturns
 
