@@ -183,6 +183,10 @@ V12, V14 and V19 keep most of their map past that address, though for software 1
 With `--allow-overflow` only street tiles and house numbers now go past the block. Every index, search list, place and
 zoomed-out road stays in front of it, and every grid stays where the original has it.
 
+`--first LON LAT` puts the streets nearest that point, with their house numbers, in front of the block first. Without it the room goes to the west
+coast. On the 2004 disc with every street in Australia, from central Melbourne, it holds 2,808 of 15,335 street tiles: everything within 305 km.
+So a unit that can't read past the block should still have one whole area. Whether the car's 0910 can is what that disc is for; it hasn't been tried yet.
+
 ## Names and numbers
 
 The unit shows the first name a road lists. On the original, roads in town lead with the name ("king street", then

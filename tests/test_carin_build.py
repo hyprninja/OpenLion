@@ -1443,6 +1443,17 @@ class OverflowOrder(unittest.TestCase):
         self.assertEqual(cb.OVERFLOW_ORDER[-2:], (0x04, 0x00))
         self.assertEqual(sorted(map(str, cb.OVERFLOW_ORDER)), sorted(map(str, cb.DISC_ORDER)))
 
+    def test_streets_and_their_numbers_go_nearest_first_and_everything_else_stays_ahead(self):
+        def unit(table, lon, lat):
+            tile = 6, (*carin.from_lonlat(lon, lat), 98304, 98304)
+            return types.SimpleNamespace(table=table, key=cw.house_number_key(tile) if table == 0x04 else tile)
+        perth, sydney, geelong = (115.86, -31.95), (151.21, -33.87), (144.36, -38.15)
+        search, coarse = types.SimpleNamespace(table=0x0E, key=("street", 1)), unit(0x01, *geelong)
+        units = [unit(0x00, *perth), unit(0x04, *sydney), unit(0x00, *geelong), coarse, unit(0x00, *sydney),
+                 unit(0x04, *geelong), search]
+        order = sorted(units, key=cb.nearest_first((144.96, -37.81)))
+        self.assertEqual(order, [search, coarse, units[5], units[2], units[1], units[4], units[0]])
+
 
 class NationwideList(unittest.TestCase):
     """Airports, which the country record lists for the whole country, and what a place's record says."""

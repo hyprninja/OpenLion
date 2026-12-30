@@ -1362,6 +1362,22 @@ def disc_order(unit, order=DISC_ORDER):
     return order.index(("cell", unit.key[1]) if unit.table == 0x09 else unit.table)
 
 
+def nearest_first(spot):
+    """The overflow order, with the street level by distance from spot (lon, lat), each tile's house numbers beside it:
+    what fits before the licensing block is then one whole area, not a strip of the west coast."""
+    x, y = carin.from_lonlat(*spot)
+    squeeze = math.cos(math.radians(spot[1]))
+    street = {0x00, 0x04}
+
+    def order(unit):
+        if unit.table not in street:
+            return 0, disc_order(unit, OVERFLOW_ORDER)
+        tile = unit.key[1] if unit.table == 0x04 else unit.key
+        left, bottom, width, height = tile[1]
+        return 1, math.hypot((left + width / 2 - x) * squeeze, bottom + height / 2 - y), tile, -unit.table
+    return order
+
+
 MAP_RELEASES = (27, 32, 34)     # the layouts of the 2004 disc, V12, and V14 and V19: those the builder knows
 
 
@@ -1397,7 +1413,11 @@ def main(argv=None):
     ap.add_argument("--allow-overflow", action="store_true",
                     help="let units go past the licensing block when the map doesn't fit "
                          "before it. V9.80 reads there; no disc that did this has had a good signature in the car")
+    ap.add_argument("--first", nargs=2, type=float, metavar=("LON", "LAT"),
+                    help="with --allow-overflow: the streets nearest here go before the licensing block")
     a = ap.parse_args(argv)
+    if a.first and not a.allow_overflow:
+        ap.error("--first needs --allow-overflow")
     STORED_TILES, DETAIL_SHAPE_TOL = a.stored_tiles, a.detail_tol
     img = open(a.iso, "rb").read()
     base = carin.edition(img)
@@ -1442,7 +1462,8 @@ def main(argv=None):
     units += carin_search.build(factory, net, tiles, labels, kept, build_db.poi_links, log)
     pinned = [g for gs in grids.values() for g in gs]
     order = OVERFLOW_ORDER if a.allow_overflow else DISC_ORDER
-    units = pinned + sorted((u for u in units if u.table != 0x08), key=lambda u: disc_order(u, order))
+    units = pinned + sorted((u for u in units if u.table != 0x08),
+                            key=nearest_first(a.first) if a.first else lambda u: disc_order(u, order))
     # every grid at its factory address, in its factory slot sizes, stored like the
     # factory's: then the root is the factory's own, and the unit never has to find a
     # grid's later units anywhere a factory disc doesn't put them (docs/30)
