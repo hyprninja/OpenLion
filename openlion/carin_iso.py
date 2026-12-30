@@ -1,10 +1,11 @@
 """Swap carindb on a VY/VZ map disc image for one of any size, packed or plain as the disc has it.
 
 Everything else is kept as the factory mastered it (two copies of the volume descriptor,
-names without ';1', record padding). Files and directories after carindb move by the
-size difference; their directory records, both path tables and the volume size in both
-descriptors are updated to match. The licensing files (DAYTON, TPD/...) keep their bytes,
-and so does the disc's number: the one disc given another was refused (docs/37).
+names without ';1', record padding). Where the new carindb is smaller, the rest of its room
+is left blank and nothing moves: a unit remembers parts of the last disc, and this one has the
+same number. Where it is larger, files and directories after it move by the difference; their directory
+records, both path tables and the volume size in both descriptors are updated to match.
+The licensing files (DAYTON, TPD/...) keep their bytes, and so does the disc's number: it is signed (docs/43).
 """
 import struct
 
@@ -48,7 +49,7 @@ def replace_db(img: bytes, db: bytes) -> bytes:
     elif len(db) == len(old):
         return carin.replace_db(img, db)
     old_secs = -(-f.size // S)
-    new_secs = -(-len(db) // S)
+    new_secs = max(old_secs, -(-len(db) // S))
     delta = new_secs - old_secs
     tail_from = f.lba + old_secs                    # first sector after carindb
     out = bytearray(img[:f.lba * S])

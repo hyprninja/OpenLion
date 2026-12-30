@@ -7,7 +7,7 @@ only odd or only even numbers, CONSECUTIVE when they run on through both.
 import collections
 
 from . import gov_addr, mapwrite, osm_addr
-from .carin_net import UNIT_DEGREES
+from .carin_net import SMALL_ROUNDABOUT, UNIT_DEGREES
 from .osm_names import normalise
 
 NONE = 0x7FFF                       # no number there
@@ -35,7 +35,7 @@ class Streets:
         for rec in tiles.values():
             for piece in rec.pieces if rec.level.detail else ():
                 name = spelling(net.name[piece.seg])
-                if not name:
+                if not name or net.junction[piece.seg] == SMALL_ROUNDABOUT:      # none of the factory's 30,470 has numbers
                     continue
                 line = [(round((x * UNIT_DEGREES - 30) * 1e5), round(y * UNIT_DEGREES * 1e5)) for x, y in piece.pts]
                 self.groups["", name].append(len(self.road))

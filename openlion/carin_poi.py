@@ -33,6 +33,9 @@ CATEGORY = {
 # on a disc whose root doesn't list a kind, where VDO's 2012 disc puts such places: banks with cash
 # machines, libraries with council offices, churches with community groups, doctors with hospitals
 STAND_IN = {0x17: 0x1E, 0x19: 0x2B, 0x24: 0x18, 0x2D: 0x29, 0x3C: 0x0B}
+# a nationwide list a disc can ask for of a kind no place of ours has: the kind it is chosen from, and what its places' names
+# should have in them. VDO's 2012 disc has Sydney Opera House, two cultural centres, and national parks and other sights.
+CHOSEN_FROM = {0x21: (0x31, "sydney opera house"), 0x22: (0x31, "cultural centre"), 0x27: (0x14, " zoo")}
 # name for a POI OSM left unnamed, where the factory has the same habit ("petrol station 7")
 DEFAULT_NAME = {0x0C: "petrol station", 0x0E: "car park", 0x17: "atm"}
 
@@ -56,7 +59,7 @@ PRIORITY = (0x0C, 0x29, 0x2A, 0x2E, 0x34, 0x33, 0x35, 0x15, 0x1F, 0x0E, 0x0D, 0x
 
 class Poi:
     __slots__ = ("cat", "x", "y", "name", "brand", "street", "house", "phone", "postcode",
-                 "city", "place", "state", "seg", "link", "side", "s0_unit", "s0_off", "national")
+                 "city", "place", "state", "seg", "link", "side", "s0_unit", "s0_off", "terminal")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -138,10 +141,10 @@ def dist_to_line(x, y, pts):
 
 
 def terminal_of(airport, terminals):
-    """The airport's largest terminal, or None. OSM puts the airport itself in the middle of
+    """The airport's largest terminal (x5, y5, size), or None. OSM puts the airport itself in the middle of
     its grounds, out among the runways."""
     near = [t for t in terminals if math.dist(airport, t[:2]) < AIRPORT_GROUNDS]
-    return max(near, key=lambda t: t[2])[:2] if near else None
+    return max(near, key=lambda t: t[2]) if near else None
 
 
 def select(pois, net, on_disc, point_labels, states, progress=None, airports=(frozenset(), ()),
@@ -175,7 +178,7 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
                 dropped["airport mapped twice"] += 1
                 continue
             placed.add((name, terminal))
-            x5, y5 = terminal
+            x5, y5 = terminal[:2]
         place, state = point_labels(x5, y5)
         x, y = cn.to_carin(x5, y5)
         seg = idx.nearest(x, y, AIRPORT_LINK, on_disc) if big_airport else idx.nearest(x, y)
@@ -192,8 +195,8 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
                        # with no address of its own it is on its road, as on the genuine discs (docs/41)
                        street=_clean(tags.get("addr:street")) or net.name[seg] or next(iter(net.refs[seg]), ""),
                        house=_clean(tags.get("addr:housenumber"))[:10],
-                       phone=_phone(tags), postcode="", city=_clean(tags.get("addr:city")) or place,
-                       place=place, state=state, seg=seg, national=terminal is not None))
+                       phone=_phone(tags), postcode="", city=_clean(tags.get("addr:city")) or place or state,
+                       place=place, state=state, seg=seg, terminal=terminal[2] if terminal else 0))
         if not home:
             dropped["kept: interstate, on a road the disc carries"] += 1
         if progress and k % 50000 == 0:
@@ -274,7 +277,9 @@ class PoiUnit:
         struct.pack_into(">II", out, self.header - 8, addr(self.next) if self.next else 0, addr(self.prev) if self.prev else 0)
         sp = lambda s: sstart + pool[s] if s else 0
         for i, p in enumerate(self.pois):
-            struct.pack_into(">HHHH", out, self.header + 8 * i, sp(p.name), 0x0002, sp(p.place), s1 + 40 * i)
+            # the list names the suburb only when it isn't the town in the details (none of the factory's 140,224)
+            suburb = p.place if p.place != p.city else ""
+            struct.pack_into(">HHHH", out, self.header + 8 * i, sp(p.name), 0x0002, sp(suburb), s1 + 40 * i)
             struct.pack_into(">iiHHHHHHHIHHHHHHH", out, s1 + 40 * i, p.x, p.y, s4 + 8 * i, 1,
                              sp(p.brand), sp(p.street), sp(p.city), sp(p.state), sp("australia"),
                              0, sp(p.house), 0, 0, sp(p.phone), sp(p.postcode), 0, 0)
@@ -304,9 +309,29 @@ def pack_units(leaves, header=carin_layout.ORIGINAL.header):
     return units
 
 
-def nationwide(pois):
-    """Second records for the major airports, listed for the whole country as on the factory."""
-    return [copy.copy(p) for p in pois if p.national]
+COUNTRY = ("", "country")       # the group of the lists for the whole country
+
+
+def nationwide(pois, wanted):
+    """Second records for the lists of the whole country, {kind of place: [Poi]}. wanted: [(kind, how many first letters
+    its list has)], which the disc's signed country record settles. Airports: every major one on the letters
+    with the largest terminals. Of the other kinds one a letter, as nearly always on the originals."""
+    lists = {}
+    for kind, letters in wanted:
+        if kind == AIRPORT:
+            choice = sorted((p for p in pois if p.cat == kind and p.terminal), key=lambda p: (-p.terminal, p.name))
+        else:
+            source, fitting = CHOSEN_FROM.get(kind, (kind, ""))
+            choice = sorted((p for p in pois if p.cat == source),
+                            key=lambda p: (fitting not in p.name, "australia" not in p.name, p.name, p.x, p.y))
+        first = {}
+        for p in choice:
+            first.setdefault(p.name[0], p)
+        if len(first) < letters:
+            raise RuntimeError(f"the nationwide list of kind {kind:#x} needs {letters} first letters, and there are {len(first)}")
+        kept = list(first)[:letters]
+        lists[kind] = [copy.copy(p) for p in (choice if kind == AIRPORT else first.values()) if p.name[0] in kept]
+    return lists
 
 
 class Listing:
@@ -327,8 +352,10 @@ class Listing:
 
 
 def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airports, progress=None,
-          header=carin_layout.ORIGINAL.header, kinds=carin_layout.ORIGINAL.kinds):
-    """-> (units, POI tile keys, {(place, state): [(category, (trie unit, offset, count),
+          header=carin_layout.ORIGINAL.header, kinds=carin_layout.ORIGINAL.kinds, wanted=(), room=None, under=None):
+    """wanted: the nationwide lists the country record speaks of (carin_country.Demands.lists). room, under: the entries
+    their block has room for, and what of it stays (carin_kept).
+    -> (units, POI tile keys, {(place, state): [(category, (trie unit, offset, count),
     [(brand, (trie unit, offset, count))])]}, report). The POI grid is made by the caller from the tile keys."""
     pois, report = select(cache, net, on_disc, point_labels, states, progress, airports, kinds)
     missing = link(pois, tiles, chain_of)
@@ -344,20 +371,23 @@ def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airp
     groups = collections.defaultdict(list)
     for p in pois:
         groups[(p.cat, p.place, p.state)].append(p)
-    for p in nationwide(pois):
-        groups[(p.cat, *carin_search.COUNTRY)].append(p)
+    of_country = [Listing((kind, *COUNTRY), listed)
+                  for kind, listed in nationwide(pois, [(kind, where.count) for kind, where in wanted]).items()]
     lists = [Listing(gk, groups[gk]) for gk in sorted(groups)]
     # a brand's list has its own copies of the records, after everybody's lists of a category
     branded = {cat_list: [Listing(brand, [copy.copy(p) for p in cat_list.pois if p.brand == brand])
                           for brand in sorted({p.brand for p in cat_list.pois if p.brand})] for cat_list in lists}
-    in_order = lists + [b for cat_list in lists for b in branded[cat_list]]
+    in_order = of_country + lists + [b for cat_list in lists for b in branded[cat_list]]
     units = pack_units([leaf for listing in in_order for leaf in listing.leaves()], header)
-    trie = carin_search.TrieWriter(0x11, "t11")
+    trie = carin_search.TrieWriter(0x11, "t11", wanted[0][1].pin if wanted else None, room, under)
     where = {listing: trie.add(listing.trie, listing.target) for listing in in_order}
+    for listing, (_kind, place) in zip(of_country, wanted):
+        if where[listing] != (trie.units[0].key, place.offset, place.count) or place.pin != trie.units[0].pin:
+            raise RuntimeError(f"nationwide list {listing.key}: at {where[listing]}, the country record says {place}")
     links = collections.defaultdict(list)
     for cat_list in lists:
         cat, place, state = cat_list.key
-        if place or (place, state) == carin_search.COUNTRY:
+        if place:
             links[(place, state)].append((cat, where[cat_list], [(b.key, where[b]) for b in branded[cat_list]]))
     report["written"] = len(pois)
     report["home state"] = sum(1 for p in pois if states is None or p.state in states)

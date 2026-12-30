@@ -175,7 +175,8 @@ def mark_gaps(net, bans):
         others = {n: [s for s in onward[n] if s != target] for n in _around(net, left, onward)}
         _metres, way = _ways_within_reach(net, left, others, LONGEST_GAP, MOST_BETWEEN).get(entered, (0, ()))
         for s in way:
-            net.junction[s] = net.junction[s] or cn.INSIDE_JUNCTION
+            if not net.junction[s]:
+                net.put_inside_junction(s)
 
 
 def for_disc(net, restrictions, log=lambda text: None):
@@ -234,6 +235,11 @@ def _around(net, start, links, most=MOST_BETWEEN):
         edge = {far_end(net, s, n) for n in edge for s in links.get(n, ())} - seen
         seen |= edge
     return seen
+
+
+def reaches(net, links, start, end):
+    """Whether one junction is the other, or a few roads from it."""
+    return start == end or end in _around(net, start, links)
 
 
 def show_on_levels(net, bans):

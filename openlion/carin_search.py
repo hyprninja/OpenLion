@@ -1,7 +1,7 @@
 """CARiN destination search, rebuilt for new road tiles. See docs/29_vz_map_disc.md.
 
-  0x0B country trie (fixed at 0xE00, kept) -> 0x0A country record (fixed at 0x1000,
-  patched: place trie address, POI links cleared)
+  0x0B country trie (fixed at 0xE00) -> 0x0A country record (fixed at 0x1000). Both are signed, so
+  they stay as they are, and the place trie goes where they say it is (carin_country)
   0x0D place trie   entries u32 unit, u8 char, u8 leaf, u16 offset, u16 count, u16 0
   0x0C places       s0 8 B (name, flags, area name, s1 record), s1 20 B (u32 0x0F unit,
                     u16 offset, u16 count, u16 POI offset, u16 POI count, u32 tile,
@@ -19,6 +19,7 @@ Place record 0 of the first 0x0C unit is ' *': every street in the country, name
 """
 import collections
 import struct
+import zlib
 
 from . import carin
 from . import carin_layout
@@ -30,9 +31,11 @@ UNIT_BYTES = 24000          # estimate; assemble enforces the real 32 KB ceiling
 LEAF_BYTES = 20000          # a leaf heavier than this is split by the next letter
 MAX_PLACE_LEAF = 309        # the factory's longest run of places under one entry ...
 PLACE_LEAF_BYTES = 30000    # ... and what still fits in one unit
-# entries per trie unit: 32 KB for streets (0x0F), 24 KB for POIs (0x11). Places (0x0D) get the
-# same room as streets, because all four genuine discs keep that whole index in one unit
+# entries per trie unit: 32 KB for streets (0x0F), 24 KB for POIs (0x11), as many as places (0x0D) ever need
 TRIE_UNIT_ENTRIES = {0x0D: 2700, 0x0F: 2700, 0x11: 2040}
+PLACE_ENTRY_PACKED = 7          # bytes an entry of the place index takes zipped, at most (6 on our discs)
+# a place's other name, for discs whose index of places has a digit in it
+OTHER_NAMES = {"seventeen seventy": "1770"}
 
 
 def _chars(s):
@@ -74,28 +77,35 @@ class TrieUnit:
     def __init__(self, key, table):
         self.key, self.table = key, table
         self.entries = []        # (target key, char, leaf, offset, count)
+        self.under = None        # the block as it was, when other countries' entries follow ours (carin_kept)
 
     def size_bytes(self):
-        return 0x0C + 12 * len(self.entries)
+        return len(self.under) if self.under else 0x0C + 12 * len(self.entries)
 
     def logical(self, addr, unit_header):
         out = bytearray(unit_header) + struct.pack(">HH", 0x0C, len(self.entries))
         for tk, ch, leaf, off, cnt in self.entries:
             out += struct.pack(">IBBHHH", addr(tk), ch, leaf, off, cnt, 0)
+        if self.under:
+            out[0x08:0x0C] = self.under[0x08:0x0C]
+            out += self.under[len(out):]
         return bytes(out)
 
 
 class TrieWriter:
-    """Packs trie slices (sibling lists) into trie units; each slice stays in one unit."""
+    """Packs trie slices (sibling lists) into trie units; each slice stays in one unit. The first unit can be
+    given its place on the disc, the entries it has room for and what is to follow them (TrieUnit.under)."""
 
-    def __init__(self, table, prefix):
-        self.table, self.prefix = table, prefix
+    def __init__(self, table, prefix, pin=None, first_entries=None, under=None):
+        self.table, self.prefix, self.pin, self.first_entries, self.under = table, prefix, pin, first_entries, under
         self.units = []
 
     def _unit_for(self, n):
-        cap = TRIE_UNIT_ENTRIES[self.table]
+        cap = self.first_entries if len(self.units) == 1 and self.first_entries else TRIE_UNIT_ENTRIES[self.table]
         if not self.units or len(self.units[-1].entries) + n > cap:
             self.units.append(TrieUnit((self.prefix, len(self.units)), self.table))
+            if self.pin and len(self.units) == 1:
+                self.units[0].pin, self.units[0].force_zlib, self.units[0].under = self.pin, True, self.under
         return self.units[-1]
 
     def add(self, trie, leaf_target):
@@ -348,11 +358,33 @@ def collect(net, tiles):
     return streets
 
 
-def build(factory, net, tiles, labels, poi_links=None):
-    """poi_links: {(place, state): [(category, (0x11 unit, offset, count), brands)]} from carin_poi."""
+def nationwide(streets):
+    """Records of the list for the whole country: "street, suburb", and the state too where two
+    states have the same pair (none of the factory's 526,724 is there twice)."""
+    label = lambda street: f"{street[0]}, {street[1]}" if street[1] else street[0]
+    count = collections.Counter(map(label, streets))
+    return sorted((label(street), 0x0002, street[2] if count[label(street)] > 1 else "", runs)
+                  for street, runs in streets.items())
+
+
+def first_letters(rows, count):
+    """The places, (name, ...) in order, with as many different first letters as the country record says there are,
+    one being the " *" of the whole country. A place on a letter too many is still found as "street, place"."""
+    letters = collections.Counter(name[0] for name, *_rest in rows)
+    if len(letters) + 1 < count:
+        rows = rows + [(OTHER_NAMES[name], *rest) for name, *rest in rows if name in OTHER_NAMES]
+        letters = collections.Counter(name[0] for name, *_rest in rows)
+    if len(letters) + 1 < count:
+        raise RuntimeError(f"places start with {len(letters)} different letters; this disc's country record needs {count - 1}")
+    kept = {letter for letter, _places in letters.most_common(count - 1)}
+    return sorted(row for row in rows if row[0][0] in kept), sorted(row[0] for row in rows if row[0][0] not in kept)
+
+
+def build(factory, net, tiles, labels, kept, poi_links=None, progress=None):
+    """kept: carin_kept.Kept, the other countries' blocks. poi_links: {(place, state): [(category, (0x11
+    unit, offset, count), brands)]} from carin_poi."""
     poi_links = poi_links or {}
-    layout = factory.layout
-    build.country_lists = poi_links.get(COUNTRY, [])
+    layout, wanted = factory.layout, factory.demands.places
     streets = collect(net, tiles)
     by_place = collections.defaultdict(list)
     for (nm, place, state), runs in streets.items():
@@ -360,11 +392,10 @@ def build(factory, net, tiles, labels, poi_links=None):
     units = []
     trie_f = TrieWriter(0x0F, "t0f")
     # national list: "street, suburb"
-    nat = sorted(((f"{nm}, {place}" if place else nm), runs) for (nm, place, state), runs in streets.items())
-    nat_names = [n for n, _r in nat]
-    nat_recs = [(n, 0x0002, "", r) for n, r in nat]
+    nat_recs = nationwide(streets)
+    nat_names = [name for name, *_rest in nat_recs]
     run_size = 0 if layout.numbers_apart else 24
-    est = lambda r: 8 + layout.street_size + run_size * len(r[3]) + len(r[0]) + 1
+    est = lambda r: 8 + layout.street_size + run_size * len(r[3]) + len(r[0]) + len(r[2]) + 2
     nat_trie = make_trie(nat_names, 0, len(nat_names), 0, [est(r) for r in nat_recs], LEAF_BYTES)
     nat_units, nat_leaf = pack_records(nat_recs, nat_trie, 0x0E, "t0e-all", est, layout=layout)
     nat_slice = trie_f.add(nat_trie, nat_leaf)
@@ -392,69 +423,21 @@ def build(factory, net, tiles, labels, poi_links=None):
         a.next, b.prev = b.key, a.key
     if layout.numbers_apart:
         units += number_units(all_street_units)
-    place_rows.sort()
+    place_rows, left_out = first_letters(place_rows, wanted.count)
+    if left_out and progress:
+        progress(f"places left out of the list of places, one first letter too many: {', '.join(left_out)}")
     p_recs = [(" *", 0x0000, " ", (nat_slice[0], nat_slice[1], nat_slice[2], None, 0, []))]
     p_recs += [(p, 0x0002, st, (sl[0], sl[1], sl[2], tk, ro, poi_links.get((p, st), [])))
                for p, st, sl, tk, ro in place_rows]
     p_units, p_trie, p_leaf = pack_places(p_recs, layout)
     for a, b in zip(p_units, p_units[1:]):
         a.next, b.prev = b.key, a.key
-    trie_d = TrieWriter(0x0D, "t0d")
+    under = kept.without_ours(factory, wanted.address)
+    packed_room = wanted.pages * carin.PAGE - (len(zlib.compress(under, 9)) if under else 0)
+    room = min(packed_room // PLACE_ENTRY_PACKED, kept.room(wanted.address) or packed_room)
+    trie_d = TrieWriter(0x0D, "t0d", wanted.pin, room, under)
     top = trie_d.add(p_trie, p_leaf)
-    build.top = top
-    # first unit holds the top slice; the country record points at it
+    if top[1:] != (wanted.offset, wanted.count):
+        raise RuntimeError(f"the place index has {top[2]} entries at {top[1]:#x}; the country record says {wanted}")
     units = trie_d.units + p_units + trie_f.units + units
     return units
-
-
-COUNTRY = ("", "country")        # the poi_links key of the lists for the whole country
-
-
-def country_record(layout, old, trie, lists, addr):
-    """0x0A: the disc's own country record with the new place index, trie = (unit, offset, count),
-    and POI lists, [(category, (0x11 unit, offset, count), brands)], then the entry that marks
-    their end. The last word of each says where its brands start, and there are none. V19 lists
-    New Zealand too, which the new map doesn't cover, so only the first country stays."""
-    (names_at, names), (country_at, _countries) = struct.unpack_from(">HH", old, 8), struct.unpack_from(">HH", old, 0x0C)
-    names = [struct.unpack_from(">HHHH", old, names_at + 8 * k) for k in range(names)]
-    names = [name for name in names if name[3] == country_at]
-    first = layout.header + 8 * len(names)
-    lists_at = first + layout.country_size
-    strings_at = lists_at + 12 * (len(lists) + 1)
-    record, strings = bytearray(strings_at), bytearray()
-    record[:8] = old[:8]
-    struct.pack_into(">HHHH", record, 8, layout.header, len(names), first, 1)
-    for k, (text, flags, area, _country) in enumerate(names):
-        struct.pack_into(">HHHH", record, layout.header + 8 * k, strings_at + len(strings), flags, area, first)
-        strings += old[text:old.index(b"\0", text) + 1]
-    record[first:first + layout.country_size] = old[country_at:country_at + layout.country_size]
-    struct.pack_into(">IHH", record, first, addr(trie[0]), *trie[1:])
-    for at in (0x14, first + 0x18):
-        struct.pack_into(">HH", record, at, lists_at if lists else 0, len(lists))
-    for k, (category, (unit, offset, count), _brands) in enumerate(lists):
-        struct.pack_into(">IHHHH", record, lists_at + 12 * k, addr(unit), offset, count, category, strings_at)
-    if lists:
-        struct.pack_into(">H", record, strings_at - 2, strings_at)
-    return bytes(record + strings).ljust(len(old), b"\0")
-
-
-def country_index(layout, old):
-    """0x0B: which letters countries start with. As the record, only the first country's."""
-    entry = 0x0C
-    unit, letter, leaf, _at, count, _zero = struct.unpack_from(">IBBHHH", old, entry)
-    kept = struct.pack(">IBBHHH", unit, letter, leaf, layout.header, count, 0)
-    return (old[:8] + struct.pack(">HH", entry, 1) + kept).ljust(len(old), b"\0")
-
-
-def patch_fixed(factory, db, place):
-    """The country record and index: new place index and POI lists."""
-    layout, db = factory.layout, bytearray(db)
-    top_key, top_off, top_cnt = build.top
-    address = lambda key: (place[key][0] >> 8) << 8 | place[key][1]
-    old = carin.decode(bytes(db), factory.by[layout.country])
-    record = country_record(layout, old, (top_key, top_off, top_cnt), build.country_lists, address)
-    index = country_index(layout, carin.decode(bytes(db), factory.by[layout.country_index]))
-    for where, unit in ((layout.country, record), (layout.country_index, index)):
-        encoded = carin.encode_in_place(factory.by[where], unit)
-        db[where:where + len(encoded)] = encoded
-    return bytes(db)

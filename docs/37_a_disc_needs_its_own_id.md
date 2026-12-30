@@ -1,5 +1,8 @@
 # 37. The disc's ID, and what the unit remembers
 
+**Settled, 30 Dec 2026:** the number in `BIBLIOGR` is signed, so a disc with another number has a signature that doesn't fit
+([doc 43](43_what_the_discs_signature_covers.md)). Builds keep the number of the disc they are made from.
+
 **Since then:** the PC5400's own V9.80 code keeps the blocks in RAM only, so a power cut clears them, and Fresh Start 3's blank map
 is what it shows when it takes the original's index for ours ([doc 41](41_reading_the_firmware_for_what_is_left.md)).
 

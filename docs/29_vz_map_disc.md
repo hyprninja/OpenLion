@@ -1,5 +1,8 @@
 # Phase 13: The VY/VZ map disc (CARiN database)
 
+**Since then:** the `DAYTON` file is a signature over the start-up blocks, `BIBLIOGR` and some licence files. Discs that changed any of them
+were refused or broken ([doc 43](43_what_the_discs_signature_covers.md)).
+
 Date: 2026-11-16. Modules: `openlion/carin.py` (container, ISO), `carin_tile.py`, `carin_net.py`, `carin_write.py`, `carin_search.py`, `carin_iso.py`, `carin_build.py`; tests `tests/test_carin.py`, `tests/test_carin_build.py`. Source: an image (`NAV_DB.iso`) of the map disc from a VY/VZ Calais, the two models before the VE (not distributed here).
 
 ## Headline
@@ -24,7 +27,7 @@ Date: 2026-11-16. Modules: `openlion/carin.py` (container, ISO), `carin_tile.py`
 | LBA | Size | File | What it is |
 |---|---|---|---|
 | 22 | 42 | `BIBLIOGR` | Text: `CD-ID 11175`, `DB-CA-REL 27`, `SW-CA-REL 10` (needs software release 10 or later) |
-| 23 | 42 | `DAYTON` | C-IQ licensing. Left alone |
+| 23 | 42 | `DAYTON` | the disc's signature ([43](43_what_the_discs_signature_covers.md)). Left alone |
 | 24 | 719 | `ABSTRACT` | Text: build tool V2.0, 2004-01-23, source `…/CIQ/Sensis/australia/au_pa_nod_47041_20040122fcaz9.cpr`, "C-IQ 47041 (COMMERCIAL)" |
 | 25 | 873 | `COPYRIGH` | Copyright notice |
 | 26 | 689,664 | `CARINET` | TMC traffic-event texts in several languages (`carinet16s512ca.20020513`). Same unit container, tables 0x64–0x66. Not map data |

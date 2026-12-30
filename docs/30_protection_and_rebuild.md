@@ -1,5 +1,9 @@
 # Phase 14: the licensing layer, and a verified end-to-end rebuild
 
+**Since then:** this report is wrong about protection, and about why discs 3 to K failed. There is no checksum over the streets, but `DAYTON`
+is a signature over the start-up blocks, and every disc below that failed had changed one ([doc 43](43_what_the_discs_signature_covers.md)). The grid,
+address and licensing-block theories here were tested on discs with a broken signature, so they show nothing.
+
 Date: 2026-11-16. Modules: `openlion/carin.py`, `carin_iso.py`, `carin_build.py`, `osm_import.py`, `osm_names.py`. Source: the same `NAV_DB.iso` image used for [29](29_vz_map_disc.md), plus a Geofabrik extract of Victoria.
 
 This report answers the two questions [29](29_vz_map_disc.md) left open about the copy protection, and records the first rebuild produced from a fresh OSM extract outside the project's own tooling.

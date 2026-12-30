@@ -1,6 +1,6 @@
 # 33: Codec 0x0E
 
-17 Nov 2026. Code: `openlion/carin_codec_e.py`; check: `tools/carin_research/check_codec_e.py`.
+17 Nov 2026; writing it, and what the unit's own unpacker settled, 30 Dec 2026. Code: `openlion/carin_codec_e.py`; check: `tools/carin_research/check_codec_e.py`.
 
 ## Status
 
@@ -10,7 +10,9 @@
 | Name entries s14, the entry pointers of s0/s1/s2, road word +24 | **Decoded.** 5,950 of 5,950 tiles pass every tail check |
 | String text | **Decoded.** One fixed prefix code for the whole disc; all 5,950 tiles decode to exactly the stored length with a NUL before every string start (4.9 MB of text) |
 | Plain-byte output (`to_plain`) | **Done.** All 5,950 tiles unpack to plain bytes that land exactly on their header's section offsets and round-trip byte for byte through `carin_tile.parse` / `write` |
-| Street-search units (742) and background units (1,146) | Not started |
+| Writing it (`encode_street`, `pack_street`) | **Done.** All 5,950 tiles come back byte for byte from their own widths and dictionary. Our own tiles are packed this way since [doc 42](42_every_difference_from_the_original.md) |
+| Against the unit's own unpacker (V9.80, `db_pub` 0x2A48) | **The same** on 1,190 of the original's tiles, once the two corrections under "Settled by the unit" were made |
+| Street-search units (742) and background units (1,146) | Not decoded here. The unit's unpacker reads them in the emulator |
 
 It is a field-by-field bit packing, not a general compressor, and has nothing to do with
 the licensing data.
@@ -67,7 +69,7 @@ record's str2 and parent. The other two words of each record come at the end of 
 Then the closing record: the s10 group (flag, value) and the shape index (flag, value).
 They equal n10 and n7 on every tile.
 
-**3. Nodes**, s5 then s6: flags (flag; if 1: the top 11 bits of the 16-bit word), x, y,
+**3. Nodes**, s5 then s6: flags (flag; if 1: 11 bits, the high byte of the word and its low 3 bits), x, y,
 first road (W4, an index). Edge nodes add the neighbour address (32) and partner offset (16).
 
 **4. Shape points:** x, y, then 3 bits (always 0 on the 1.2 million points).
@@ -80,7 +82,7 @@ first road (W4, an index). Edge nodes add the neighbour address (32) and partner
 | dictionary | 6 entries: 5-bit length, then 7-bit ASCII characters. Unused slots hold one byte 0x41. Typical: `ali aus ern est out`, or `road ral aus der gin gui`. Often alphabetical but not always (`ark`, `ay\0`, `ghw`, ` hi` on 0x3F16A00), and an entry can hold a space or the NUL that ends a string |
 | coded text | all strings in table order, each with its NUL, `end + 1 - start` bytes in all (see "String code" below) |
 | s0 word 1 | flag 1 + `0x0000`, flag 1 + `0x000D`, flag 1 + `0x0000`: the 13 of the country record; identical on every tile |
-| per-road column | n4 + 1 flag bits, always 0 |
+| per-road column | one flag of 1, then n4 + 1 flags of 0 |
 | name entries (n14) | pointer (flag, P bits); flags high byte (flag, 8 bits); flags low 5 bits (flag, 5 bits) |
 | s2 entry words | per record, two values: flag; if 1: a delta `>> 1` in P−1 bits; 0 repeats the last delta. Values accumulate |
 | s1 entry words | per record 2 × (P−1) bits, `>> 1`, absolute |
@@ -109,16 +111,23 @@ first road (W4, an index). Edge nodes add the neighbour address (32) and partner
 - Name entries on tiles worked by hand reproduce the expected pointers and flags
   (0x200 area, 0x10 route, 0x20A second street name).
 
+## Settled by the unit
+
+Running the unit's own unpacker on the original's tiles, and writing them back, settled what the disc alone couldn't:
+
+- A node's flags are stored as the high byte and the low 3 bits. The low 3 were read 5 places too high, on about 1 junction in 200.
+- Code `110101` + 4 is a comma, not `/`. It is in 2 labels.
+- The first record of a column is always written out, even when it is 0, so no default is needed.
+- The per-road column is one flag of 1, then n4 + 1 flags of 0.
+- The unit leaves some bytes of its buffer unwritten (closing records). Ours are 0 there.
+- The original's choices of width and dictionary are good but not the best: ours come out slightly smaller.
+
 ## Guessed, not proven
 
 - That the 1-bit road field and the per-road column are flags of word +24 and the s13
   pointer. They are 0 everywhere, so the unpacked value is 0 either way.
 - Short road IDs on roads after the first: taken as absolute. Only first roads were
   checked against level 3.
-- Flag-0 on the first road's street record: taken as record 0... the default before the
-  first explicit value is not established (one record index is never written explicitly
-  in about two thirds of tiles; it is most likely 1).
-- Node flag word: only its top 11 bits are stored; the low 5 are taken as 0.
 
 ## String code
 
@@ -130,7 +139,7 @@ One prefix code, the same on every tile (18 Nov 2026):
 | `0100` `0101` `0110` `0111` | s, t, r, NUL |
 | `10000`-`10111` | space, d, g, h, i, l, n, o |
 | `110100` + 3 bits k | k = 1-6: dictionary entry k−1; k = 7: apostrophe; k = 0 never seen |
-| `110101` + 3 bits | 4: `/`, 6: `.`; others never seen |
+| `110101` + 3 bits | 4: `,`, 6: `.`; others never seen |
 | `11011` + 4 bits | digit 0-9 (10-15 never seen) |
 | `1111` + 5 bits | any letter by number, a = 1 ... z = 26 (0 and 27-31 never seen) |
 | `1100…`, `1110…` | never seen |
@@ -147,12 +156,12 @@ How it was found:
 Checks:
 - All 5,950 tiles decode to exactly `end + 1 − start` bytes, with a NUL before every
   string a record or entry points at, and no other NUL.
-- The characters used are a-z, 0-9, space, `'`, `.` and `/`.
+- The characters used are a-z, 0-9, space, `'`, `.` and a comma.
 - 99.5% of the 389,722 street-search names for these tiles appear in their tile's
   strings, and 95.7% equal the name of the road's own street record. The rest are
   route-first records (the record's first name is the route number). The 0.5% missing
   are search-only aliases (flag 0x102, mostly bridge names) and spelling variants,
-  e.g. search `bridport point,port` against the tile's `bridport point/port`.
+  or a second name.
 
 ## Plain output and the factory rules on town tiles
 
@@ -200,10 +209,10 @@ Other new measurements:
 
 ## Open
 
-1. Street-search and background units.
-2. The guesses listed above (defaults for "same as previous" on a first record, node
-   flag low bits). They give values that pass every rule above, but can't be proven
-   without a second copy of the data.
+1. Street-search and background units, for our own reader. The unit's own unpacker reads them (`db_pub` 0x2A48).
+
+The two guesses above are settled: this reader and the unit's unpacker agree on 5,912 of the 5,950 tiles. The other 38 differ in one byte,
+at +24 of the record that closes the list of roads, which the unit doesn't write.
 
 ## Picking this up
 
@@ -221,5 +230,4 @@ Tiles worked through by hand: 0x26D7800 (5 strings: `australia`, `south coast`, 
 Suggested next: **street-search and background units.** Not looked at; expect the same
 habits (explicit-or-previous, three-way coordinate deltas, this string code).
 
-What would settle the guesses: the head unit firmware (the unpacker shows the defaults for "same as previous" on a first record). The disc's CARINET file is the
-traffic-message table, not code (doc 32).
+The disc's CARINET file is the traffic-message table, not code (doc 32).

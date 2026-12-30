@@ -30,10 +30,15 @@ has no table of years, only of the releases it has been checked against: 27, 32 
 | Room before the background tables | 85.4 MB | 137.6 MB | 143.7 MB | 204.3 MB |
 | `carindb` in the image | plain | packed | packed | packed |
 
-Two fields are written as 0 because what they hold isn't known:
+Two fields are written as 0:
 
-- The last four bytes of a place record, which V12 has as 0 too.
-- The last two bytes of a release 34 street record. They are 0 in the genuine discs' nationwide list, and up to about 211 in the lists for one place.
+- The last two bytes of a release 34 street record: the number of the street's suburb within a city's list. It is 0 on the genuine discs wherever
+  the street has no suburb beside it, and on ours that is every list for one place.
+- The last four bytes of a place record on V14 and V19: the offset and length of a short run of bytes in the same block. It reads as a list of
+  small numbers, perhaps neighbouring suburbs (a guess). Every place on V12 has none, nor have 504 on V14 and 874 on V19.
+
+The signed blocks at the front settle more: where the place index and the nationwide lists are, and how many entries they have
+([doc 43](43_what_the_discs_signature_covers.md)). V19's New Zealand stays as it is ([doc 44](44_keeping_new_zealand.md)).
 
 Two rules that hold on all four discs but only bite on one:
 
@@ -98,7 +103,8 @@ All 96,329 read on V14 and V19 name a listed place. Ours have none, so a message
 ## The five discs, one by one
 
 Each was built, checked, and put through the PC5400's V9.80 code (30 December 2026). This says that the maps are sound and that this
-unit's code reads them. It doesn't say that a car with older software will: earlier discs passed here and failed in the car.
+unit's code reads them. It doesn't say that a car with older software will: earlier discs passed here and failed in the car. So did Fresh Start 9, which was
+made after these ([doc 42](42_every_difference_from_the_original.md)).
 
 | | VIC and TAS, 2004 | Australia, 2004 | Australia, 2005 (V12) | Australia, 2007 (V14) | Australia, 2012 (V19) |
 |---|---|---|---|---|---|

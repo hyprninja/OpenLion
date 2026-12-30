@@ -8,6 +8,7 @@ TileRec.logical(addr), where addr(key) gives the final address of any unit.
 import collections
 import math
 import struct
+from fractions import Fraction
 
 from . import carin_net as cn
 from . import carin_numbers
@@ -40,6 +41,11 @@ MAX_GROUP = {1: 1, 2: 2, 3: 3, 6: 4}
 LEVEL_CODE = {1: 0x0000, 2: 0x4000, 3: 0x8000, 6: 0xC000}
 HAS_NUMBERS = 0x01         # road attributes +0x1C: the road has house numbers (all 1,057,700 on the factory)
 MOTORWAY = 0x04            # ... the road is a motorway, form 0 (all 8,140 on the factory, no other road)
+# node flags, bits 8-11: what kind of junction it is on the street level (doc 42)
+JUNCTION, ROAD_END, FORK, GOES_ON = 0x0000, 0x0100, 0x0200, 0x0500
+DIVIDED = 0x4                   # road forms
+SLIP_ROADS = {0x1, 0x2, 0x3, 0x8, 0x9, 0xA}
+HALVES_APART = 75 * 256 // 360  # the halves of a divided road leave its end less than 75 degrees apart
 EDGE_NODE_FLAGS = 0x2500  # tile-edge node where one road is cut in two (98% of the factory's)
 
 
@@ -49,6 +55,27 @@ def bearing(pts):
     qx, qy = next((q for q in pts[1:] if q != pts[0]), pts[-1])
     east = (qx - x) * math.cos(math.radians(y * cn.UNIT_DEGREES))
     return int(math.degrees(math.atan2(east, qy - y)) % 360 * 256 / 360) & 0xFF
+
+
+def junction_kind(roads, arms=()):
+    """The node flag for a junction of so many roads. arms, when there are three: (class, end, bearing)
+    of each, the end being 0 if the road starts here and 1 if it ends here. Three roads are no junction to a
+    driver where a divided road becomes a two-way one: marked so at 9,811 of 9,926 on the genuine discs. All 64
+    of their slip roads that split into two are marked as forks."""
+    if roads != 3 or len(arms) != 3:
+        return {1: ROAD_END, 2: GOES_ON}.get(roads, JUNCTION)
+    coming, going = [], []
+    for road, end, heading in arms:
+        one_way = road & 0x30
+        if one_way:
+            (coming if (one_way == 0x10) == end else going).append((road & 0xF, heading))
+    if len(coming) == len(going) == 1:
+        (form, a), (other, b) = coming[0], going[0]
+        if form == other == DIVIDED and abs((a - b + 128) % 256 - 128) < HALVES_APART:
+            return GOES_ON
+    elif len(coming) == 1 and len(going) == 2 and {form for form, _heading in coming + going} <= SLIP_ROADS:
+        return FORK
+    return JUNCTION
 
 
 def length_metres(pts):
@@ -106,6 +133,11 @@ class TileRec:
         self.finest_child = None  # overview: smallest finer-level tile under this one
         self._layout = None
 
+    def arms(self, net, node):
+        """(class, end, bearing) of each road at a node, for junction_kind."""
+        return [(self.pieces[i].cls(net), end, self.pieces[i].bearing_b if end else self.pieces[i].bearing_a)
+                for i, end in self.inc[node]]
+
     def find_places(self, labels):
         """(the places in this street tile, {road: its (place, state)}). Every road has a place,
         named or not, as on all four genuine discs: without one the unit takes it for a road in
@@ -127,7 +159,7 @@ class TileRec:
                 place_of[s] = own[min(inside, key=lambda other: math.dist(middle[s], middle[other]))]
             else:
                 place_of[s] = (state, state)
-        return list(dict.fromkeys(place_of[p.seg] for p in self.pieces)), place_of
+        return sorted(set(place_of.values()), key=lambda pk: (pk[0], pk[1] or COUNTRY)), place_of
 
     # -- build the static part once (everything but addresses) ---------------------
     def prepare(self, net, labels, node_levels):
@@ -147,13 +179,15 @@ class TileRec:
         street_of = {}
         if detail:
             self.places, place_of = self.find_places(labels)
-            streets = {}
             for p in self.pieces:
                 s = p.seg
                 nm, refs = net.name[s], net.refs[s]
-                number_first = bool(nm and refs and not net.urban[s])
-                street_of[s] = streets.setdefault((nm, refs, place_of[s], number_first), len(streets))
-            self.streets = sorted(streets, key=streets.get)
+                street_of[s] = nm, refs, place_of[s], bool(nm and refs and not net.urban[s])
+            # in order of the name shown, nameless ones first (every factory tile, docs/42)
+            shown = lambda sk: sk[1][0] if sk[1] and (sk[3] or not sk[0]) else sk[0] or ""
+            self.streets = sorted(dict.fromkeys(street_of.values()), key=shown)
+            index = {sk: i for i, sk in enumerate(self.streets)}
+            street_of = {s: index[sk] for s, sk in street_of.items()}
         # order roads: by group, then street record, then segment
         grp = lambda p: net.group[p.seg]
         for p in self.pieces:
@@ -178,7 +212,9 @@ class TileRec:
         self.npos = npos
         # inner nodes: by group, then x, then y (factory: every tile)
         real.sort(key=lambda k: (ming[k], npos[k]))
-        bnd.sort(key=lambda k: min(i for i, _e in inc[k]))
+        # edge junctions: by the road cut there, then which of its cuts it is, so that two tiles
+        # list the junctions they share in the same order (every factory tile, docs/42)
+        bnd.sort(key=lambda k: k[1:])
         self.real, self.bnd, self.inc, self.ming = real, bnd, inc, ming
         self.node_levels = node_levels
         self.rel = rel
@@ -217,8 +253,8 @@ class TileRec:
                     soff[s] = len(strings)
                     strings += s.encode("ascii", "replace")[:250] + b"\0"
             self.strings, self.soff = bytes(strings), soff
-        # neighbours (by partner tile), children are set by the caller
-        self.neigh = sorted({self.bnodes[k][2] for k in bnd})
+        # neighbours in the order the edge junctions name them (docs/42), children are set by the caller
+        self.neigh = list(dict.fromkeys(self.bnodes[k][2] for k in bnd))
         t = ct.Tile(detail, (x0, y0, x0 + w, y0 + h), bytes(32))
         t.s0 = [bytes(10)] * (3 if detail else 2)
         t.s1 = [bytes(10)] * ((len(self.places) + 2) if detail else 2)
@@ -365,14 +401,12 @@ class TileRec:
 
         def flags(k, edge):
             # bits 14-15: coarsest level with a node here; 0x1000: a real junction or road
-            # end, not just a cut at a tile edge; bits 8-11: the road count at street level
-            # here (0x100 one, 0x500 two, 0 three or more), as on the factory
+            # end, not just a cut at a tile edge
             P = self.npos[k]
             level = LEVEL_CODE[self.coarsest_level(P, lvnum)]
             if edge:
                 return level | EDGE_NODE_FLAGS
-            deg = self.street_degree(P) or len(self.inc[k])
-            return level | 0x1000 | (0x0100 if deg == 1 else 0x0500 if deg == 2 else 0)
+            return level | 0x1000 | self.street_junction(P, len(self.inc[k]))
         s5 = bytearray(8 * len(self.real))
         for j, k in enumerate(self.real):
             struct.pack_into(">HHHH", s5, 8 * j, *rel(self.npos[k]), road_off(self.inc[k][0][0]), flags(k, False))
@@ -416,17 +450,18 @@ class TileRec:
         return ct.write(t, unit_header)
 
     def edge_point(self, prect):
-        """A point on the edge shared with tile prect, in this tile's units."""
+        """The point this tile gives for its neighbour prect, in this tile's units: where the line
+        between their middles leaves this tile, or the corner if that is all they share (docs/42)."""
         x0, y0, w, h = self.rect
         px, py, pw, ph = prect
-        lo_x, hi_x = max(x0, px), min(x0 + w, px + pw)
-        lo_y, hi_y = max(y0, py), min(y0 + h, py + ph)
-        mx = (lo_x + hi_x) // 2
-        my = (lo_y + hi_y) // 2
-        return (mx - x0) // cn.Q, (my - y0) // cn.Q
+        dx, dy = 2 * px + pw - 2 * x0 - w, 2 * py + ph - 2 * y0 - h      # twice middle to middle
+        if abs(dx) == w + pw and abs(dy) == h + ph:
+            return (w // cn.Q if dx > 0 else 0), (h // cn.Q if dy > 0 else 0)
+        reach = min(Fraction(size, abs(d)) for size, d in ((w, dx), (h, dy)) if d)
+        return tuple(math.floor((size + reach * d) / (2 * cn.Q) + Fraction(1, 2)) for size, d in ((w, dx), (h, dy)))
 
     partner_off = None   # set by the builder: (partner key, partner rect) -> node offset
-    street_degree = staticmethod(lambda P: 0)          # set by the builder: roads at P on the street level
+    street_junction = staticmethod(lambda P, roads: junction_kind(roads))      # set by the builder: as on the street level
     coarsest_level = staticmethod(lambda P, lv: lv)    # set by the builder
 
 

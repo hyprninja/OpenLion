@@ -17,8 +17,8 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from openlion import carin, carin_build as cb, carin_iso, carin_net as cn  # noqa: E402
-from openlion import carin_connect, carin_layout, carin_poi, carin_search as cs, carin_tile as ct  # noqa: E402
-from openlion import carin_write as cw  # noqa: E402
+from openlion import carin_codec_e, carin_connect, carin_layout, carin_poi, carin_search as cs, carin_tile as ct  # noqa: E402
+from openlion import carin_write as cw, osm_names  # noqa: E402
 import test_carin  # noqa: E402
 
 T = 0xC000          # one minimum detail tile
@@ -326,9 +326,9 @@ class Tiles(unittest.TestCase):
                 for x, y, f in nodes.values():
                     self.assertIn(f & 0xC000, (0x4000, 0x8000))
 
-    def parsed(self, net=None):
+    def parsed(self, net=None, labels=lambda s: ("testville", "test state")):
         """[(level, tile key, tile, nodes {offset: (x, y, first, flags, edge)}, roads)]."""
-        net, tiles, addr = self.build(net)
+        net, tiles, addr = self.build(net, labels)
         out = []
         for key, rec in tiles.items():
             b = rec.logical(net, addr, struct.pack(">IHH", 0, key[0] if key[0] != 6 else 0, 0))
@@ -415,6 +415,84 @@ class Tiles(unittest.TestCase):
                             joined = max(joined, count)
                     self.assertEqual(ways, [(p.length, p.bearing_a, p.bearing_b)], f"level {level}")
                 self.assertGreater(joined, 5, f"level {level}")
+
+    def test_two_tiles_list_the_junctions_they_share_in_the_same_order(self):
+        # docs/42: every one of the original's 9,598 tiles
+        shared, most = 0, 0
+        for lv, _key, t, _nodes, _roads in self.parsed(self.crossing_net(), lambda s: (f"suburb {s % 2}", "victoria")):
+            partners = collections.defaultdict(list)
+            for k in range(t.n6):
+                address, offset = struct.unpack_from(">IH", t.s6, 16 * k + 8)
+                partners[address].append(offset)
+            for offsets in partners.values():
+                self.assertEqual(offsets, sorted(offsets))
+            shared = max([shared, *map(len, partners.values())])
+            neighbours = [struct.unpack_from(">I", t.s9, 8 * k)[0] for k in range(t.n9)]
+            self.assertEqual(neighbours, list(partners), f"level {lv}")
+            most = max(most, t.n9)
+        self.assertGreater(shared, 20)
+        self.assertEqual(most, 2)
+
+    def test_places_and_street_records_are_in_alphabetical_order(self):
+        # docs/42: every one of the original's 6,454 street tiles, nameless streets first
+        labels = lambda s: (("sunbury", "yea", "altona")[s % 3], "victoria")
+        net, tiles, addr = self.build(self.crossing_net(), labels)
+        most = []
+        for key, rec in tiles.items():
+            if key[0] != 6:
+                continue
+            b = rec.logical(net, addr, struct.pack(">IHH", 0, 0, 0))
+            t = ct.parse(b, True)
+            word = lambda at: b[at:b.index(b"\0", at)] if at else b""
+            places, streets = ([word(struct.unpack_from(">H", row)[0]) for row in rows[1:-1]] for rows in (t.s1, t.s2))
+            self.assertEqual((places, streets), (sorted(places), sorted(streets)))
+            most = max(most, streets, key=len)
+            if len(streets) > 1:
+                self.assertEqual(places, [b"altona", b"sunbury", b"yea"])
+            # and every road still has its own name and place
+            seen = collections.Counter()
+            for k, p in enumerate(rec.pieces):
+                at, = struct.unpack_from(">H", t.roads, 32 * k + 26)
+                shown, _second, place = struct.unpack_from(">HHH", b, at)
+                name, refs = net.name[p.seg] or "", net.refs[p.seg]
+                self.assertEqual(word(shown).decode(), refs[0] if refs else name)
+                self.assertEqual(word(struct.unpack_from(">H", b, place)[0]).decode(), labels(p.seg)[0])
+                seen[word(shown)] += 1
+            self.assertEqual(set(seen), set(streets))
+        self.assertGreater(len(most), 20)
+        self.assertEqual(most[0], b"")                   # the one without a name
+        self.assertIn(b"a1", most)                       # led by its number out of town
+
+    def test_the_point_a_tile_gives_for_its_neighbour(self):
+        # records of the original disc: tile, neighbour, point
+        side = 0x18000
+        for tile, neighbour, point in (
+                ((0, 0, 2 * side, side), (2 * side, 0, 2 * side, side), (3072, 768)),          # same size
+                ((805931008, -187809792, 1572864, 786432), (807307264, -187023360, 196608, 196608), (20890, 12288)),
+                ((807307264, -187023360, 196608, 196608), (805931008, -187809792, 1572864, 786432), (0, 439)),
+                ((808880128, -185450496, 196608, 98304), (809076736, -185352192, 98304, 98304), (3072, 1536)),
+                ((809076736, -185352192, 98304, 98304), (808880128, -185450496, 196608, 98304), (0, 0))):
+            self.assertEqual(cw.TileRec(cn.Level(6, 0, 4, 0x180000, 0x180000, 0xC000, True, budget=1), tile).edge_point(neighbour), point)
+
+    @staticmethod
+    def crossing_net():
+        """Two groups of streets in neighbouring tiles, joined by thirty roads in no special order and
+        two of one name, with more of that name in one tile only. A last road leads on to a third tile."""
+        net = cn.Net()
+        road = lambda a, b, name, kind="residential": net.add_seg(
+            net.add_node(*P(*a)), net.add_node(*P(*b)), [], {"highway": kind, "name": name}, net.n_segs)
+        road((24576 + 3000, 12000), (2 * 24576 + 3000, 12000), "far road", "secondary")
+        road((20000, 20), (20050, 60), "high street")
+        for k in range(2):
+            road((20000, 12100 + 50 * k), (24576 + 3000, 12100 + 50 * k), "high street")
+        order = [7 * k % 30 for k in range(30)]
+        for k in order:
+            a, b = net.add_node(*P(24576 - 3000 - 40 * k, 200 + 300 * k)), net.add_node(*P(24576 + 3000, 9000 - 250 * k))
+            name = {} if k == 4 else {"name": f"road {chr(97 + k % 26)}{k}"}
+            net.add_seg(a, b, [], {"highway": "secondary" if k % 3 else "residential", **name,
+                                   **({"ref": "A1"} if k == 9 else {})}, k)
+        net.finish()
+        return net
 
     @staticmethod
     def winding_net(oneway, westward):
@@ -513,6 +591,45 @@ class Tiles(unittest.TestCase):
         self.assertEqual(cn.factory_class(0x8B01), 0x8B11)   # slip roads are one-way
 
 
+class JunctionKinds(unittest.TestCase):
+    """Bearings are 256 to the circle: 0 north, 64 east. An end is 0 where the road starts, 1 where it ends."""
+    TWO_WAY, FORWARD, BACK = 0x00, 0x10, 0x20
+    HALF, SLIP, STREET = 0x8B04, 0x8B02, 0x8B0C
+
+    def kind(self, *arms):
+        return cw.junction_kind(len(arms), arms)
+
+    def test_by_the_number_of_roads(self):
+        self.assertEqual([cw.junction_kind(n) for n in (1, 2, 3, 4)], [cw.ROAD_END, cw.GOES_ON, cw.JUNCTION, cw.JUNCTION])
+
+    def test_a_divided_road_becoming_a_two_way_one_is_no_junction(self):
+        half, street = self.HALF, self.STREET
+        for coming, going in (((half | self.FORWARD, 1), (half | self.FORWARD, 0)), ((half | self.BACK, 0), (half | self.BACK, 1))):
+            self.assertEqual(self.kind((*coming, 250), (*going, 20), (street, 0, 135)), cw.GOES_ON)      # 37 degrees, over north
+            self.assertEqual(self.kind((*coming, 250), (*going, 60), (street, 0, 160)), cw.JUNCTION)     # 93 degrees
+
+    def test_a_side_street_on_one_half_of_a_divided_road_is_a_junction(self):
+        self.assertEqual(self.kind((self.HALF | self.FORWARD, 1, 192), (self.HALF | self.FORWARD, 0, 64), (self.STREET, 0, 0)), cw.JUNCTION)
+
+    def test_a_one_way_street_beside_a_half_is_a_junction(self):
+        self.assertEqual(self.kind((self.HALF | self.FORWARD, 1, 5), (self.STREET | self.FORWARD, 0, 20), (self.STREET, 0, 135)), cw.JUNCTION)
+
+    def test_only_a_slip_road_that_splits_into_slip_roads_is_a_fork(self):
+        slip = self.SLIP | self.FORWARD
+        self.assertEqual(self.kind((slip, 1, 192), (slip, 0, 60), (slip, 0, 70)), cw.FORK)
+        self.assertEqual(self.kind((slip, 1, 192), (slip, 1, 180), (slip, 0, 70)), cw.JUNCTION)          # two that meet
+        self.assertEqual(self.kind((slip, 1, 192), (slip, 0, 60), (self.STREET | self.FORWARD, 0, 70)), cw.JUNCTION)
+
+    def test_a_zoomed_out_level_shows_the_street_levels_junction(self):
+        level, streets = types.SimpleNamespace, types.SimpleNamespace(detail=True)
+        half, two_way = self.HALF, self.STREET
+        pieces = [level(cls=lambda net, c=c: c, bearing_a=a, bearing_b=b) for c, a, b in
+                  ((half | 0x10, 0, 250), (half | 0x10, 20, 0), (two_way, 135, 0))]
+        street = level(level=streets, npos={"n": (5, 5)}, inc={"n": [(0, 1), (1, 0), (2, 0)]}, pieces=pieces)
+        street.arms = lambda net, node: cw.TileRec.arms(street, net, node)
+        self.assertEqual(cb.street_junctions(None, {(6, "here"): street, (1, "here"): level(npos={"n": (5, 5)})}), {(5, 5): cw.GOES_ON})
+
+
 class Chains(unittest.TestCase):
     def test_no_road_dropped(self):
         # a ring of 70 same-class roads: the 64-road cap and the ring rule both stop the
@@ -605,6 +722,20 @@ class Network(unittest.TestCase):
                                                   self.way(2, (102, size, size), (51, 900, 900))])
             self.assertEqual(collections.Counter(net.junction), {due: 4, 0: 2})
 
+    def test_a_link_inside_a_junction_is_an_ordinary_road(self):
+        # 2 of the original's 75,491 roads inside junctions have a slip road's form
+        one = dict(highway="primary", oneway="yes")
+        def link(width):
+            net = cn.build_net([
+                self.way(1, (1, -900, 0), (2, 0, 0), **one), self.way(2, (2, 0, 0), (3, 900, 0), **one),
+                self.way(3, (4, 900, width), (5, 0, width), **one), self.way(4, (5, 0, width), (6, -900, width), **one),
+                self.way(5, (2, 0, 0), (5, 0, width), highway="primary_link", oneway="yes"),
+                self.way(6, (5, 0, width), (7, 500, 500), highway="primary_link", oneway="yes")])       # the ramp goes on
+            s = net.way.index(5)
+            return net.junction[s], net.cls[s] & 0x3F, net.x24[s]
+        self.assertEqual(link(20), (cn.INSIDE_JUNCTION, 0x1B, 0))
+        self.assertEqual(link(300), (0, 0x1A, 0x300))
+
     def test_roundabouts_are_ordinary_roads_not_divided_ones(self):
         # none of the factory's 48,009 roundabout roads has the divided-road form 4
         square = [(0, 0), (40, 0), (40, 40), (0, 40)]
@@ -681,6 +812,19 @@ class Network(unittest.TestCase):
         self.assertEqual({net.cls[s] for s in boats}, {0x030E})
         self.assertEqual({net.name[s] for s in boats}, {""})
         self.assertEqual(len(self.pieces(net, 4)), 1)
+
+    def test_only_a_ferry_the_main_roads_need_is_in_the_top_group(self):
+        # Tasmania's joins two networks of main roads; the other goes to an island that has none
+        towns = [self.way(k, *((k * 10 + j, x + 4000 * j, y) for j in range(6)), highway=road)
+                 for k, (x, y, road) in enumerate([(-20000, 0, "primary"), (10000, 0, "primary"), (0, 60000, "residential")], 1)]
+        towns += [self.way(k * 10 + j, (k * 10 + j, x + 4000 * j, y), (k * 100 + j, x + 4000 * j, y - 400), highway="residential")
+                  for k, (x, y) in enumerate([(-20000, 0), (10000, 0), (0, 60000)], 1) for j in range(6)]
+        net = cn.build_net(towns, ferries=[self.ferry((15, 0, 0), (20, 10000, 0)),
+                                           self.way(901, (15, 0, 0), (30, 0, 60000), highway=None, route="ferry")])
+        net.bans = []
+        cb.join_up(net, lambda s: ("", ""), None)
+        groups = {"tasmania" if net.x[net.a[s]] - net.x[net.b[s]] else "island": net.group[s] for s in range(net.n_segs) if net.hw[s] == cn.FERRY}
+        self.assertEqual(groups, {"tasmania": 0, "island": cn.LEAST_GROUP})
 
     def test_ferry_skips_a_terminal_road_cut_off_from_the_town(self):
         # Devonport: the ferry ends on a boarding lane that joins no other road on the disc
@@ -792,6 +936,24 @@ class Network(unittest.TestCase):
         carin_connect.join_levels(net)
         self.assertLessEqual(max(net.group), 1)
 
+    def test_a_zoomed_out_road_takes_in_the_short_ones_inside_junctions(self):
+        # 756 of 756 on the original: one road, marked as an ordinary one
+        one = dict(highway="primary", maxspeed="80")
+        ways = [self.way(1, (1, -5000, 0), (2, 0, 0), **one), self.way(2, (2, 0, 0), (3, 20, 0), **one),
+                self.way(3, (3, 20, 0), (4, 5000, 0), **one), self.way(4, (2, 0, 0), (5, 0, 900)), self.way(5, (3, 20, 0), (6, 20, 900))]
+        net = cn.build_net(ways)
+        net.put_inside_junction(net.way.index(2))
+        labels = lambda s: ("", "")
+        _levels, tiles, node_levels = cb.build_levels(net, labels, FakeFactory())
+        kinds = collections.defaultdict(list)
+        for (level, _rect), rec in tiles.items():
+            rec.prepare(net, labels, node_levels)
+            rec.partner_off = lambda key, rect: 0
+            t = ct.parse(rec.logical(net, lambda key: 0x101, bytes(8)), level == 6)
+            size = ct.road_size(level == 6)
+            kinds[level] += [t.roads[size * k + 17] & 0xF for k in range(t.nroads)]
+        self.assertEqual({level: sorted(found) for level, found in kinds.items()}, {6: [0, 0, 0, 0, 9], 3: [0], 2: [0], 1: [0]})
+
     def test_a_road_s_group_follows_its_rank(self):
         # as on the genuine discs: the planner drives group 0 at 63 km/h in town and the rest at 28,
         # and only searches the zoomed-out levels (0-1 on level 1, 0-2 on level 2, 0-3 on level 3)
@@ -809,6 +971,24 @@ class Network(unittest.TestCase):
             net = cn.build_net([self.way(1, (1, 0, 0), (2, 9000, 0), highway="primary", **tags)])
             self.assertEqual((limit, net.group), (limit, [group]))
         self.assertEqual(cn.road_group({"highway": "primary"}, True), 2)        # no limit given, in a built-up area
+
+    def test_a_turning_lane_is_an_ordinary_street(self):
+        # round Melbourne OSM has 4,452 links under 200 m away from the freeways, and 40 longer; the
+        # original has 34 slip roads there, and its turning lanes are one-way streets of group 4
+        def lane(corner, *also, kind="primary", length=900):
+            road = lambda k, *nodes: self.way(k, *nodes, highway=kind, oneway="yes")
+            net = cn.build_net([road(1, (1, -length, 0), (2, 0, 0)), road(2, (2, 0, 0), (3, length, 0)),
+                                road(3, (4, corner, length), (5, corner, corner)), road(4, (5, corner, corner), (6, corner, -length)),
+                                self.way(5, (2, 0, 0), (5, corner, corner), highway="primary_link", oneway="yes")] + list(also))
+            s = net.way.index(5)
+            return net.group[s], net.cls[s] & 0x3F, net.x24[s]
+        self.assertEqual(lane(60), (4, 0x1B, 0))
+        self.assertEqual(lane(300), (2, 0x1A, 0x300))
+        self.assertEqual(lane(60, kind="motorway"), (0, 0x13, 0x300))
+        self.assertEqual(lane(20, kind="motorway", length=30), (0, 0x13, 0x300))
+        # one piece of a longer ramp isn't a turning lane
+        more = self.way(6, (5, 60, 60), (7, 400, 400), highway="primary_link", oneway="yes")
+        self.assertEqual(lane(60, more), (2, 0x1A, 0x300))
 
     def test_a_ramp_from_freeway_to_freeway_is_as_important_as_they_are(self):
         freeway = lambda k, *nodes: self.way(k, *nodes, highway="motorway", oneway="yes")
@@ -1115,6 +1295,34 @@ class Placing(unittest.TestCase):
             self.assertLessEqual(placed, {(u.off, u.pages) for u in units})
 
 
+class StreetPacking(unittest.TestCase):
+    """Street tiles are packed as on every genuine disc, and left plain where that saves no page (docs/33)."""
+
+    def build(self, sizes):
+        import test_carin_codec_e
+        page = carin.PAGE
+        head = struct.pack(">IHH", 1, 0x12, 0).ljust(page, b"\0")
+        db = head + struct.pack(">IHH", 99 * page | 1, 0x14, 0).ljust(page, b"\0")
+        plain = [test_carin_codec_e.tile(pages=n) for n in sizes]
+        us = [cb.Blob(("t", i), 0, lambda addr, h, b=b: h + b[8:], len(b)) for i, b in enumerate(plain)]
+        for u in us:
+            u.street = True
+        factory = types.SimpleNamespace(db=db, by={0: carin.units(head)[0]})
+        new, place = cb.assemble(factory, us, [], page)
+        return plain, {u.off: u for u in carin.units(new[:max(o + p * page for o, p in place.values())])}, new, place
+
+    def test_a_street_tile_is_packed_the_originals_way(self):
+        plain, units, new, place = self.build([48, 8, 2, 1])
+        for i, b in enumerate(plain):
+            u = units[place[("t", i)][0]]
+            if len(b) == carin.PAGE:
+                self.assertEqual((u.codec, u.pages), (carin.STORED, 1))
+                continue
+            self.assertEqual((u.codec, u.logical), (carin.CODEC_E, len(b) // carin.PAGE))
+            raw = new[u.off:u.off + u.size]
+            self.assertEqual(carin_codec_e.to_plain(carin_codec_e.decode_street(raw, u.logical), b[:8]).ljust(len(b), b"\0"), b)
+
+
 class Traffic(unittest.TestCase):
     """Later discs list the places traffic messages speak of, each with the address of the street
     tile it is on. Our tiles are elsewhere, so a place must point at none (docs/41)."""
@@ -1152,6 +1360,14 @@ class Traffic(unittest.TestCase):
                 if u.table != 0x17:
                     self.assertEqual(new[u.off:u.off + u.size], db[u.off:u.off + u.size])
 
+    def test_a_traffic_place_keeps_a_street_tile_that_stays(self):
+        """New Zealand's, on V19."""
+        db, logical = self.disc(carin.ZLIB)
+        for kept, there in (({0x07CAE600}, True), ({0x07CAE800}, False)):
+            new = cb.unlink_traffic(db, self.SIZE, kept)
+            traffic = carin.decode(new, next(u for u in carin.units(new) if u.table == 0x17))
+            self.assertEqual(traffic[8:] == logical[8:], there)
+
     def test_a_disc_without_traffic_places_is_untouched(self):
         db = struct.pack(">IHH", 1, 0x12, 0).ljust(carin.PAGE, b"\0")
         self.assertEqual(cb.unlink_traffic(db, self.SIZE), db)
@@ -1188,6 +1404,21 @@ class CrowdedCell(unittest.TestCase):
 
 
 class PlaceSearch(unittest.TestCase):
+    def test_a_place_name_has_no_full_stop(self):
+        # none on the original has one
+        ring = [(14470000, -3780000), (14490000, -3780000), (14490000, -3750000), (14470000, -3750000)]
+        box = lambda name, level: osm_names.Area(level, name, None, [(ring, [])], level)
+        labels = cb.make_labels(tiny_net(), [box("No. 4 Branch", 9), box("Queensland", 4)])
+        self.assertEqual(labels.point(14480000, -3767000), ("no 4 branch", "queensland"))
+
+    def test_a_street_and_suburb_in_two_states_say_which(self):
+        # none of the 526,724 entries of the original's nationwide list is there twice
+        streets = {("arcadia road", "arcadia", "victoria"): ["v"], ("arcadia road", "arcadia", "new south wales"): ["n"],
+                   ("arcadia road", "yea", "victoria"): ["y"], ("abbey road", "", ""): ["a"]}
+        self.assertEqual(cs.nationwide(streets), [
+            ("abbey road", 2, "", ["a"]), ("arcadia road, arcadia", 2, "new south wales", ["n"]),
+            ("arcadia road, arcadia", 2, "victoria", ["v"]), ("arcadia road, yea", 2, "", ["y"])])
+
     def test_place_index_stays_in_one_unit(self):
         # genuine discs keep it whole however big it gets: 93 entries in 2004, 836 in 2012
         names = sorted(a + b + c for a in "abcdefghij" for b in "abcdefghij" for c in "abcdefgh" for _ in range(9))
@@ -1214,16 +1445,21 @@ class OverflowOrder(unittest.TestCase):
 
 
 class NationwideList(unittest.TestCase):
-    """The factory's country record lists airports nationwide, beside each suburb's own POIs."""
+    """Airports, which the country record lists for the whole country, and what a place's record says."""
 
-    def test_airports_are_listed_a_second_time_for_the_whole_country(self):
-        airport = carin_poi.Poi(cat=0x34, name="perth airport", place="perth airport", state="western australia",
-                                national=True)
-        cafe = carin_poi.Poi(cat=0x16, name="cafe", place="perth", state="western australia")
-        airstrip = carin_poi.Poi(cat=0x34, name="cobra station airstrip", place="mount augustus")
-        listed = carin_poi.nationwide([cafe, airstrip, airport])
-        self.assertEqual([(p.cat, p.name, p.place) for p in listed], [(0x34, "perth airport", "perth airport")])
-        self.assertIsNot(listed[0], airport)        # its own record: a list is one unbroken run
+    def test_a_place_in_a_list_names_its_suburb_only_when_the_town_is_another(self):
+        # the original never gives the same name twice: 140,224 records
+        unit = carin_poi.PoiUnit(("poi", 0))
+        for place, city in (("moe", "moe"), ("melbourne cbd", "melbourne")):
+            unit.pois.append(carin_poi.Poi(cat=0x16, name="cafe", place=place, city=city, state="victoria", x=1, y=2,
+                                           link=("tile", 40), side=0))
+        raw = unit.logical(lambda key: 0x5501, bytes(8))
+        word = lambda at: raw[at:raw.index(b"\0", at)] if at else b""
+        first, count = struct.unpack_from(">HH", raw, 8)
+        records = [struct.unpack_from(">HHHH", raw, first + 8 * k) for k in range(count)]
+        self.assertEqual([word(suburb) for _name, _flags, suburb, _details in records], [b"", b"melbourne cbd"])
+        towns = [struct.unpack_from(">H", raw, details + 16)[0] for *_name, details in records]
+        self.assertEqual([word(town) for town in towns], [b"moe", b"melbourne"])
 
     X, Y = 14480000, -3767000
     Points = Network.Points
@@ -1234,14 +1470,23 @@ class NationwideList(unittest.TestCase):
         pois = pois or [(26, self.X, self.Y, {"name": "Melbourne Airport"})]
         found, dropped = carin_poi.select(pois, net, lambda s: True, lambda x, y: ("", ""), None,
                                           airports=({"melbourne airport"}, terminals))
-        return [(p.name, p.x, p.national) for p in found], dropped
+        return [(p.name, p.x, p.terminal) for p in found], dropped
+
+    def test_every_place_has_a_town(self):
+        # one outside every suburb is in its state, as every one of the original's 137,196 has a town
+        net = cn.build_net([Network.way(self, 1, (1, 0, 0), (2, 0, 500), name="cotter road")])
+        cafe = [(iq, self.X, self.Y, {"name": "Cafe"}) for iq in carin_poi.CATEGORY]
+        for place, town in ((("", "victoria"), "victoria"), (("yea", "victoria"), "yea")):
+            found, _dropped = carin_poi.select(cafe, net, lambda s: True, lambda x, y: place, None)
+            self.assertGreater(len(found), 1)
+            self.assertEqual({p.city for p in found}, {town})
 
     def test_a_major_airport_is_at_its_largest_terminal(self):
         x, _y = cn.to_carin(self.X + 1650, self.Y + 100)
         small, large = (self.X + 1690, self.Y + 400, 10), (self.X + 1650, self.Y + 100, 90)
         elsewhere = (self.X + 90000, self.Y, 900)
         found, _dropped = self.airports([small, large, elsewhere])
-        self.assertEqual(found, [("melbourne airport", x, True)])
+        self.assertEqual(found, [("melbourne airport", x, 90)])
 
     def test_an_airport_mapped_twice_is_listed_once(self):
         twice = [(26, self.X + k, self.Y, {"name": "Melbourne Airport"}) for k in (0, 800)]
@@ -1256,63 +1501,14 @@ class NationwideList(unittest.TestCase):
         # Moorabbin: kept where OSM has it, but not one of the country's main airports
         field = [(26, self.X + 1300, self.Y, {"name": "Melbourne Airport"})]
         x, _y = cn.to_carin(self.X + 1300, self.Y)
-        self.assertEqual(self.airports([], field)[0], [("melbourne airport", x, False)])
+        self.assertEqual(self.airports([], field)[0], [("melbourne airport", x, 0)])
 
     def test_an_airstrip_stays_where_it_is(self):
         strip = [(26, self.X + 1690, self.Y, {"name": "Tooradin Airstrip"})]
         x, _y = cn.to_carin(self.X + 1690, self.Y)
-        self.assertEqual(self.airports([(self.X + 1650, self.Y, 90)], strip)[0], [("tooradin airstrip", x, False)])
-
-    def test_country_record_layout(self):
-        # as on the factory: count and offset twice, 12 bytes a list, then an entry that only
-        # says where the last list's brands end (none: they start and end at the strings)
-        old = country_unit(carin_layout.ORIGINAL)
-        trie = (("index",), 12, 27)
-        lists = [(0x34, ("unit", 24, 8), []), (0x3C, ("unit", 120, 1), [])]
-        address = {("index",): 0x1202, "unit": 0x01DB2812}.get
-        record = cs.country_record(carin_layout.ORIGINAL, old, trie, lists, address)
-        self.assertEqual(len(record), len(old))
-        self.assertEqual(struct.unpack_from(">IHH", record, 0x30), (0x1202, 12, 27))
-        self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0x5C, 2))
-        self.assertEqual(struct.unpack_from(">HH", record, 0x48), (0x5C, 2))
-        self.assertEqual(record[0x5C:0x68].hex(), "01db28120018000800340080")
-        self.assertEqual(record[0x74:0x80].hex(), "000000000000000000000080")
-        self.assertEqual(record[0x80:].rstrip(b"\0"), b"australia")
-        self.assertEqual(struct.unpack_from(">H", record, 0x28)[0], 0x80)
-        record = cs.country_record(carin_layout.ORIGINAL, old, trie, [], address)
-        self.assertEqual(struct.unpack_from(">HH", record, 0x14), (0, 0))
-        self.assertEqual(struct.unpack_from(">HH", record, 0x48), (0, 0))
-
-    def test_a_country_the_map_does_not_cover_goes(self):
-        # V19 lists New Zealand after Australia, each under its name in several languages
-        layout = LATER
-        old = country_unit(layout, ("australia", "australie"), ("new zealand",))
-        record = cs.country_record(layout, old, (("index",), 12, 27), [], lambda key: 0x1402)
-        (names, count), (country, countries) = struct.unpack_from(">HH", record, 8), struct.unpack_from(">HH", record, 12)
-        self.assertEqual((names, count, country, countries), (0x30, 2, 0x40, 1))
-        text = [struct.unpack_from(">H", record, names + 8 * k)[0] for k in range(count)]
-        self.assertEqual([record[t:record.index(b"\0", t)] for t in text], [b"australia", b"australie"])
-        index = b"unithead" + struct.pack(">HH", 12, 2) + struct.pack(">IBBHHHIBBHHH", 0x1201, 97, 1, 0x30, 2, 0,
-                                                                     0x1201, 110, 1, 0x40, 1, 0)
-        kept = cs.country_index(layout, index.ljust(512, b"\0"))
-        self.assertEqual(kept.rstrip(b"\0"), (index[:8] + struct.pack(">HH", 12, 1) + index[12:24]).rstrip(b"\0"))
-
+        self.assertEqual(self.airports([(self.X + 1650, self.Y, 90)], strip)[0], [("tooradin airstrip", x, 0)])
 
 LATER = dataclasses.replace(carin_layout.ORIGINAL, header=0x30, place_size=24, country_size=56, street_size=8, numbers_apart=True)
-
-
-def country_unit(layout, *countries):
-    """A country record as on a disc: each country under its names."""
-    countries = countries or (("australia",),)
-    names = [(name, k) for k, group in enumerate(countries) for name in group]
-    first = layout.header + 8 * len(names)
-    strings_at = first + layout.country_size * len(countries)
-    head, strings = bytearray(b"unithead".ljust(layout.header, b"\0")), b""
-    struct.pack_into(">HHHH", head, 8, layout.header, len(names), first, len(countries))
-    for name, k in names:
-        head += struct.pack(">HHHH", strings_at + len(strings), 2, 0, first + layout.country_size * k)
-        strings += name.encode() + b"\0"
-    return bytes(head + bytes(layout.country_size * len(countries)) + strings).ljust(512, b"\0")
 
 
 class LaterLayout(unittest.TestCase):
@@ -1438,6 +1634,27 @@ class Iso(unittest.TestCase):
         self.assertEqual(files["/carindb"], bigger)
         self.assertEqual(files["/DAYTON"], b"\x00\x2a" + bytes(40))
 
+    def test_a_map_that_grows_takes_every_pointer_along(self):
+        db, S = test_carin.sample_db(), 2048
+        img = bytearray(test_carin.iso_with([(b"carindb", db), (b"TPD", bytes(40))]))
+        moved = next(f.lba for f in carin.iso_files(bytes(img)) if f.path == "/TPD")
+        table = lambda order: b"".join(struct.pack(f"{order}BBIH", len(name), 0, lba, 1) + name + bytes(len(name) & 1)
+                                       for name, lba in ((b"\0", 21), (b"TPD", moved)))
+        for sector, order in ((18, "<"), (19, ">")):
+            img[sector * S:sector * S + len(table(order))] = table(order)
+        carin_iso._both32(img, 16 * S + 80, len(img) // S)
+        carin_iso._both32(img, 16 * S + 132, len(table("<")))
+        struct.pack_into("<I", img, 16 * S + 140, 18)
+        struct.pack_into(">I", img, 16 * S + 148, 19)
+        img[17 * S:18 * S] = img[16 * S:17 * S]                     # the second copy of the descriptor
+        out = carin_iso.replace_db(bytes(img), db + bytes(5 * S))
+        moved += 5
+        self.assertEqual(next(f.lba for f in carin.iso_files(out) if f.path == "/TPD"), moved)
+        for sector, order in ((18, "<"), (19, ">")):
+            self.assertEqual(out[sector * S:sector * S + len(table(order))], table(order))
+        for descriptor in (16, 17):
+            self.assertEqual(struct.unpack_from("<I", out, descriptor * S + 80)[0], len(out) // S)
+
     def test_a_packed_map_is_packed_again(self):
         db = test_carin.sample_db()
         img = test_carin.iso_with([(b"carindb", carin.pack_db(db)), (b"DAYTON", b"\x00\x2a" + bytes(40))])
@@ -1447,6 +1664,20 @@ class Iso(unittest.TestCase):
             self.assertEqual(files["/carindb"][:4], carin.PACKED_DB_MARK)
             self.assertEqual(carin.read_db(out)[1], new)
             self.assertEqual(files["/DAYTON"], b"\x00\x2a" + bytes(40))
+
+    def test_a_map_that_packs_smaller_moves_no_other_file(self):
+        """A unit that still has the last disc's directory in memory finds every file of this one."""
+        db = test_carin.sample_db() + bytes(range(256)) * 400
+        img = bytearray(test_carin.iso_with([(b"carindb", carin.pack_db(db + os.urandom(40000))), (b"DAYTON", b"\x00\x2a" + bytes(40))]))
+        carin_iso._both32(img, 16 * 2048 + 80, len(img) // 2048)      # the volume's size
+        img = bytes(img)
+        out = carin_iso.replace_db(img, db)
+        before, after = ({f.path: (f.lba, f.size) for f in carin.iso_files(i)} for i in (img, out))
+        self.assertLess(after["/carindb"][1], before["/carindb"][1])
+        self.assertEqual((after["/DAYTON"], len(out)), (before["/DAYTON"], len(img)))
+        self.assertEqual(carin.read_db(out)[1], db)
+        lba, size = after["/carindb"]
+        self.assertEqual(out[lba * 2048 + size:after["/DAYTON"][0] * 2048].strip(b"\0"), b"")
 
     def disc(self, text=b"CD-ID  11175\rDB-CA-REL  27\rBSW-CA-REL 10\r\n"):
         return test_carin.iso_with([(b"BIBLIOGR", text), (b"DAYTON", b"CD-ID  11175"), (b"carindb", test_carin.sample_db())])

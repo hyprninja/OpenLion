@@ -1,5 +1,8 @@
 # 36. Our discs run through the unit's own code
 
+**Since then:** the car results below come from discs whose signature no longer fitted ([doc 43](43_what_the_discs_signature_covers.md)),
+so they don't show what the unit makes of our streets.
+
 There is no program on the disc to check a map with. VDO's firmware for BMW's RoadRunner unit
 reads the same family of database, and [OpenCarin](https://github.com/fdemusso/OpenCarin) has an emulator
 that runs single functions of it. `V_2_RR_0101`, file `bsw2`, was run on the original disc, on

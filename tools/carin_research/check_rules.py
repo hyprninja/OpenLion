@@ -15,7 +15,8 @@ import struct
 import sys
 
 from common import Disc, Tile, carin
-from openlion import carin_codec_e as ce
+from openlion import carin_codec_e as ce, carin_country
+from openlion.carin_write import FORK, JUNCTION, junction_kind
 from openlion.carin_layout import NUMBER_TABLE
 
 LIMITS = {0: 253, 3: 34, 2: 54, 1: 67}         # factory's longest road, shape points
@@ -44,6 +45,10 @@ BRANDED = (0x0C, 0x15, 0x3C, 0x0B)              # place categories with brands (
 LENGTH_SAMPLE = 5000                            # zoomed-out roads followed on the street level, a level
 LENGTH_SLACK = 60                               # metres past the stored length to look
 ON_THE_ROAD = 2 / 0.02                          # 2 m: no telling which side a place is on
+
+
+def text(b, at):
+    return b[at:b.index(b"\0", at)]
 
 
 class U:
@@ -154,6 +159,45 @@ def load_tiles(d):
             b = carin.decode(d.db, u)
         out.append(Tile(U(u.off, u.table), b))
     return out
+
+
+def neighbour_point(box, other):
+    """Where the line between the middles of two touching tiles leaves the first, in its units;
+    the corner if that is all they share."""
+    size = [box[2] - box[0], box[3] - box[1]]
+    away = [(other[k] + other[k + 2] - box[k] - box[k + 2]) / 2 for k in (0, 1)]
+    if all(other[k] in (box[k + 2], box[k] - other[k + 2] + other[k]) for k in (0, 1)):
+        return [size[k] / 64 if away[k] > 0 else 0 for k in (0, 1)]
+    reach = min(size[k] / 2 / abs(away[k]) for k in (0, 1) if away[k])
+    return [(size[k] / 2 + reach * away[k]) / 64 for k in (0, 1)]
+
+
+def check_order(tiles, by, rule):
+    """The order of the lists in a road tile (docs/42)."""
+    for m in tiles:
+        where, level = hex(m.u.off), "street" if m.L == 0 else "zoomed out"
+        partners = collections.defaultdict(list)
+        for off in sorted(o for o, nd in m.nodes.items() if nd["edge"]):
+            partners[m.nodes[off]["nb"]].append(m.nodes[off]["po"])
+        rule(f"{level}: edge junctions to one neighbour in the same order in both tiles",
+             all(offsets == sorted(offsets) for offsets in partners.values()), where)
+        neighbours = [struct.unpack_from(">IHH", m.b, m.offs[9] + 8 * k) for k in range(m.t.n9)]
+        rule(f"{level}: neighbours in the order the edge junctions name them",
+             [n[0] for n in neighbours] == list(partners), where)
+        for address, x, y in neighbours:
+            px, py = neighbour_point(m.bbox, by[address >> 8 << 8].bbox)
+            rule(f"{level}: neighbour's point where the line between the middles leaves the tile (~99.9%)",
+                 abs(x - px) <= 0.5 and abs(y - py) <= 0.5, where)
+        if m.L:
+            continue
+        names = {}
+        for section, count in ((1, len(m.t.s1)), (2, len(m.t.s2))):
+            rows = [struct.unpack_from(">HH", m.b, m.offs[section] + 10 * k) for k in range(1, count - 1)]
+            names[section] = [tuple(text(m.b, at) if at else b"" for at in row) for row in rows]
+        rule("street: places in alphabetical order, each one once",
+             names[1] == sorted(set(names[1])), where)
+        rule("street: street records in alphabetical order, nameless ones first",
+             names[2] == sorted(names[2]), where)
 
 
 def check_bans(tiles, by, rule):
@@ -317,7 +361,6 @@ def check_grids(d, rule):
 
 def check_places(d, by, rule):
     """Place lists, brands and the side of the road (doc 35)."""
-    text = lambda b, at: b[at:b.index(b"\0", at)]
     units = collections.defaultdict(list)
     for u in d.units:
         if u.table in (0x06, 0x0C, 0x10) and u.codec != carin.CODEC_E:
@@ -346,6 +389,13 @@ def check_places(d, by, rule):
             rule("map places: brand names follow the records in order of first use", brand == end, hex(u.off))
             end = brand + len(text(b, brand)) + 1
     for u, b in units[0x10]:
+        listed, count = struct.unpack_from(">HH", b, 8)
+        for k in range(count):
+            _name, _flags, suburb, details = struct.unpack_from(">HHHH", b, listed + 8 * k)
+            town, = struct.unpack_from(">H", b, details + 16)
+            rule("places: every one has a town", town > 0, hex(u.off))
+            rule("places: the list gives the suburb only where it isn't the town",
+                 not suburb or text(b, suburb) != text(b, town), hex(u.off))
         details, count = struct.unpack_from(">HH", b, 0x0C)
         for k in range(count):
             x, y, link, links = struct.unpack_from(">iiHH", b, details + 40 * k)
@@ -375,6 +425,15 @@ def disc_numbers(img):
     return [int(n) for place in places for n in re.findall(rb"(?:MAPCD_|CD-ID +)(\d{5})", place)]
 
 
+def demanded_lists(d):
+    """(name, slice, table) of each index the country record speaks of."""
+    demands = carin_country.Demands.of(d.layout, carin.decode(d.db, d.by[d.layout.country]))
+    for places, lists in ((demands.places, demands.lists), *demands.others):
+        yield "place index", places, 0x0D
+        for _kind, where in lists:
+            yield "nationwide list", where, 0x11
+
+
 def check(path):
     d = Disc(path)
     R = collections.defaultdict(lambda: [0, 0])
@@ -387,24 +446,28 @@ def check(path):
             ex[name] = where
     numbers_on_disc = disc_numbers(d.img)
     rule("disc number is a genuine disc's everywhere (doc 37)", numbers_on_disc in GENUINE_NUMBERS)
-    rule("place index is one unit (doc 39)", sum(u.table == 0x0D for u in d.units) == 1)
+    for name, listed, table in demanded_lists(d):
+        rule(f"{name}: where the signed country record says (doc 43)", (listed.address, listed.pages, table) in
+             {(u.off, u.pages, u.table) for u in d.units}, hex(listed.address))
     tiles = load_tiles(d)
     by = {m.u.off: m for m in tiles}
     lvname = lambda m: "street" if m.L == 0 else f"level {m.L}"
-    # positions of nodes per level, and the street-level road count at each position
+    # positions of nodes per level, and the kind of junction on the street level at each position
     pos = {L: set() for L in range(4)}
-    sdeg = collections.Counter()
+    roads_at, kinds = collections.Counter(), {}
     for m in tiles:
-        inc = collections.Counter()
+        inc, at_node = collections.Counter(), collections.defaultdict(list)
         for r in m.roads:
-            inc[r["A"]] += 1
-            inc[r["B"]] += 1
+            for o, end, bearing in ((r["A"], 0, r["rid"] >> 8 & 0xFF), (r["B"], 1, r["rid"] & 0xFF)):
+                inc[o] += 1
+                at_node[o].append((r["cls"], end, bearing))
         m.inc = inc
         for o, nd in m.nodes.items():
             P = m.abs(nd["x"], nd["y"])
             pos[m.L].add(P)
             if m.L == 0:
-                sdeg[P] += inc[o]
+                roads_at[P] += inc[o]
+                kinds[P] = junction_kind(roads_at[P], at_node[o])
     order = {0: [3, 2, 1], 3: [2, 1], 2: [1], 1: []}
     for m in tiles:
         L, where = m.L, hex(m.u.off)
@@ -423,6 +486,10 @@ def check(path):
             halves = lambda no: sum(o is not r and o["cls"] & 0xF == 4 and o["cls"] & 0x30 != 0 for o in at_node[no])
             if L == 0 and r["rid"] >> 16 < 50 and not (a["edge"] or b["edge"]) and min(halves(r["A"]), halves(r["B"])) >= 2:
                 rule("short road between divided roads has junction type 9 (~99%)", r["fl"] & 0xF == 9, where)
+            if r["fl"] & 0xF == 9:
+                rule("roads inside junctions aren't slip roads (all but 3)", r["cls"] & 0xF not in SLIP, where)
+            if r["fl"] & 0xF == 5 and L == 0:
+                rule("small roundabouts have no house numbers", r["attr"] & 1 == 0, where)
             if r["fl"] & 0xF in (5, 6):
                 rule("roundabouts are ordinary roads (form 0xB or 0xC)", r["cls"] & 0xF in (0xB, 0xC), where)
             if L == 0:
@@ -472,10 +539,9 @@ def check(path):
             if L == 2:
                 rule("level 2 node is also a level 3 node", P in pos[3], where)
             lo = nd["f"] & 0x0F00
-            if lo in (0, 0x100, 0x500) and P in sdeg:
-                dg = sdeg[P]
-                rule("junction-type bits match the street-level road count (~97%)",
-                     lo == (0x100 if dg == 1 else 0x500 if dg == 2 else 0), where)
+            if P in kinds:              # the genuine discs have more forks than a rule was found for (doc 42)
+                rule(f"{lvname(m)}: node says what kind of junction it is on the street level",
+                     lo == kinds[P] or lo == FORK and kinds[P] == JUNCTION, where)
         s5 = [o for o in sorted(m.nodes) if not m.nodes[o]["edge"]]
         if L == 0:
             rule(f"street: compass word within {COMPASS_SLACK} degrees of the nearest city's",
@@ -509,8 +575,8 @@ def check(path):
             rule("house-number flag only with a house-number unit", (h70 == 0x01010000) == bool(h54) or h70 in (0, 0x01000000), where)
             flags = [fl for _po, fl in m.t.names]
             for r in m.roads:
-                entry = struct.unpack_from(">H", m.b, r["srec"] + 6)[0] if r["srec"] else 0
-                if entry < m.offs[14]:          # a road without a name
+                name, _place, _numbers, entry = struct.unpack_from(">4H", m.b, r["srec"]) if r["srec"] else (0, 0, 0, 0)
+                if not name or entry < m.offs[14]:          # a road without a name
                     continue
                 first = (entry - m.offs[14]) // 4
                 others = list(itertools.takewhile(lambda f: f in (0x11, 0x20A), flags[first + 1:]))
@@ -540,10 +606,14 @@ def check(path):
         roads, directions = still_joined([m for m in tiles if m.L == L])
         R[f"{level}: roads no banned turn cuts off (99.5% or more)"] = roads
         R[f"{level}: directions that can be driven into and out of (99.1% or more)"] = directions
+        if L:
+            meet = [m.inc[o] for m in tiles if m.L == L for o, nd in m.nodes.items() if not nd["edge"]]
+            R[f"{level}: junctions where more than two roads meet (the original: 82, 89 and 93%)"] = [sum(n != 2 for n in meet), len(meet)]
         rule("every level marks its toll roads (docs/41)",
              any(r["cls"] & TOLL for m in tiles if m.L == L for r in m.roads), level)
     check_levels(tiles, rule)
     check_bans(tiles, by, rule)
+    check_order(tiles, by, rule)
     check_grids(d, rule)
     check_places(d, by, rule)
     numbers = house_numbers(d, tiles, by, rule)

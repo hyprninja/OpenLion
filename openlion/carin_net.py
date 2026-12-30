@@ -61,8 +61,8 @@ def to_carin(x5, y5):
     return x, y
 
 
-# The factory's strings use a-z, 0-9, space, ' . and / only (4.9 M bytes, doc 33)
-NAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789 './")
+# The factory's strings use a-z, 0-9, space, ' . and a comma in 2 labels (4.9 M bytes, doc 33)
+NAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789 '.")
 MAX_LABEL = 43          # the factory's longest map label
 
 
@@ -101,6 +101,7 @@ LEAST_GROUP = 4
 GROUPS = {"motorway": 0, "trunk": 0, "primary": 1, "secondary": 2,
           "motorway_link": 1, "trunk_link": 1, "primary_link": 2, "secondary_link": 3}
 MOTORWAY_TO_MOTORWAY = 0x3      # slip-road form
+TURN_LANE_METRES = 200          # links joined together for less, away from any motorway: a turning lane
 SLOW_PRIMARY = 60               # km/h: in town, a primary road no faster than this is a secondary one
 
 
@@ -263,15 +264,17 @@ class Net:
         for n, d in deg.items():
             if d >= 3:
                 dens[((self.x[n] - OX) // DENSITY_CELL, (self.y[n] - OY) // DENSITY_CELL)] += 1
-        forms = self.slip_forms()
+        forms, turn_lanes = self.slip_forms(), self.turn_lanes()
         self.junction = self.roundabouts()
         for s, (tags, direction) in enumerate(self.cls):
             n = self.a[s]
             dense = dens[((self.x[n] - OX) // DENSITY_CELL, (self.y[n] - OY) // DENSITY_CELL)] >= URBAN_NODES
             urban = is_urban(tags, dense)
             self.urban.append(urban)
-            self.group[s] = road_group(tags, urban, forms.get(s)) if is_street(tags) else LANE_GROUP
-            self.cls[s] = class_code(tags, direction, urban, forms.get(s))
+            form = None if s in turn_lanes else forms.get(s)
+            self.group[s] = (LANE_GROUP if not is_street(tags) else LEAST_GROUP if s in turn_lanes
+                             else road_group(tags, urban, form))
+            self.cls[s] = class_code(tags, direction, urban, form)
             # word +24, bits 8-9: the slip-road type, 100% of the factory's slip roads
             self.x24.append(SLIP_TYPE.get(self.cls[s] & 0xF, 0) << 8)
         self.mark_inside_junctions()
@@ -289,7 +292,17 @@ class Net:
         for s in range(self.n_segs):
             if (not self.junction[s] and min(halves[self.a[s]], halves[self.b[s]]) - divided[s] >= 2
                     and line_metres(self.points(s)) < INSIDE_JUNCTION_METRES):
-                self.junction[s] = INSIDE_JUNCTION
+                self.put_inside_junction(s)
+
+    def put_inside_junction(self, s):
+        """Mark a road as inside a junction. OSM has many of these as links, but there they are
+        ordinary roads: 2 of the factory's 75,491 have a slip road's form (docs/42)."""
+        self.junction[s] = INSIDE_JUNCTION
+        code = self.cls[s]
+        if code & 0xF in SLIP_TYPE:
+            ordinary = 0xC if self.urban[s] else 0xB
+            self.cls[s] = factory_class(code & ~(TOLL | 0xF) | ordinary) | code & TOLL
+            self.x24[s] = 0
 
     def roundabouts(self):
         """Junction type of every road: the roads of one roundabout share a type, set by how
@@ -313,6 +326,30 @@ class Net:
             for s in ring:
                 out[s] = SMALL_ROUNDABOUT if metres <= SMALL_ROUNDABOUT_METRES else ROUNDABOUT
         return out
+
+    def turn_lanes(self):
+        """The links that only cut a corner. OSM has 4,452 in greater Melbourne, and 40 longer links away
+        from the motorways. The factory has 34 slip roads there: its turning lanes are ordinary streets of the
+        least group (docs/42)."""
+        ends = collections.defaultdict(list)
+        links = {s for s, highway in enumerate(self.hw) if highway.endswith("_link")}
+        for s, highway in enumerate(self.hw):
+            if s in links or highway == "motorway":
+                ends[self.a[s]].append(s)
+                ends[self.b[s]].append(s)
+        found, todo = set(), set(links)
+        while todo:
+            joined = {todo.pop()}
+            stack = list(joined)
+            while stack:
+                s = stack.pop()
+                near = {o for n in (self.a[s], self.b[s]) for o in ends[n]} - joined
+                joined |= near
+                stack += near & links
+            todo -= joined
+            if joined <= links and sum(line_metres(self.points(s)) for s in joined) < TURN_LANE_METRES:
+                found |= joined
+        return found
 
     def points(self, s):
         """The road's whole line, junction to junction."""

@@ -1,5 +1,7 @@
 # Review from first principles (28 Dec 2026)
 
+**Since then:** what the refusals have in common is a broken signature ([doc 43](43_what_the_discs_signature_covers.md)).
+
 Disc K was refused at load on 18 Nov 2026 ("wrong or defect media"). This review went back
 to the factory disc with no assumptions carried over from docs 29-33, and compared notes
 with [OpenCarin](https://github.com/fdemusso/OpenCarin) (MIT), an independent project on the

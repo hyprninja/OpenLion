@@ -7,7 +7,7 @@ Kept byte for byte from the user's disc: every file except carindb; in carindb t
 volume header, metadata, the C-IQ licensing tables and the whole background block
 (sea, land, water at six scales, with its grids). Rebuilt: road tiles at four levels,
 house-number units, the road and POI grids, the root's layer pointers and the search
-tables. POIs are left out (empty layer): the factory ones point at the old road tiles.
+tables, and the points of interest. On V19 New Zealand stays VDO's (docs/44).
 See docs/29_vz_map_disc.md.
 """
 import argparse
@@ -21,7 +21,11 @@ import time
 import zlib
 
 from . import carin
+from . import carin_codec_e
 from . import carin_connect
+from . import carin_country
+from . import carin_iso
+from . import carin_kept
 from . import carin_layout
 from . import carin_net as cn
 from . import carin_numbers
@@ -33,8 +37,7 @@ PAGE = carin.PAGE
 # no unit on the factory disc unpacks to more than 32 KB (search units reach it exactly)
 MAX_LOGICAL = 32768
 MAX_STREET_TILE = 24576         # the factory's largest street-level tile
-# store street-level tiles uncompressed, as the factory does with every one it doesn't
-# 0x0E-encode (502 stored, 2 zlib); off by default because it roughly triples their size
+# store street-level tiles unpacked; for tests, because it roughly triples their size
 STORED_TILES = False
 # detail-level shape tolerance in tile steps (1 step = 64 units, about 1.3 m)
 DETAIL_SHAPE_TOL = 1.5
@@ -56,6 +59,7 @@ class Factory:
         self.by = {u.off: u for u in self.units}
         self.layout = carin_layout.Layout.of(db)
         self.root = carin.decode(db, self.by[self.layout.root])
+        self.demands = carin_country.Demands.of(self.layout, carin.decode(db, self.by[self.layout.country]))
         self._grids = {}
 
     def raw(self, addr):
@@ -100,6 +104,11 @@ class Factory:
                 break
         return cell, cells, units
 
+    @staticmethod
+    def square_of(lon, size):
+        """How many squares of a grid from its western edge this longitude is."""
+        return (round((lon + 30) / 1.8e-7) - cn.OX) // size
+
     def tile_at(self, layer, x, y):
         cell, cells, _u = self.grid_cached(layer)
         n = carin_world() // cell
@@ -123,14 +132,15 @@ class Factory:
             self._grids[i] = self.grid(i)
         return self._grids[i]
 
-    def coverage(self):
-        """deg*1e5 box around every street-level grid cell that holds tiles (the factory's
+    def coverage(self, kept):
+        """deg*1e5 box around every street-level grid cell that holds tiles, but for other countries' (the factory's
         map area: no Christmas, Norfolk or Lord Howe Island)."""
         cell, cells, _u = self.grid_cached(0)
         n = carin_world() // cell
         xs, ys = [], []
+        others = kept.squares.get(0, ())
         for i, a in enumerate(cells):
-            if a == NO_CELL:
+            if a == NO_CELL or i in others:
                 continue
             b = self.raw(a)
             if struct.unpack_from(">H", b, 14)[0]:
@@ -258,14 +268,16 @@ class GridUnit:
         self.key = ("grid", layer, part)
         self.table = 0x08
         self.cell, self.keys = cell, keys
+        self.first = 0          # the number of its first square
+        self.kept = {}          # {square: address of its cell unit} for other countries (carin_kept)
 
     def size_bytes(self):
         return 0x10 + 4 * len(self.keys)
 
     def logical(self, addr, unit_header):
         out = bytearray(unit_header) + struct.pack(">HHI", 0x10, len(self.keys), self.cell)
-        for k in self.keys:
-            out += struct.pack(">I", addr(k) if k else NO_CELL)
+        for square, k in enumerate(self.keys, self.first):
+            out += struct.pack(">I", self.kept.get(square) or (addr(k) if k else NO_CELL))
         return bytes(out)
 
 
@@ -300,6 +312,8 @@ def make_grid(layer, cell, tiles, pages=GridUnit.PAGES, empty_units=True):
             keys.append(run.key)
     per_unit = GridUnit.per_unit(pages)
     grids = [GridUnit(layer, i, cell, keys[i:i + per_unit]) for i in range(0, len(keys), per_unit)]
+    for g, first in zip(grids, range(0, len(keys), per_unit)):
+        g.first = first
     return grids, list(cells.values()) + empties
 
 
@@ -357,6 +371,7 @@ def join_up(net, labels, states):
     even_out_classes(net)
     raised = carin_turns.show_on_levels(net, carin_turns.settle(net, net.bans, streets_of(net)))
     log(f"banned turns: {raised:,} roads moved up to the levels that have a way round to them")
+    carin_connect.rank_ferries(net)
 
 
 def join_turns(net):
@@ -426,15 +441,16 @@ def build_levels(net, labels, factory, excl=None):
                                  and net.urban[o] == net.urban[s] and net.junction[o] == net.junction[s]
                                  and labels(o) == labels(s))
         else:
-            # a road marked as inside a junction would lose its mark in one with another
-            same = lambda o, s: (net.cls[o] == net.cls[s] and net.group[o] == net.group[s]
-                                 and net.junction[o] == net.junction[s])
-        # two roads with a banned turn between them must not become one. Where they are apart, the
-        # way between them is only sure to be there on the street level: elsewhere there may be no
-        # turn to ban, and nothing to break the roads for
+            # the short roads inside junctions go into the road they are on, and lose their mark
+            # there (756 of 756 on the factory's zoomed-out levels, docs/42)
+            kind = lambda s: 0 if net.junction[s] == cn.INSIDE_JUNCTION else net.junction[s]
+            same = lambda o, s: (net.cls[o] == net.cls[s] and net.group[o] == net.group[s] and kind(o) == kind(s))
+        # two roads with a banned turn between them must not become one, nor either of them and the
+        # way between. Without that way on the level there is no turn to ban there
         here = set(segs)
+        gaps = carin_turns.roads_out(net, (s for s in segs if net.junction[s]))
         breaks.update(n for came, left, banned, entered in bans if came in here and banned in here
-                      and (lv.detail or left == entered) for n in (left, entered))
+                      and (lv.detail or carin_turns.reaches(net, gaps, left, entered)) for n in (left, entered))
         chains = cut_long(net, merge_chains(net, segs, same, breaks), num)
         chains_of[num] = chains
         for ch in chains.values():
@@ -895,10 +911,6 @@ class Blob:
         return self.data_fn(addr, unit_header)
 
 
-def size_of(u):
-    return u.size_bytes()
-
-
 MOST_LAYOUTS = 30       # a unit never gets a smaller place than before, so it settles well before
 
 
@@ -917,6 +929,15 @@ def assemble(factory, units, fixed, start):
         hdr = struct.pack(">IHH", 0, u.table, 0)
         data = u.logical(addr, hdr)
         data = data.ljust(pages_l * PAGE, b"\0")
+        if getattr(u, "street", False):
+            try:
+                body = carin_codec_e.pack_street(data)
+            except carin_codec_e.CannotPack as why:
+                log(f"street tile {u.key} zipped instead: {why}")
+            else:
+                if -(-(8 + len(body)) // PAGE) < pages_l:
+                    return data[:8], body, pages_l, carin.CODEC_E
+                return data[:8], data[8:], pages_l, carin.STORED
         if getattr(u, "compress", True):
             body = zlib.compress(data[8:], 9)
             if 8 + len(body) < len(data) - PAGE or getattr(u, "force_zlib", False):
@@ -929,7 +950,8 @@ def assemble(factory, units, fixed, start):
     # ranges, written by us rather than copied
     pinned = [u for u in units if getattr(u, "pin", None)]
     units = [u for u in units if not getattr(u, "pin", None)]
-    fixed = sorted(list(fixed) + [(u.pin[0], u.pin[0] + u.pin[1] * PAGE) for u in pinned])
+    copied = list(fixed)
+    fixed = sorted(copied + [(u.pin[0], u.pin[0] + u.pin[1] * PAGE) for u in pinned])
 
     def layout():
         place.clear()
@@ -959,10 +981,10 @@ def assemble(factory, units, fixed, start):
             place[u.key] = (pos, p)
             order.append(("unit", pos, u))
             pos += p * PAGE
-        while ri < len(fixed) and pos < fixed[ri][0]:
-            order.append(("fill", pos, (fixed[ri][0] - pos) // PAGE))
-            pos = fixed[ri][1]
-            ri += 1
+        for lo, hi in fixed[ri:]:
+            if pos < lo:
+                order.append(("fill", pos, (lo - pos) // PAGE))
+            pos = max(pos, hi)
         return order, pos
 
     def addr(key):
@@ -980,20 +1002,24 @@ def assemble(factory, units, fixed, start):
                                f"unit in these codecs exceeds {MAX_LOGICAL:,}")
     for u in pinned:
         est[u.key] = u.pin[1]
-        if -(-size_of(u) // PAGE) > u.pin[1]:
-            raise RuntimeError(f"{u.key} doesn't fit its factory slot of {u.pin[1]} pages")
+    street = []         # packed the original's way: the size doesn't change with the addresses
     for u in units:
         h, body, pl, codec = encode(u, lambda k: 0x01000101)
+        if codec == carin.CODEC_E:
+            street.append(u)
         est[u.key] = -(-(8 + len(body)) // PAGE) + (1 if codec == carin.ZLIB and (8 + len(body)) % PAGE > PAGE - 64 else 0)
+    sized = {u.key for u in street}
     for attempt in range(MOST_LAYOUTS):
         order, end = layout()
         grew = False
         for kind, pos, u in order:
-            if kind != "unit":
+            if kind != "unit" or u.key in sized:
                 continue
             h, body, pl, codec = encode(u, addr)
             need = -(-(8 + len(body)) // PAGE)
             if getattr(u, "pin", None):
+                if need > u.pin[1]:
+                    raise RuntimeError(f"{u.key} takes {need} pages; its place on the disc has {u.pin[1]}")
                 enc[u.key] = (body, pl, codec)
                 continue
             if need > est[u.key]:
@@ -1005,9 +1031,14 @@ def assemble(factory, units, fixed, start):
         log(f"layout: some units grew, pass {attempt + 2}")
     else:
         raise RuntimeError("layout did not settle")
+    for u in street:
+        _h, body, pl, codec = encode(u, addr)
+        if codec != carin.CODEC_E or 8 + len(body) > est[u.key] * PAGE:
+            raise RuntimeError(f"street tile {u.key} changed size with its addresses")
+        enc[u.key] = (body, pl, codec)
     out = bytearray(db[:start])
     out += bytes(max(end, len(db)) - start)
-    for lo, hi in fixed:
+    for lo, hi in copied:
         out[lo:hi] = db[lo:hi]
     prev = None
     for kind, pos, u in order:
@@ -1021,7 +1052,7 @@ def assemble(factory, units, fixed, start):
             continue
         body, pl, codec = enc[u.key]
         pages = est[u.key]
-        c = (codec << 8) | (pl if codec == carin.ZLIB else 0)
+        c = (codec << 8) | (0 if codec == carin.STORED else pl)
         out[pos:pos + 8] = struct.pack(">IHH", addr(u.key), u.table, c)
         out[pos + 8:pos + 8 + len(body)] = body
         prev = pos
@@ -1031,10 +1062,10 @@ def assemble(factory, units, fixed, start):
     return bytes(out), place
 
 
-def unlink_traffic(db, place_size):
+def unlink_traffic(db, place_size, kept=frozenset()):
     """Take the street tile addresses out of the places traffic messages speak of. They are the
     original disc's, and lead the unit to whatever is there now. A place with none is ordinary:
-    so are 1,207 of the 2007 disc's 5,262 (docs/41)."""
+    so are 1,207 of the 2007 disc's 5,262 (docs/41). kept: the original's street tiles that are still there."""
     new = bytearray(db)
     for u in carin.units(db):
         if u.table != TRAFFIC_TABLE:
@@ -1043,9 +1074,23 @@ def unlink_traffic(db, place_size):
         first, count = struct.unpack_from(">HH", logical, 8)
         for k in range(count):
             at = first + k * place_size + TRAFFIC_TILES
-            logical[at:at + 12] = bytes(12)         # two tile addresses, a road in each
+            tiles = struct.unpack_from(">II", logical, at)      # two tile addresses, and then a road in each
+            if not all(t >> 8 << 8 in kept for t in tiles if t):
+                logical[at:at + 12] = bytes(12)
         new[u.off:u.off + u.size] = carin.encode_in_place(u, bytes(logical))
     return bytes(new)
+
+
+def finished_disc(img, factory, kept, new):
+    """The disc image with the new map in it. Raises where the map isn't what the disc's signature allows (docs/43), or
+    another country's part of it has changed (docs/44)."""
+    carin_country.check_signed(factory.db, new)
+    built = Factory(new)
+    carin_country.check_lists(factory.demands, built)
+    kept.check(factory, built)
+    disc = carin_iso.replace_db(img, new)
+    carin_country.check_files(img, disc)
+    return disc
 
 
 class TileUnit:
@@ -1053,6 +1098,7 @@ class TileUnit:
         self.rec, self.net = rec, net
         self.key = rec.key
         self.table = rec.level.table
+        self.street = rec.level.detail and not STORED_TILES
         self.compress = not (STORED_TILES and rec.level.detail)
 
     def size_bytes(self):
@@ -1073,6 +1119,8 @@ def make_labels(net, boundaries):
     states = [a for a in boundaries if a.level == 4]
     st_idx = osm_names.AreaIndex(states, cell=50000)
     cache = {}
+    # no place on the factory disc has a full stop: "No. 4 Branch"
+    name = lambda area: cn.ascii_name(area.name.replace(".", ""))
 
     def to5(x, y):
         return int(round((x * 1.8e-7 - 30.0) * 1e5)), int(round(y * 1.8e-7 * 1e5))
@@ -1088,9 +1136,9 @@ def make_labels(net, boundaries):
             y = (net.y[net.a[s]] + net.y[net.b[s]]) // 2
         x5, y5 = to5(x, y)
         i = loc.find(x5, y5)
-        place = cn.ascii_name(loc.loc[i].name) if i is not None else ""
+        place = name(loc.loc[i]) if i is not None else ""
         j = st_idx.find(x5, y5)
-        state = cn.ascii_name(states[j].name) if j is not None else ""
+        state = name(states[j]) if j is not None else ""
         cache[s] = (place, state)
         return cache[s]
 
@@ -1098,8 +1146,8 @@ def make_labels(net, boundaries):
         """(suburb, state) at a point in deg * 1e5 (POIs)."""
         i = loc.find(x5, y5)
         j = st_idx.find(x5, y5)
-        return (cn.ascii_name(loc.loc[i].name) if i is not None else "",
-                cn.ascii_name(states[j].name) if j is not None else "")
+        return (name(loc.loc[i]) if i is not None else "",
+                name(states[j]) if j is not None else "")
     labels.point = point
     return labels
 
@@ -1180,7 +1228,18 @@ def isolated_roads(tiles):
     return excl
 
 
-def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, airports=(frozenset(), ()),
+def street_junctions(net, tiles):
+    """{place: what kind of junction it is on the street level}, the same on every level (doc 32)."""
+    roads_at, kinds = collections.Counter(), {}
+    for (level, _rect), rec in tiles.items():
+        if level == 6:
+            for node, place in rec.npos.items():
+                roads_at[place] += len(rec.inc[node])
+                kinds[place] = cw.junction_kind(roads_at[place], rec.arms(net, node))
+    return kinds
+
+
+def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=None, airports=(frozenset(), ()),
              addresses=()):
     levels, tiles, node_levels = build_levels(net, labels, factory)
     excl = isolated_roads(tiles)
@@ -1210,15 +1269,12 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
 
     def partner(lvnum):
         return lambda pkey, prect: boff[(lvnum, prect, pkey)]
-    # node positions per level and the street-level road count at each position, for the
-    # node flags (coarsest level reached; junction type from the street level, doc 32)
+    # node positions per level and the kind of junction each is on the street level, for the
+    # node flags (doc 32)
     pos = {num: set() for num in (1, 2, 3, 6)}
-    sdeg = collections.Counter()
     for key, rec in tiles.items():
-        for k, P in rec.npos.items():
-            pos[key[0]].add(P)
-            if key[0] == 6:
-                sdeg[P] += len(rec.inc[k])
+        pos[key[0]].update(rec.npos.values())
+    kinds = street_junctions(net, tiles)
     coarser = {6: (3, 2, 1), 3: (2, 1), 2: (1,), 1: ()}
 
     def coarsest(P, lvnum):
@@ -1232,7 +1288,7 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
     compass = CompassField.of(factory)
     for key, rec in tiles.items():
         rec.partner_off = partner(key[0])
-        rec.street_degree = sdeg.get
+        rec.street_junction = lambda P, roads: kinds[P] if P in kinds else cw.junction_kind(roads)
         rec.coarsest_level = coarsest
         if rec.level.detail:
             rec.head_words = head_words(key[1], rec, near)
@@ -1268,7 +1324,8 @@ def build_db(factory, net, labels, keep_poi=False, states=None, poi_cache=None, 
         pu, ptiles, poi_links, report = carin_poi.build(
             net, tiles, lambda seg: seg in lv.on_disc, lambda seg: lv.chain_of[seg], labels.point,
             states, poi_cache, poi_cell, airports, progress=log,
-            header=factory.layout.header, kinds=factory.layout.kinds)
+            header=factory.layout.header, kinds=factory.layout.kinds, wanted=factory.demands.lists,
+            room=kept.room(factory.demands.lists[0][1].address), under=kept.without_ours(factory, factory.demands.lists[0][1].address))
         log("POIs: " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
         g, cells = factory.grid_of("poi", 1, poi_cell, ptiles)
         grids[1] = g
@@ -1333,12 +1390,12 @@ def main(argv=None):
     ap.add_argument("--states", help="state disc: full street detail only for these states, "
                     "e.g. VIC or VIC,TAS (needs --boundaries); major roads stay national")
     ap.add_argument("--stored-tiles", action="store_true",
-                    help="store street-level tiles uncompressed (factory: 502 stored, 2 zlib)")
+                    help="store street-level tiles unpacked")
     ap.add_argument("--detail-tol", type=float, default=DETAIL_SHAPE_TOL,
                     help="detail shape tolerance in tile steps of about 1.3 m (default %(default)s)")
     ap.add_argument("--allow-overflow", action="store_true",
                     help="let units go past the licensing block when the map doesn't fit "
-                         "before it (discs 3 and 10 did this and the unit rejected disc 3)")
+                         "before it. V9.80 reads there; no disc that did this has had a good signature in the car")
     a = ap.parse_args(argv)
     STORED_TILES, DETAIL_SHAPE_TOL = a.stored_tiles, a.detail_tol
     img = open(a.iso, "rb").read()
@@ -1353,7 +1410,10 @@ def main(argv=None):
     log("reading OSM roads")
     c = pickle.load(open(a.roads, "rb"))
     bbox = tuple(int(v * 1e5) for v in a.bbox) if a.bbox else None
-    coverage = factory.coverage()
+    kept = carin_kept.Kept.of(factory)
+    if kept.units:
+        log(f"another country's map stays as it is: {len(kept.units):,} units")
+    coverage = factory.coverage(kept)
     log(f"factory map area: {coverage[0] / 1e5:.2f}..{coverage[2] / 1e5:.2f} E, "
         f"{coverage[1] / 1e5:.2f}..{coverage[3] / 1e5:.2f}")
     boundaries = pickle.load(open(a.boundaries, "rb")) if a.boundaries else None
@@ -1370,13 +1430,15 @@ def main(argv=None):
     join_up(net, labels, states)
     if a.pois and a.keep_factory_poi:
         raise SystemExit("--pois replaces the factory POIs; don't combine it with --keep-factory-poi")
+    if not (a.pois or a.keep_factory_poi):
+        raise SystemExit("--pois or --keep-factory-poi is needed: the disc's signed country record speaks of places")
     poi_cache = pickle.load(open(a.pois, "rb")) if a.pois else None
-    units, grids, tiles = build_db(factory, net, labels, keep_poi=a.keep_factory_poi, states=states,
+    units, grids, tiles = build_db(factory, net, labels, kept, keep_poi=a.keep_factory_poi, states=states,
                                    poi_cache=poi_cache,
                                    airports=pickle.load(open(a.airports, "rb")) if a.airports else (frozenset(), ()),
                                    addresses=[pickle.load(open(path, "rb")) for path in a.addresses])
     from . import carin_search
-    units += carin_search.build(factory, net, tiles, labels, build_db.poi_links)
+    units += carin_search.build(factory, net, tiles, labels, kept, build_db.poi_links, log)
     pinned = [g for gs in grids.values() for g in gs]
     order = OVERFLOW_ORDER if a.allow_overflow else DISC_ORDER
     units = pinned + sorted((u for u in units if u.table != 0x08), key=lambda u: disc_order(u, order))
@@ -1390,7 +1452,9 @@ def main(argv=None):
         for g, off in zip(gs, slots):
             g.pin = (off, factory.by[off].pages)
             g.compress = g.force_zlib = False
+            g.kept = kept.squares.get(entry, {})
     fixed = [(factory.background_start(), len(db))]
+    fixed += kept.spans(factory, {u.pin[0] for u in units if getattr(u, "pin", None)})
     if a.keep_factory_poi:
         poi = factory.span({0x06, 0x10, 0x11}, roots=(1,))
         fixed += [poi]
@@ -1402,20 +1466,15 @@ def main(argv=None):
     new, place = assemble(factory, units, fixed, factory.layout.start)
     grid_addr = {e: [(place[g.key][0] >> 8) << 8 | place[g.key][1] for g in gs] for e, gs in grids.items()}
     new = bytearray(new)
-    root = slice(factory.layout.root, factory.layout.country_index)
-    new[root] = patch_root(factory, new, grid_addr)
-    log("root unit identical to the factory's: " + str(new[root] == db[root]))
-    new = unlink_traffic(carin_search.patch_fixed(factory, new, place), factory.layout.traffic_size)
+    new[slice(factory.layout.root, factory.layout.country_index)] = patch_root(factory, new, grid_addr)
+    new = unlink_traffic(bytes(new), factory.layout.traffic_size, kept.units)
     over = sum(1 for pos, _p in place.values() if pos >= len(db))
     log(f"carindb: {len(new):,} bytes ({len(db):,} before); {over:,} units past the licensing block")
     if over and not a.allow_overflow:
-        raise SystemExit(f"{over:,} units don't fit before the licensing block (disc 3, which "
-                         "did this, was rejected). Shrink the build, or pass --allow-overflow.")
-    if a.db_only:
-        open(a.out, "wb").write(new)
-    else:
-        from . import carin_iso
-        open(a.out, "wb").write(carin_iso.replace_db(img, bytes(new)))
+        raise SystemExit(f"{over:,} units don't fit before the licensing block. Shrink the build, or pass --allow-overflow.")
+    disc = finished_disc(img, factory, kept, new)
+    log("everything the disc's signature covers is unchanged")
+    open(a.out, "wb").write(new if a.db_only else disc)
     log(f"wrote {a.out}")
     return 0
 

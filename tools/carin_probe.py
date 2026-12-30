@@ -12,6 +12,9 @@
   ztiles      every stored street-level tile (502 units, table 0x00) recompressed with zlib
               in place (the factory zlib-compresses 2 of its 6,454 detail tiles)
 
+far and gridinside change the root, which the disc's signature covers (docs/43): their discs
+were refused or broken in the car, and it says so when it makes one.
+
 Every other byte of carindb is factory; `far` grows the file, the rest keep its size.
 """
 import os
@@ -20,7 +23,7 @@ import sys
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import carin, carin_iso  # noqa: E402
+from openlion import carin, carin_country, carin_iso  # noqa: E402
 
 PAGE = carin.PAGE
 
@@ -118,6 +121,10 @@ def main(mode, src, out):
     new[0xC00:0xE00] = carin.encode_in_place(root_u, bytes(root))
     new = bytes(new)
     carin.units(new)                     # the chain must still walk end to end
+    try:
+        carin_country.check_signed(db, new)
+    except RuntimeError as why:
+        print(f"NOT FOR A CAR: {why}")
     open(out, "wb").write(carin_iso.replace_db(img, new))
     print(f"{mode}: {note}; carindb {len(db):,} -> {len(new):,} bytes; wrote {out}")
 

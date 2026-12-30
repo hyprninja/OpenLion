@@ -1,5 +1,6 @@
 """House numbers on a VY/VZ disc: matching addresses to roads, the 0x04 units, street search.
 Synthetic data only."""
+import collections
 import os
 import struct
 import sys
@@ -93,6 +94,17 @@ class Records(unittest.TestCase):
         code = nums.mapwrite.HN_CODE["left", "odd"]
         self.assertEqual(nums.record([(code, 32765, 2)]), nums.EMPTY)
         self.assertEqual(rows([street((1, 0, 0), (2, 1000, 0))], addresses(*houses(40001, 2, 20)))["test street"], [None])
+
+    def test_a_small_roundabout_has_no_house_numbers(self):
+        # none of the original's 30,470 roads on one has: the street it is on keeps them
+        square = [(500, 0), (508, -8), (516, 0), (508, 8)]
+        ring = [test_carin_build.Network().way(10 + k, (10 + k, *square[k]), (10 + (k + 1) % 4, *square[(k + 1) % 4]),
+                                               name="test street", junction="roundabout") for k in range(4)]
+        ways = [street((1, 0, 0), (10, 500, 0)), street((12, 516, 0), (2, 1000, 0))] + ring
+        net, tiles = built(ways, addresses(*houses(1, 2, 20), ("TEST STREET", 508, 12, 11)))
+        numbered = collections.Counter(net.junction[p.seg] for rec in tiles.values()
+                                       for p, row in zip(rec.pieces, rec.numbers) if row != nums.EMPTY)
+        self.assertEqual(numbered, {0: 2})
 
     def test_only_the_street_of_that_name(self):
         ways = [street((1, 0, 0), (2, 1000, 0)),

@@ -37,8 +37,13 @@ Nothing here comes from it.
 
 - On the zoomed-out levels the value describes the street-level node, not the level's own
   road count. A zoomed-out node with 2 roads that is a junction at street level gets 0.
-- On the original this holds for about 97% of nodes. The rest are 0x200 (≈1%, not
-  decoded) and a few through nodes at 3-way junctions.
+- **Two rules were missing** ([doc 42](42_every_difference_from_the_original.md)). With them this holds for 99.6% of the original's street nodes, and
+  99.4 to 99.6% of those on the zoomed-out levels. It was 97%:
+  - 0x500 also where the two halves of a divided road become a two-way road.
+  - 0x200 is a fork: one one-way road that splits into two. Always so where all three are slip roads, and at about 1 in 50 of
+    the others, by a rule not found.
+- The lowest two bits mark a plain cut in a road at a bridge or a tunnel, as shape points do: 2 over, 1 under (inferred: always
+  a straight road that changes in nothing, with a short piece on one side).
 - **On disc J's zoomed-out levels, 12,387 nodes are wrong.** J counts the level's own
   roads, so a level-1 node is marked a dead end where the street level has a junction.
 - Edge-node flag 0x2000 marks a node on a tile edge. 0x3000 (no 0x500) is simply an edge
@@ -207,7 +212,6 @@ What "avoid toll roads" goes by, on all four genuine discs. Ours set it since do
 
 - ~~0x6C (4, 8, 10-14 or 359) in the street header.~~ Magnetic declination in degrees
   (doc 34).
-- Node flag 0x200 (≈1%; not roundabouts or signals).
 - Road +24 bit 0x1000.
 - Attribute bits 0x30 / 0xA00 (4 roads).
 

@@ -36,6 +36,14 @@ def join_levels(net, log=lambda text: None):
         log(f"level {top}: {raised + joined + closed:,} roads moved up to join the network, {lowered:,} moved down")
 
 
+def rank_ferries(net):
+    """A ferry the main roads need, such as Tasmania's, goes in the top group. All four genuine discs have it
+    there, and the unit takes a ferry of any other group to be half as fast (doc 42)."""
+    for s in range(net.n_segs):
+        if net.hw[s] == cn.FERRY and net.group[s] <= 1:
+            net.group[s] = 0
+
+
 def join_streets(net, wanted=lambda s: True, log=lambda text: None):
     """The street level: the zoomed-out levels' roads, every street that is wanted (on a
     state disc, the state's own) and whatever lane or neighbouring street joins them up."""

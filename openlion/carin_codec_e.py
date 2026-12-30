@@ -1,27 +1,29 @@
-"""Codec 0x0E on CARiN street tiles (table 0x00): read the packed bit stream.
+"""Codec 0x0E on CARiN street tiles (table 0x00): VDO's own packing, read and written.
 
-See docs/33_codec_0x0e.md for the format and what is proven. Status:
-
-  * structure (name records, roads, nodes, shape points): decoded, checked on all 5,950
-    factory tiles;
-  * name tail (dictionary, string text, name entries, s0/s1/s2 pointer columns, road
-    word +24): decoded on all 5,950. The string text uses one fixed prefix code (SHORT,
-    then 9-bit groups for dictionary slots, punctuation, digits and letters);
-  * to_plain(model, unit_header) lays the model out as the plain tile bytes; on all
-    5,950 it lands on the header's section offsets and round-trips through carin_tile.
+See docs/33_codec_0x0e.md for the format. Every genuine disc packs its street tiles this way, and
+hardly ever any other (2 of 5,952 on the 2004 one).
 
     from openlion import carin, carin_codec_e
     raw = db[u.off:u.off + u.size]
     model = carin_codec_e.decode_street(raw, u.logical)
     plain = carin_codec_e.to_plain(model, raw[:8])
+    raw[8:] == carin_codec_e.encode_street(model) + padding         # all 5,950 of the 2004 disc
+    body = carin_codec_e.pack_street(plain)                         # a tile of ours
 
-Everything in the stream is MSB first. Most record fields are "explicit or same as the
-previous record": one flag bit, then the value only if the flag is 1.
+Everything in the stream is most significant bit first. Most record fields are "explicit or same as
+the previous record": one flag bit, then the value only if the flag is 1.
 """
 import struct
 
 HDR = 0x74
 MARKER = "0000000000000000" "1" "0000000000001101" "1" "0000000000000000" "1"
+
+
+UNUSED = b"A"                                       # an unused dictionary slot
+
+
+class CannotPack(ValueError):
+    """The packing has no way to write this tile."""
 
 
 class Bits:
@@ -104,12 +106,12 @@ def decode_street(unit: bytes, logical_pages: int, tail: bool = True) -> dict:
     nodes, fl, x, y = [], 0, 0, 0
     for k in range(n[5] + n[6]):
         if r.flag():
-            fl = r.u(11)                            # top 11 bits of the 16-bit flag word
+            fl = r.u(8) << 8 | r.u(3)               # the high byte, then the lowest 3 bits
         if k in (0, n[5]):
             x, y = r.u(16), r.u(16)
         else:
             x, y = r.coord(x, p1), r.coord(y, p1)
-        nd = dict(x=x, y=y, flags=fl << 5, first_road=r.u(W4))
+        nd = dict(x=x, y=y, flags=fl, first_road=r.u(W4))
         if k >= n[5]:
             nd["neighbour"], nd["partner"] = r.u(32), r.u(16)
         nodes.append(nd)
@@ -138,7 +140,7 @@ def decode_street(unit: bytes, logical_pages: int, tail: bool = True) -> dict:
 SHORT = {"000": b"a", "001": b"e", "0100": b"s", "0101": b"t", "0110": b"r", "0111": b"\0",
          "10000": b" ", "10001": b"d", "10010": b"g", "10011": b"h", "10100": b"i",
          "10101": b"l", "10110": b"n", "10111": b"o"}
-PUNCT = {4: b"/", 6: b"."}                         # 110101 + 3 bits; others never seen
+PUNCT = {4: b",", 6: b"."}                         # 110101 + 3 bits; others never seen
 
 
 def _text(r: Bits, dictionary, nbytes: int) -> bytes:
@@ -294,3 +296,239 @@ def to_plain(model: dict, unit_header: bytes) -> bytes:
     if len(out) > model["logical_pages"] * 512:
         raise ValueError("plain tile is larger than the unit's stated size")
     return out
+
+
+class Writer:
+    """Bits, most significant first."""
+
+    def __init__(self):
+        self.parts = []
+
+    def u(self, value, width):
+        if width:
+            if not 0 <= value < 1 << width:
+                raise CannotPack(f"{value} doesn't fit in {width} bits")
+            self.parts.append(format(value, f"0{width}b"))
+
+    def changed(self, value, previous, *widths):
+        """One flag bit, then the value (a tuple of fields) only if it isn't the previous one."""
+        if value == previous:
+            self.parts.append("0")
+        else:
+            self.parts.append("1")
+            for v, w in zip(value, widths):
+                self.u(v, w)
+        return value
+
+    def coordinate(self, value, previous, width):
+        step = value - previous
+        if 0 <= step < 1 << width:
+            self.parts.append("0")
+            self.u(step, width)
+        elif 0 < -step < 1 << width:
+            self.parts.append("10")
+            self.u(-step, width)
+        else:
+            self.parts.append("11")
+            self.u(value, 16)
+
+    def data(self):
+        bits = "".join(self.parts)
+        bits += "0" * (-len(bits) % 8)
+        return int(bits, 2).to_bytes(len(bits) // 8, "big") if bits else b""
+
+
+def encode_street(m):
+    """decode_street backwards: the packed unit's bytes from its 0x08 on, header left out."""
+    n = [c for _o, c in m["secs"]]
+    P, p0, p1, t = m["P"], m["p0"], m["p1"], m["tail"]
+    W4, W7 = n[4].bit_length(), max(1, n[7].bit_length())
+    W10, Ws = max(1, n[10].bit_length()), (n[2] - 1).bit_length()
+    w = Writer()
+    for s in ("s0", "s1", "s2"):
+        last = None
+        for r in m[s]:
+            last = w.changed((r["str2"], r["parent"] >> 1), last, P, P - 1)
+            w.u(r["str"], P)
+    ptrs = cls = sh = srec = None
+    for r in m["roads"]:
+        ptrs = w.changed((r["p10"], 0, 0), ptrs, W10, 1, 1)
+        cls = w.changed((r["cls"], r["fl"], r["attr"]), cls, 16, 16, 16)
+        w.u(r["A"] >> 2, P - 2)
+        w.u(r["B"] >> 2, P - 1)
+        w.u(0, 1)
+        sh = w.changed((r["sh"],), sh, W7)
+        w.u(r["nA"], W4)
+        w.u(r["nB"], W4)
+        short = r["id"] < 1 << 16 + p0
+        w.u(0 if short else 1, 1)
+        w.u(r["id"], 16 + p0 if short else 32)
+        srec = w.changed((r["srec"],), srec, Ws)
+    w.changed((m["fence"]["p10"], 0, 0), ptrs, W10, 1, 1)
+    w.changed((m["fence"]["sh"],), sh, W7)
+    flags, x, y = None, 0, 0
+    for k, d in enumerate(m["s5"] + m["s6"]):
+        flags = w.changed((d["flags"] >> 8, d["flags"] & 7), flags, 8, 3)
+        if k in (0, n[5]):
+            w.u(d["x"], 16)
+            w.u(d["y"], 16)
+        else:
+            w.coordinate(d["x"], x, p1)
+            w.coordinate(d["y"], y, p1)
+        x, y = d["x"], d["y"]
+        w.u(d["first_road"], W4)
+        if k >= n[5]:
+            w.u(d["neighbour"], 32)
+            w.u(d["partner"], 16)
+    for k, (px, py, mark) in enumerate(m["s7"]):
+        if k == 0:
+            w.u(px, 16)
+            w.u(py, 16)
+        else:
+            w.coordinate(px, x, p1)
+            w.coordinate(py, y, p1)
+        x, y = px, py
+        w.u(mark, 3)
+    w.u(t["strings_start"], P)
+    w.u(t["strings_end"], P)
+    for entry in t["dictionary"]:
+        w.u(len(entry), 5)
+        for c in entry:
+            w.u(c, 7)
+    w.parts.append(text_bits(t["strings"], t["dictionary"]))
+    last = None                     # the first of these is written even when it is 0
+    for v in t["s0_word1"]:
+        last = w.changed((v,), last, 16)
+    w.parts.append("1" + "0" * (n[4] + 1))
+    ptr = high = low = None
+    for p, f in t["s14"]:
+        ptr = w.changed((p,), ptr, P)
+        high = w.changed((f >> 8,), high, 8)
+        low = w.changed((f & 0x1F,), low, 5)
+    v3 = v4 = 0
+    d3 = d4 = None
+    for a, b in t["s2_entries"]:
+        d3 = w.changed((a - v3 >> 1,), d3, P - 1)
+        d4 = w.changed((b - v4 >> 1,), d4, P - 1)
+        v3, v4 = a, b
+    for a, b in t["s1_entries"]:
+        w.u(a >> 1, P - 1)
+        w.u(b >> 1, P - 1)
+    for a in t["s0_entries"]:
+        w.u(a >> 1, P - 1)
+    w.u(0, 2)
+    last = None
+    for v in t["x24"]:
+        last = w.changed((v,), last, 16)
+    return m["header"][8:HDR] + bytes((p0, p1)) + m["s3"] + m["s9"] + m["s10"] + w.data()
+
+
+LETTER_CODES = {v[0]: k for k, v in SHORT.items()}
+LETTER_CODES.update({v[0]: "110101" + format(k, "03b") for k, v in PUNCT.items()})
+LETTER_CODES[ord("'")] = "110100111"
+LETTER_CODES.update({0x30 + d: "11011" + format(d, "04b") for d in range(10)})
+for _c in range(1, 27):
+    LETTER_CODES.setdefault(0x60 + _c, "1111" + format(_c, "05b"))
+
+
+def text_bits(text, dictionary):
+    entries = [(e, "110100" + format(k + 1, "03b")) for k, e in enumerate(dictionary) if e != UNUSED]
+    out, i = [], 0
+    while i < len(text):
+        for e, code in entries:
+            if text.startswith(e, i):
+                out.append(code)
+                i += len(e)
+                break
+        else:
+            if text[i] not in LETTER_CODES:
+                raise CannotPack(f"no code for {chr(text[i])!r}")
+            out.append(LETTER_CODES[text[i]])
+            i += 1
+    return "".join(out)
+
+
+def from_plain(plain):
+    """The model decode_street and encode_street use, from a plain street tile."""
+    from . import carin_tile as ct
+    tile = ct.parse(plain, True)
+    secs = [struct.unpack_from(">HH", plain, 8 + 4 * i) for i in range(15)]
+    start = [o for o, _c in secs]
+    n = [c for _o, c in secs]
+    road = lambda o: (o - start[4]) // 32 if o else n[4]
+    P = (len(plain) - 1).bit_length()
+    m = dict(secs=secs, P=P, s3=tile.s3, s9=tile.s9, s10=tile.s10, header=bytes(plain[:HDR]),
+             logical_pages=len(plain) // 512)
+    s0, s1, s2 = ([struct.unpack(">5H", r) for r in getattr(tile, s)] for s in ("s0", "s1", "s2"))
+    m["s0"] = [dict(str=r[0], str2=0, parent=0) for r in s0]
+    m["s1"], m["s2"] = ([dict(str=r[0], str2=r[1], parent=r[2]) for r in s] for s in (s1, s2))
+    rows = [struct.unpack_from(">HHHHHHIHHHHHHHH", tile.roads, 32 * k) for k in range(n[4] + 1)]
+    m["roads"] = [dict(A=r[0], B=r[1], sh=(r[2] - start[7]) // 6, nA=road(r[3]), nB=road(r[4]), cls=r[5], id=r[6],
+                       fl=r[7], p10=(r[8] - start[10]) // 8, srec=(r[12] - start[2]) // 10, attr=r[13], x=0)
+                  for r in rows[:-1]]
+    m["fence"] = dict(p10=(rows[-1][8] - start[10]) // 8, sh=(rows[-1][2] - start[7]) // 6)
+    m["s5"] = [dict(x=x, y=y, first_road=road(r), flags=f) for x, y, r, f in struct.iter_unpack(">4H", tile.s5)]
+    m["s6"] = [dict(x=x, y=y, first_road=road(r), flags=f, neighbour=a, partner=p)
+               for x, y, r, f, a, p, _ in struct.iter_unpack(">4HIHH", tile.s6)]
+    m["s7"] = [(x, y, mark >> 8) for x, y, mark in struct.iter_unpack(">3H", tile.s7)]
+    text = start[14] + 4 * n[14]
+    m["tail"] = dict(strings_start=text, strings_end=text + len(tile.strings) - 1, strings=tile.strings,
+                     dictionary=choose_dictionary(tile.strings), s0_word1=[r[1] for r in s0],
+                     s0_entries=[r[2] for r in s0], s1_entries=[r[3:] for r in s1], s2_entries=[r[3:] for r in s2],
+                     s14=tile.names, x24=[r[11] for r in rows])
+    m["p0"], m["p1"] = choose_widths(m)
+    return m
+
+
+LENGTH_WIDTHS, STEP_WIDTHS = range(4, 16), range(5, 13)       # what the original's tiles use
+
+
+def choose_widths(m):
+    """(p0, p1) that pack the road lengths and the coordinates smallest."""
+    lengths = [r["id"].bit_length() for r in m["roads"]]
+    p0 = min(LENGTH_WIDTHS, key=lambda w: sum(16 + w if b <= 16 + w else 32 for b in lengths))
+    steps = [b[i] - a[i] for pts in ([(d["x"], d["y"]) for d in m["s5"]], [(d["x"], d["y"]) for d in m["s6"]], m["s7"])
+             for a, b in zip(pts, pts[1:]) for i in (0, 1)]
+    p1 = min(STEP_WIDTHS, key=lambda w: sum(18 if abs(s) >> w else w + 1 + (s < 0) for s in steps))
+    return p0, p1
+
+
+SLOTS, SLOT_BITS = 6, 9         # dictionary entries in a tile, bits to name one
+HOLE = 0xFF                     # stands where a fragment was taken out: no string has it
+
+
+def choose_dictionary(text):
+    """Six fragments that save the most, each chosen with the ones before it already taken out."""
+    bits = lambda s: sum(len(LETTER_CODES.get(c, "")) for c in s)
+    chosen, rest = [], text
+    for _ in range(SLOTS):
+        counts = {}
+        for size in (3, 4, 5, 6):
+            for i in range(len(rest) - size + 1):
+                s = rest[i:i + size]
+                if HOLE not in s:
+                    counts[s] = counts.get(s, 0) + 1
+        best = max(sorted(counts), key=lambda s: counts[s] * (bits(s) - SLOT_BITS) - 5 - 7 * len(s), default=None)
+        if best is None or counts[best] * (bits(best) - SLOT_BITS) <= 5 + 7 * len(best):
+            break
+        chosen.append(best)
+        rest = rest.replace(best, bytes([HOLE]))
+    return sorted(chosen, key=lambda s: (-len(s), s)) + [UNUSED] * (SLOTS - len(chosen))
+
+
+def pack_street(plain):
+    """A plain street tile packed the original's way: its bytes from 0x08 on. CannotPack where the packing
+    can't say what the tile does: what was written is unpacked again and has to be the same tile."""
+    m = from_plain(plain)
+    if not m["tail"]["s14"]:
+        raise CannotPack("no names: the original never packs such a tile")
+    packed = encode_street(m)
+    try:
+        again = to_plain(decode_street(plain[:8] + packed, m["logical_pages"]), plain[:8])
+    except (KeyError, ValueError) as e:
+        raise CannotPack(f"doesn't unpack: {e}")
+    again = again.ljust(len(plain), b"\0")
+    if again != plain:
+        at = next(i for i, (a, b) in enumerate(zip(again, plain)) if a != b)
+        raise CannotPack(f"byte {at:#x} has no place in the packing")
+    return packed

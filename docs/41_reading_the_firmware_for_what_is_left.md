@@ -4,6 +4,9 @@ The PC5400's V9.80 programs that load, read, search and route over the map disc 
 and ours (30 December 2026), looking for anything the unit expects that our discs don't give it. The tester's unit reports
 software 0910, which we don't have. So this says what V9.80 does. That his unit does the same is an inference.
 
+**Since then:** the disc with everything below fixed, Fresh Start 9, was refused in the car the same day. The copy of the
+original loaded every time. [Doc 42](42_every_difference_from_the_original.md) goes through what was still different.
+
 ## What was wrong
 
 | | What the unit does with it | Discs | Now |

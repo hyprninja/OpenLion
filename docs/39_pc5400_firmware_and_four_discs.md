@@ -1,5 +1,7 @@
 # 39. The PC5400's own firmware, and four genuine discs
 
+**Since then:** something at load can refuse a disc after all, a signature over the start-up blocks. It was missed here ([doc 43](43_what_the_discs_signature_covers.md)).
+
 On 29 December 2026 three later Australian discs and a firmware disc for the PC5400 itself turned up. Until
 then every check ran on BMW's build ([doc 36](36_the_units_own_code.md)). This one is for the right unit.
 
@@ -34,7 +36,7 @@ Programs are in `BSW2` and `NAVBOOT` of folder 0109, the tester's hardware.
   whether the drive reported an error.
 - **Opening the map** (`db_bh_read` 0x17CC) reads three units: the root, the one its first address points at, and the one
   at root + 0x30, which holds the C-IQ edition number. All three are the original's on our discs. So in this
-  version nothing about our streets can refuse a disc at load. That leaves the drive, or a program that reads the map later.
+  version nothing about our streets can refuse a disc at load. The signature check comes after this ([doc 43](43_what_the_discs_signature_covers.md)).
 - **Addresses** (`dbq` 0x3F630): `(id & 0x7FFFFE00) >> 9`, times the sector size in the root (512). They reach 2 GB, and
   nothing in this step knows where the licensing block is.
 - **No saved map pieces.** `nav_db.tio` has `smart_cache_available=0` for every hardware version. BMW's had it
@@ -54,7 +56,7 @@ Blocks go in exactly as they are on the disc; BMW's code needed addresses and co
 | Type names in | `dbq` 0x2ACDC | all right | all right | - |
 
 It doesn't explain everything. Disc 11 (the original with its street grid moved past the licensing block), H and
-Fresh Start 3 all pass, and all failed in the car.
+Fresh Start 3 all pass, and all failed in the car. None of the three has a signature that fits ([doc 43](43_what_the_discs_signature_covers.md)).
 
 ## Planning a route
 
@@ -169,13 +171,13 @@ roads it is given. Their code isn't changed by a map; only the answers they get 
 
 It is one unit on all four genuine discs, and was on our discs 5, 7, 12, D, G, H, I and K. Fresh Start 1, 3, 4 and 5
 have it in three. On 28 December a limit of 127 entries a unit was taken from the original's size, and a map with
-more places was split to keep to it. V19's is 20 pages, so there is no such limit. Now it is one unit again, and
-`check_rules.py` checks it. Fresh Start 3 loaded with a blank map; whether this is why is not known.
+more places was split to keep to it. V19's is 20 pages, so there is no such limit. Now the first unit is where the
+signed country record says, with as many entries as it says. Where a whole country needs more room than that, a second unit follows ([doc 43](43_what_the_discs_signature_covers.md)).
 
 ## All of Australia on one disc
 
 Three discs were made because a full map doesn't fit before the licensing block, and disc 11 was taken to show that
-the unit can't read past it. Disc 11 also moved the street grid, so it doesn't show that ([doc 30](30_protection_and_rebuild.md)).
+the unit can't read past it. Disc 11 had changed the root, which is signed, so it doesn't show that ([doc 43](43_what_the_discs_signature_covers.md)).
 V12, V14 and V19 keep most of their map past that address, though for software 11.
 
 With `--allow-overflow` only street tiles and house numbers now go past the block. Every index, search list, place and
