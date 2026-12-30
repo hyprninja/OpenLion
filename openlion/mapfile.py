@@ -298,7 +298,9 @@ def signposts(raw):
     """attr_list: rec_len u16, seg u16, attrID u16 (1 = sign), then for signs:
     u8 signInfo (signLevel:2, signType:3; type 1 = route/road, 4 = destination),
     u16 msgLen, char exitNum[8] (e.g. 'W4'), msg[msgLen] + NUL, padded to even.
-    msg: elements separated by '/', each '4^<display text>$5^<phonetic>'."""
+    msg: elements separated by '/', each '4^<display text>$5^<phonetic>': the card's numbers for English
+    and for how it is said, 4 and 5 on MY12. MY15 and MY17 have no phonetic part.
+    signLevel: 0 for a sign read driving from the segment's lower-index end, 1 from the other."""
     L = parcel_lists(raw)
     off, out = L["attr_list"], []
     for _ in range(L["attr_cnt"]):
@@ -310,7 +312,7 @@ def signposts(raw):
             msg = raw[off + 17:off + 17 + ml].decode("latin-1")
             rec.update(signLevel=si & 3, signType=(si >> 2) & 7,
                        exit=raw[off + 9:off + 17].rstrip(b"\0").decode("latin-1"),
-                       text=[e.split("$5^")[0].removeprefix("4^") for e in msg.split("/")],
+                       text=[e.partition("$")[0].partition("^")[2] for e in msg.split("/")],
                        raw_msg=msg)
         else:
             rec["data"] = raw[off + 6:off + rl]

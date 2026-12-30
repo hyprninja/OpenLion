@@ -127,6 +127,7 @@ CATEGORY_NAMES = {
     55: "camera",                     # speed cameras (cameras.py), not from RULES
     54: "school zone", 59: "school point", 57: "railway",     # alerts.py, not from RULES
 }
+AIRPORT, CITY_CENTRE = 26, 18
 CAMERA_CAT = 55
 ALERT_CAT = {"school_zone": 54, "school_point": 59, "railway": 57}
 
@@ -237,11 +238,75 @@ def phone(raw, cc="61"):
     return cc + nsn, pretty
 
 
+# ---- airports ----------------------------------------------------------------
+
+# Words in the name or operator of what OSM calls a terminal that passengers don't go to
+_NO_PASSENGERS = re.compile(r"HANGAR|FREIGHT|CARGO|CHARTER|AVIATION|FLYING DOCTOR|\b(?:RFDS|RAAF|AIR FORCE|AIR MOVEMENTS|JET|AIRLINES?|"
+                            r"AERO|CLUB|LOUNGE|SKYDIVING|ADMINISTRATION|FUEL|OLD|SCHOOL|TRAINING)\b", re.IGNORECASE)
+_TERMINAL_NAME = re.compile(r"TERMINAL|DOMESTIC|INTERNATIONAL|\bT\d\b", re.IGNORECASE)
+_TERMINAL_NUMBER = re.compile(r"\b(?:T|TERMINAL )(\d)\b", re.IGNORECASE)
+_AIRPORT_WORDS = re.compile(r"\b(?:INTERNATIONAL|DOMESTIC|REGIONAL|AIRPORT)\b", re.IGNORECASE)
+
+
+def _for_passengers(tags):
+    who = " ".join(tags.get(k, "") for k in ("name", "operator", "description"))
+    return not (_NO_PASSENGERS.search(who) or tags.get("building") == "hangar" or tags.get("access") == "private")
+
+
+def _named_terminals(airport, terminals):
+    """[(terminal, its name with the airport's)] if there are at least two, each once."""
+    place = " ".join(_AIRPORT_WORDS.sub(" ", airport.get("name", "")).split())
+    found = {}
+    for terminal in terminals:                          # the biggest first
+        name = terminal[3].get("name", "")
+        number = _TERMINAL_NUMBER.search(f"{terminal[3].get('ref', '')} {name}")
+        if _TERMINAL_NAME.search(name):
+            found.setdefault(number.group(1) if number else name, (terminal, name))
+    if not place or len(found) < 2:
+        return []
+    return [(terminal, name if name.upper().startswith(place.split()[0].upper()) else f"{place} {name}")
+            for terminal, name in found.values()]
+
+
+def settle_airports(airports, terminals):
+    """Airports at the door passengers use: the biggest passenger terminal inside the airport's outline. Where
+    there are several, each named one is a place too. An airport mapped as an area and as a point in it is one. airports: (x, y, tags, outline or None); terminals:
+    (x, y, size, tags). -> POIs, as read() gives them."""
+    from .osm_names import Area
+    out = []
+    terminals = sorted((t for t in terminals if _for_passengers(t[3])), key=lambda t: (-t[2], t[:2]))
+    areas = [Area(0, "", None, outline, 0) if outline else None for _, _, _, outline in airports]
+    named = collections.defaultdict(list)
+    for area, (_, _, tags, _) in zip(areas, airports):
+        if area:
+            named[tags.get("name")].append(area)
+    for area, (x, y, tags, _) in zip(areas, airports):
+        if not area and "name" in tags and any(other.contains(x, y) for other in named.get(tags["name"], ())):
+            continue
+        inside = [t for t in terminals if area and area.contains(t[0], t[1])]
+        out.append((AIRPORT, *(inside[0][:2] if inside else (x, y)), tags))
+        out += [(AIRPORT, *terminal[:2], {**tags, "name": name}) for terminal, name in _named_terminals(tags, inside)]
+    return out
+
+
+KEEP = ("name", "brand", "operator", "addr:housenumber", "addr:street", "addr:suburb", "addr:city", "phone", "contact:phone")
+
+
+def _outline(area):
+    return [([(round(n.lon * 1e5), round(n.lat * 1e5)) for n in ring],
+             [[(round(n.lon * 1e5), round(n.lat * 1e5)) for n in inner] for inner in area.inner_rings(ring)]) for ring in area.outer_rings()]
+
+
+def _size(outline):
+    """The ground a building covers, in square map units."""
+    return sum(abs(sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(ring, ring[1:]))) / 2 for ring, _ in outline)
+
+
 def read(pbf_path, bbox=None, node_index="flex_mem"):
     """[(category, lon_e5, lat_e5, tags)] for every OSM node / area that maps to a category."""
     import osmium
     import osmium.filter
-    out = []
+    out, airports, terminals = [], [], []
     fp = (osmium.FileProcessor(pbf_path, osmium.osm.NODE | osmium.osm.WAY | osmium.osm.RELATION | osmium.osm.AREA)
           .with_locations(node_index)
           .with_areas(osmium.filter.KeyFilter(*KEYS))
@@ -250,7 +315,8 @@ def read(pbf_path, bbox=None, node_index="flex_mem"):
     for o in fp:
         tags = {t.k: t.v for t in o.tags}
         cat = category(tags)
-        if cat is None:
+        terminal = tags.get("aeroway") == "terminal"
+        if cat is None and not terminal:
             continue
         if o.is_node():
             if not o.location.valid():
@@ -264,10 +330,15 @@ def read(pbf_path, bbox=None, node_index="flex_mem"):
             y = round(sum(p[1] for p in pts) / len(pts) * 1e5)
         if bbox and not (bbox[0] <= x <= bbox[2] and bbox[1] <= y <= bbox[3]):
             continue
-        keep = {k: tags[k] for k in ("name", "brand", "operator", "addr:housenumber", "addr:street",
-                                    "addr:suburb", "addr:city", "phone", "contact:phone") if k in tags}
-        out.append((cat, x, y, keep))
-    return out
+        outline = _outline(o) if (terminal or cat == AIRPORT) and not o.is_node() else None
+        if terminal:
+            terminals.append((x, y, _size(outline) if outline else 0, tags))
+        keep = {k: tags[k] for k in KEEP if k in tags}
+        if cat == AIRPORT:
+            airports.append((x, y, keep, outline))
+        elif cat is not None:
+            out.append((cat, x, y, keep))
+    return out + settle_airports(airports, terminals)
 
 
 CAMERA_NAME = "Camera"           # factory POI name of every camera, in capitals from MY13 on
@@ -291,13 +362,14 @@ def alert_names(con, card_cat):
 
 
 def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, places=(), cameras=(), today=None,
-          alerts=()):
+          alerts=(), streets=None):
     """Write out_path: the factory POI database with its POIs replaced by `pois`.
     areas / places: osm_names.read_boundaries() / read_places() output, for the city /
     state of each POI. A POI's country is the catalog in tags[COUNTRY_TAG] (default 0).
     bbox: map extent (deg * 1e5); POIs outside it (e.g. Heard Island) are left out.
     cameras: cameras.place() output, written to the card's camera category.
-    alerts: alerts.place() output (school zones, school points, level crossings)."""
+    alerts: alerts.place() output (school zones, school points, level crossings).
+    streets: {number of a POI in pois: street} for those without one (place_streets.find)."""
     from . import countries, osm_names
     stats = collections.Counter()
     loc_idx = st_idx = None
@@ -307,7 +379,10 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
 
     # names, de-duplication (same category and name within ~100 m: node + area of one place)
     rows, seen = [], set()
-    for cat, x, y, tags in pois:
+    for i, (cat, x, y, tags) in enumerate(pois):
+        if streets and i in streets and "addr:street" not in tags:
+            tags = {**tags, "addr:street": streets[i]}
+            stats["streets found"] += 1
         if bbox and not (bbox[0] <= x <= bbox[2] and bbox[1] <= y <= bbox[3]):
             stats["skipped: outside the map"] += 1
             continue
@@ -393,7 +468,7 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
                                  text(st_idx.areas[si_].name) if si_ is not None else None)
             c2, region = city_cache[k]
             city = city or c2
-        if cat == 18:
+        if cat == CITY_CENTRE:
             city = name
         cam = tags.get("_camera")
         al = tags.get("_alert")

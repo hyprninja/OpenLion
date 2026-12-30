@@ -77,6 +77,7 @@ class Graph:
         self.seg_names = []      # [(kind, nameinfo, road_rel, range_bytes)]
         self.seg_adas = []       # dict (speed etc.) or None
         self.turns = []          # dict: seg, via (node id), arms, direction, unused_arms
+        self.seg_signs = {}      # segment -> its sign (exit_signs.place), then its records (exit_signs.encode)
 
     def add_node(self, xy, info=None):
         """info is stored as given (shared() dicts are fine); treat node_info as read-only."""

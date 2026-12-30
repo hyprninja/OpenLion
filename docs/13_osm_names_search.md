@@ -44,9 +44,9 @@ This matters more on later cards. The road lookup in the MY12 card's `dbal` DLLs
 
 - **Text:** uppercase, accents stripped, characters limited to the `au.abc` set, max 35 characters.
 - **Rotations:** for a multi-word name, one variant per split of the leading words, keeping the street type (and any direction suffix) at the end. `WARNER GLEN MILL ROAD` → `GLEN MILL ROAD;WARNER`, `MILL ROAD;WARNER GLEN`. Factory: a 2-word name with a street type (`SWANSTON STREET`) isn't rotated; 27,126 three-word names are.
-- **City names:** base, rotations (`NORTH MELBOURNE` → `MELBOURNE;NORTH`), and `POSTCODE, NAME`. Duplicate names get the state appended (`ABBOTSFORD (VICTORIA)` style).
+- **City names:** base, rotations (`NORTH MELBOURNE` → `MELBOURNE;NORTH`), and `POSTCODE, NAME`. Duplicate names get the state appended (`ABBOTSFORD (VICTORIA)` style), and within a state the council ([report 46](46_search_and_names.md)).
 - **`mainSeqNr`** = index of the group's main name (0 for base and rotations).
-- **`nameinfo`** = 0 on segment links (factory: 0 in 82% of links).
+- **`nameinfo`** = the place of the name among the names on that piece of road, from 0. Until [report 46](46_search_and_names.md) a piece had one name and it was always 0.
 - **City fields:** `cityIdMunicipality` = itself (as for 15,637 of 18,849 factory cities); `cataloglistIdFirst` = catalog (0 = AU); `cover` = suburb bounding box; centre = polygon centroid.
 - **`au.cal`:** AU city tree at offset 0, NZ at the offset of its (currently empty) tree. **`au.cat`:** AU bounding box from the data.
 
@@ -54,7 +54,7 @@ This matters more on later cards. The road lookup in the MY12 card's `dbal` DLLs
 
 - **Phonetic names** (`trans` 5 slots, used by the voice) are left empty. The voice may then not announce street names; this needs a car test.
 - No **house-number ranges** (`short_addr`/`long_addr`); only `abs_addr` links. OSM `addr:*` could fill them later. *Done in report 24.*
-- One link per segment. The factory sometimes has several (e.g. street name + route name); OSM `ref` could add those.
+- One link per segment. The factory sometimes has several (e.g. street name + route name); OSM `ref` could add those. *Done in [report 46](46_search_and_names.md).*
 - The factory's metro catch-all cities (MELBOURNE listing `STREET, SUBURB` names from across the metro) aren't reproduced. Each suburb lists only its own streets.
 - **New Zealand catalog is empty** (AU extract only).
 - Speller trees use the full-trie builder (report 10); the factory trees are sparser.

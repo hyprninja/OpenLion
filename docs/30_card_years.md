@@ -13,7 +13,7 @@ A plain ban ("no right turn here") was written into the wrong list, on every car
 
 Builds up to 1.7.0 wrote all 50,084 Australian bans as `turn_res` records with `count` 1 and direction 0. Read the factory way, that is "from A into B, then into B's first road": the real ban was missing, and an unrelated manoeuvre was banned. At 21,143 junctions matched with the MY12 card, the factory bans 978 turns; the build banned none of them.
 
-Bans now go into the masks. OSM's bans through a link road (`via` way) are still left out, as before.
+Bans now go into the masks. OSM's bans through a link road (`via` way) go into `turn_res_list` since [report 45](45_route_planning.md).
 
 ## U-turns
 

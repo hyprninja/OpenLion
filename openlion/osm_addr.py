@@ -3,8 +3,10 @@
 read():   every node / building with addr:housenumber and addr:street, as compact
           arrays (street name normalised like the road names).
 assign(): each address goes to the nearest segment of a street with the same name
-          (within MAX_DIST), on the side of the road it lies on. Per segment side the
-          numbers become one range: base at the segment's left end (seg_a), base +
+          (within MAX_DIST), on the side of the road it lies on: a street spelled just as
+          the address is, or else one spelled differently (street_names.spelling_key), and
+          a roundabout only where the street is nowhere else (report 46). Per segment side
+          the numbers become one range: base at the segment's left end (seg_a), base +
           delta at its right end, with the side's parity (even / odd / mixed).
 
 The factory card stores the same thing: one short_addr (or long_addr) link per
@@ -16,7 +18,7 @@ import collections
 import math
 import re
 
-from . import mapwrite
+from . import mapwrite, street_names
 
 MAX_DIST = 250          # deg * 1e5 north-south (~280 m); x is scaled by cos(lat)
 CELL = 1024             # grid cell for the segment index (~1 km)
@@ -130,7 +132,7 @@ def merge(parts):
     return out
 
 
-def _polyline(g, s):
+def polyline(g, s):
     pts = [g.node_xy[g.seg_a[s]]]
     if g.seg_shape[s]:
         pts += list(g.seg_shape[s])
@@ -266,90 +268,140 @@ def outliers(addr):
     return bad
 
 
-def assign(g, groups, addr, stats=None):
-    """groups: {(city, name, part): [segments]} (osm_names). ->
-    ranges {seg: [(code, base, delta)]}, numbers {key: (min, max)}.
+class _Street:
+    """The segments of one street name, in a grid, and the road records they are in."""
+
+    def __init__(self, g, keyed, roundabouts):
+        self.grid, self.lines, self.keys = collections.defaultdict(list), {}, collections.defaultdict(list)
+        self.roundabouts = roundabouts
+        for key, segs in keyed:
+            for s in segs:
+                self.keys[s].append(key)
+                if s not in self.lines:
+                    self._add(s, polyline(g, s))
+
+    def _add(self, s, pts):
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        self.lines[s] = (pts, min(xs), min(ys), max(xs), max(ys))
+        for cx in range((min(xs) - MAX_DIST * 2) // CELL, (max(xs) + MAX_DIST * 2) // CELL + 1):
+            for cy in range((min(ys) - MAX_DIST) // CELL, (max(ys) + MAX_DIST) // CELL + 1):
+                self.grid[(cx, cy)].append(s)
+
+    def nearest(self, x, y, on_roundabout):
+        """(distance^2, t, side, segment) within MAX_DIST, on a roundabout or off one, or None."""
+        candidates = [s for s in self.grid.get((x // CELL, y // CELL), ()) if (s in self.roundabouts) == on_roundabout]
+        kx = math.cos(math.radians(y / 1e5))
+        best, best_d2 = None, MAX_DIST * MAX_DIST
+        for s in candidates:
+            pts, x0, y0, x1, y1 = self.lines[s]
+            bx = (x0 - x if x < x0 else x - x1 if x > x1 else 0) * kx
+            by = y0 - y if y < y0 else y - y1 if y > y1 else 0
+            if bx * bx + by * by > best_d2:      # its box is already farther than the best
+                continue
+            p = _project(pts, x, y, kx)
+            if p[0] < best_d2 or (best is None and p[0] == best_d2):   # first of equals wins
+                best, best_d2 = (*p, s), p[0]
+        return best
+
+
+def _find_street(streets, name, x, y):
+    """(street name, nearest()) for an address among the streets that share its spelling_key: on the one
+    spelled the same if it's near, and on a roundabout only if none of them is there without it."""
+    others = [n for n in streets if n != name]
+    for on_roundabout in (False, True):
+        for names in ([name] if name in streets else [], others):
+            found = min(((best, n) for n in names if (best := streets[n].nearest(x, y, on_roundabout))), default=None)
+            if found:
+                return found[1], found[0]
+    return None
+
+
+def _place(streets, addr, by_street, spelled, stats):
+    """{(street name, segment, side): ([(t, number)] of the street's own addresses, the same of those spelled
+    otherwise or nearer to a roundabout)} for the addresses of these street ids."""
+    obs = collections.defaultdict(lambda: ([], []))
+    for sid in spelled:
+        stray = _stray(addr, by_street[sid])
+        stats["addresses: off from their neighbours"] += len(stray)
+        for i in by_street[sid]:
+            if i in stray:
+                continue
+            if addr.num[i] > MAX_NUMBER:       # older caches kept numbers the road record can't hold
+                stats["addresses: number too big"] += 1
+                continue
+            found = _find_street(streets, addr.names[sid], addr.x[i], addr.y[i])
+            if found is None:
+                stats["addresses: no street of that name nearby"] += 1
+                continue
+            name, (d2, t, side, s) = found
+            other = name != addr.names[sid]
+            roundabout = streets[name].nearest(addr.x[i], addr.y[i], True)
+            moved = roundabout is not None and roundabout[0] < d2
+            obs[(name, s, side)][other or moved].append((t, addr.num[i]))
+            stats["addresses: matched by another spelling" if other else "addresses: matched"] += 1
+    return obs
+
+
+def _covers(fit, n):
+    parity, a, b = fit
+    return min(a, b) <= n <= max(a, b) and (parity == "mixed" or n & 1 == (parity == "odd"))
+
+
+def _fit_side(own, others, span):
+    """_fit() of all the addresses on a side, or of the street's own alone if the others push any of them out."""
+    fit = _fit(own + others, span)
+    if own and others:
+        alone = _fit(own, span)
+        if any(_covers(alone, n) and not _covers(fit, n) for _, n in own):
+            return alone
+    return fit
+
+
+def assign(g, groups, addr, stats=None, roundabouts=frozenset()):
+    """groups: {(city, name, part): [segments]} (osm_names). roundabouts: the segments on one. ->
+    ranges {street name: {seg: [(code, base, delta)]}}, numbers {key: (min, max)}.
     Works one street name at a time, so only that street's grids are in memory."""
     stats = stats if stats is not None else collections.Counter()
     if not addr or not len(addr):
         return {}, {}
-    segs_of_name = collections.defaultdict(list)     # street id -> [(key, segments)]
+    by_street = _by_street(addr)
+    spelled = collections.defaultdict(list)     # spelling key -> [street id of the addresses]
+    for sid in sorted(by_street):
+        spelled[street_names.spelling_key(addr.names[sid])].append(sid)
+    streets = collections.defaultdict(lambda: collections.defaultdict(list))    # -> {road name: [(key, segments)]}
     for key, segs in groups.items():
-        n = addr._ids.get(key[1]) if key[1] else None
-        if n is not None:
-            segs_of_name[n].append((key, segs))
-    ranges, numbers_of = {}, {}
-    lim = MAX_DIST * MAX_DIST
-    X, Y, N = addr.x, addr.y, addr.num
-    for n, idx in sorted(_by_street(addr).items()):
-        keyed = segs_of_name.get(n)
-        if not keyed:
-            stats["addresses: no street of that name nearby"] += len(idx)
+        spelling = street_names.spelling_key(key[1])
+        if spelling and spelling in spelled:
+            streets[spelling][key[1]].append((key, segs))
+    ranges, numbers_of = collections.defaultdict(dict), {}
+    for spelling, sids in spelled.items():
+        named = {name: _Street(g, keyed, roundabouts) for name, keyed in streets.pop(spelling, {}).items()}
+        if not named:
+            stats["addresses: no street of that name nearby"] += sum(len(by_street[sid]) for sid in sids)
             continue
-        stray = _stray(addr, idx)
-        stats["addresses: off from their neighbours"] += len(stray)
-        # this street's segments in a grid, each with its polyline
-        grid, lines, key_of_seg = collections.defaultdict(list), {}, {}
-        for key, segs in keyed:
-            for s in segs:
-                key_of_seg[s] = key
-                pts = _polyline(g, s)
-                xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-                lines[s] = (pts, min(xs), min(ys), max(xs), max(ys))
-                for cx in range((min(xs) - MAX_DIST * 2) // CELL, (max(xs) + MAX_DIST * 2) // CELL + 1):
-                    for cy in range((min(ys) - MAX_DIST) // CELL, (max(ys) + MAX_DIST) // CELL + 1):
-                        grid[(cx, cy)].append(s)
-        obs = collections.defaultdict(list)
-        for i in idx:
-            if i in stray:
-                continue
-            if N[i] > MAX_NUMBER:       # older caches kept numbers the road record can't hold
-                stats["addresses: number too big"] += 1
-                continue
-            x, y = X[i], Y[i]
-            cand = grid.get((x // CELL, y // CELL))
-            if not cand:
-                stats["addresses: no street of that name nearby"] += 1
-                continue
-            kx = math.cos(math.radians(y / 1e5))
-            best, best_d2 = None, lim
-            for s in cand:
-                pts, x0, y0, x1, y1 = lines[s]
-                bx = (x0 - x if x < x0 else x - x1 if x > x1 else 0) * kx
-                by = y0 - y if y < y0 else y - y1 if y > y1 else 0
-                if bx * bx + by * by > best_d2:      # its box is already farther than the best
-                    continue
-                p = _project(pts, x, y, kx)
-                if p[0] < best_d2 or (best is None and p[0] == best_d2):   # first of equals wins
-                    best, best_d2 = (p, s), p[0]
-            if best is None:
-                stats["addresses: street too far away"] += 1
-                continue
-            (_, t, side), s = best
-            obs[(s, side)].append((t, N[i]))
-            stats["addresses: matched"] += 1
-        for (s, side), o in sorted(obs.items()):
+        for (name, s, side), (own, others) in sorted(_place(named, addr, by_street, sids, stats).items()):
+            o = own + others
             span = max(60, round(g.seg_len[s] * 0.3048 * 2))     # ~2 numbers per metre, at least 60
             if max(n for _, n in o) - min(n for _, n in o) > span:
                 stats["segment sides: trimmed to the segment's length"] += 1
-            parity, a, b = _fit(o, span)
-            ranges.setdefault(s, []).append((mapwrite.HN_CODE[(side, parity)], a, b - a))
+            parity, a, b = _fit_side(own, others, span)
+            ranges[name].setdefault(s, []).append((mapwrite.HN_CODE[(side, parity)], a, b - a))
             stats[f"segment sides: {parity}"] += 1
-            k = key_of_seg[s]
-            lo, hi = numbers_of.get(k, (a, a))
-            numbers_of[k] = (min(lo, a, b), max(hi, a, b))
-    stats["numbered segments"] = len(ranges)
+            for k in named[name].keys[s]:
+                lo, hi = numbers_of.get(k, (a, a))
+                numbers_of[k] = (min(lo, a, b), max(hi, a, b))
+    stats["numbered segments"] = sum(map(len, ranges.values()))
     stats["numbered streets"] = len(numbers_of)
     return ranges, numbers_of
 
 
-def links(ranges, road_id):
-    """Link tuples for one segment's ranges on road road_id."""
+def links(ranges, road_id, place=0):
+    """Link tuples for one segment's ranges on road road_id, the place-th of the segment's roads."""
     out = []
     for code, base, delta in ranges:
         try:
             kind, rng = mapwrite.encode_range(code, base, delta)
         except ValueError:          # can't be stored: leave this side without numbers
             continue
-        out.append((kind, 0, road_id, rng))
+        out.append((kind, place, road_id, rng))
     return tuple(out)

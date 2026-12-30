@@ -7,6 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from openlion import graph, tiler  # noqa: E402
 from openlion import osm_import as osm  # noqa: E402
 
 CENTRE = (14496000, -3781000)       # Melbourne, degrees * 1e5
@@ -289,6 +290,17 @@ class Shapes(unittest.TestCase):
         c.ways = [way(100, [(k + 1, (CENTRE[0] + k, CENTRE[1] + k % 7)) for k in range(1500)])]
         g, _, _ = osm.build_graph(c)
         self.assertLessEqual(max(len(g.seg_shape[s]) for s in range(g.n_segs)), FACTORY_SHAPE_POINTS)
+
+    def test_a_long_straight_ferry_leg_fits_the_map_file(self):
+        """One step of a curve is a 16-bit number, about 0.33 degrees; Auckland to Great Barrier Island is longer."""
+        x, y = CENTRE
+        for legs in ([(0, 0), (34000, 100), (34100, 200)], [(0, 0), (100, 0), (200, -80000), (300, -80100)]):
+            c = osm._Collector(None)
+            c.ways = [way(1, [(k + 1, (x + dx, y + dy)) for k, (dx, dy) in enumerate(legs)], highway=osm.FERRY)]
+            g, _, _ = osm.build_graph(c)
+            self.assertLessEqual({(x + dx, y + dy) for dx, dy in legs[1:-1]}, set(g.seg_shape[0]))      # its own bends stay
+            back = graph.extract(tiler.tile(g, 0, bytes(0x5E)))
+            self.assertEqual(list(back.seg_shape[0]), list(g.seg_shape[0]))
 
     def test_segments_run_from_the_smaller_end(self):
         g, _, _ = junction(arms=8)

@@ -20,6 +20,15 @@ def node_ranks(g, si_records):
     return rank
 
 
+def _junctions(g, turn):
+    """The junctions a turn ban's drive goes through."""
+    n = turn["via"]
+    for arm in turn["arms"]:
+        yield n
+        s = g.node_arms[n][arm]
+        n = g.seg_b[s] if g.seg_a[s] == n else g.seg_a[s]
+
+
 def derive(g, k, si_records, turn_filter="all_segments_in_layer"):
     """Return the Graph for layer k (1..4)."""
     rank = node_ranks(g, si_records)
@@ -48,7 +57,7 @@ def derive(g, k, si_records, turn_filter="all_segments_in_layer"):
         else:
             out.node_arms[m] = [smap[s] for s in g.node_arms[n] if s in smap]
     for t in g.turns:
-        if t["seg"] in smap and core_node[t["via"]]:
+        if all(core_node[n] for n in _junctions(g, t)):     # only core nodes keep all the arms it counts
             out.turns.append({"seg": smap[t["seg"]], "via": nmap[t["via"]], "arms": t["arms"],
                               "direction": t["direction"]})
     return out
