@@ -1,0 +1,406 @@
+# Build plan: VY/VZ map discs in the OpenLion app
+
+Written 31 December 2026, for a session that starts with none of the background. Part 1 is for the project's owner. The rest is for whoever builds it.
+
+Every claim is marked where it matters: **measured** (run and seen), **inferred** (follows from something measured) or **guess**.
+
+---
+
+## Part 1. The plan in plain language
+
+### What we're building
+
+OpenLion makes new maps for Holden iQ navigation cards today. After this work it also makes new map CDs for VY and VZ Commodores with the Siemens VDO Dayton unit (PC5400, C-IQ), from the owner's own factory map disc.
+
+The owner opens OpenLion, puts in a card or a disc (or picks a disc image), and the app carries on with the right set of steps for what it found. iQ works exactly as it does now.
+
+### What the first release does
+
+| In | Not in the first release |
+|---|---|
+| Australia, whole country, from OpenStreetMap | New Zealand from OpenStreetMap (shown as planned) |
+| House numbers from OpenStreetMap, plus G-NAF if the box is left ticked | Extra speed limits, speed cameras, school zones, level crossings, voices |
+| Input from a disc in the drive or an image file | Any disc that isn't a VY/VZ map disc |
+| Output to a blank CD, or a saved image | |
+
+### The steps an owner sees
+
+1. **Welcome**, updated to mention VY/VZ units.
+2. **Factory Maps**. Insert an SD card or CD, or pick a disc image. This is the only step in the left-hand list at first.
+3. Then the list fills in:
+   - iQ card: today's steps, unchanged.
+   - VY/VZ disc: **Copy Disc → Maps → House Numbers → Build Maps → Burn Disc**.
+
+There are no numbers in the list. A finished step gets a tick.
+
+### The order of work, riskiest first
+
+| Phase | What | You'll know it's done when |
+|---|---|---|
+| 0 | Join the disc work with the app's current code | One branch has both, and every existing test passes |
+| 1 | Try the four things that could sink the plan | Each has a yes or a no, with evidence |
+| 2 | Turn the disc builder into something the app can run | One command builds a correct disc from only a factory image and the downloads |
+| 3 | Factory Maps and the new left-hand list | An iQ owner sees the same workflow, a VY/VZ disc is recognised |
+| 4 | The VY/VZ steps | You can go from factory disc to burned disc without leaving the app |
+| 5 | Every factory year | Each genuine disc we have builds and passes the full checks |
+| 6 | Try it in cars, then release | An app-built disc has worked in a real unit |
+
+### What waits for a car
+
+- **The all-Australia 2004 disc (Fresh Start 11)** is with the PC5400 tester. No result yet. It's the first to put streets past the disc's licensing block, which the whole country needs on three of the four factory years (2004, V12, V14).
+- **The all-Australia V19 disc** is with the V19 tester. No result yet.
+- **A disc built by the app itself** has to work in a unit before release. It won't be the same disc as Fresh Start 11, because the road data under it is changing (Phase 0).
+
+Phases 0 to 4 can go ahead without those results. If Fresh Start 11 fails, the app offers three state groups instead of the whole country (see "If a car test fails").
+
+### What it needs
+
+- **A USB CD burner and a few blank CD-Rs.** This Mac has no disc drive (measured), so reading and burning can't be tested without one. A guess at the cost: $40 to $70. Check prices before buying.
+- **Someone with a Windows PC and a CD burner**, for the same tests on Windows. The build servers have no disc drive.
+
+### Decisions still open
+
+The new session should ask these before the phase that needs them. My pick comes first.
+
+| # | Question | My pick, and why | Needed by |
+|---|---|---|---|
+| 1 | Merge the two open pull requests first? ([house-number matching](https://github.com/hyprninja/OpenLion/pull/50), [route planning](https://github.com/hyprninja/OpenLion/pull/51)) | Yes, both. The second changes the road data the disc builder reads, so fitting the builder to the old form would be wasted work. If route planning has to wait for its car test, build on top of its branch meanwhile | Phase 0 |
+| 2 | Who tests Windows burning? | You, or a tester with a burner. If nobody can, the Windows version saves the image and tells the owner how to burn it, and the Burn button comes later | Phase 1 |
+| 3 | How does OpenLion recognise its own discs? | A short line of text in a part of the disc label that is empty on all four genuine discs and isn't signed. It has to go on a test disc before release. Without it, OpenLion only recognises discs it built on the same computer | Phase 2 |
+| 4 | Put the unit's 40-byte public key in the public repo? | Yes. OpenLion needs it to check a disc before anyone burns it. It can only check a signature, not make one. It comes from VDO's firmware, so you should know it would be published | Phase 2 |
+| 5 | What happens with a factory year we've never seen (V13, V15 to V18)? | The app says it can't use the disc yet and offers to save a report, as it does for unknown iQ cards | Phase 3 |
+| 6 | Wording for New Zealand | "New Zealand is planned" rather than "is coming", because the only factory disc whose signed country list has New Zealand is V19. Owners of older discs may never get it | Phase 4 |
+| 7 | Credit on the disc itself? | Yes, "Map data © OpenStreetMap contributors, ODbL" in the same line of text as 3, plus the credit in the app and README. No screen on the unit shows it | Phase 2 |
+| 8 | If the disc build can't fit in 8 GB of memory? | Try to make it fit first. If it can't, say "16 GB for VY/VZ discs" in the app and README, and leave iQ at 8 GB | Phase 1 |
+| 9 | How the two testers want to be named in the README | Ask them. The agreed wording is in the project's memory notes, and you see the final text first | Phase 6 |
+
+---
+
+## Part 2. Decided already
+
+Don't reopen these. They came from the owner.
+
+- **Factory Maps** replaces "Factory Card". It takes an SD card, a CD, or a CD image. It is the only step in the list until something is recognised.
+- **No step numbers**, for iQ as well.
+- If a card and a disc are both in, show both and let the owner choose.
+- Changing from one kind to the other clears the earlier choices.
+- No explanations for discs that obviously don't belong (music CDs, other cars' discs).
+- Recognise discs OpenLion made, and don't build from them.
+- G-NAF house numbers are optional, ticked to begin with.
+- Owners always use their own current factory disc. The disc number is never changed, on any disc.
+- **Signed data is never changed.** The map is built around it.
+- The licensing blocks and files are copied as they are.
+- Suburbs and streets: ask before removing any named street.
+
+## Part 3. What must always be true
+
+Agree these with the owner before writing tests. Each needs a test that has been seen to fail.
+
+1. The factory disc and its saved copy are only ever read.
+2. Every signed block and file on the new disc is the same as on the factory disc, byte for byte, and the signature check passes on the finished image.
+3. The disc's number, `BIBLIOGR`, `DAYTON`, `DAYTON2`, `TPD/` and `CARINET` are the factory disc's own.
+4. A build that fails, is stopped, or fails a check leaves no image the app would offer to burn.
+5. Burn and Save are only offered for an image that passed every check, and that was built from the factory disc and choices now showing.
+6. After a burn, the disc is read back and compared with the image. "Done" only shows if they match.
+7. OpenLion never builds from a disc it made, when it can tell.
+8. An unknown layout stops the workflow before any download.
+9. The steps in the list always belong to the kind of source chosen. Nothing chosen for one kind carries into the other.
+10. An iQ build gives the same card as before this work, for the same inputs.
+11. A `state.json` from an earlier OpenLion still loads, and its saved iQ copy and build are still offered.
+12. The app never writes to a disc that isn't blank.
+13. Errors say what failed and what to do next, and the log and report hold no user name or home folder path.
+
+---
+
+## Part 4. Where things stand
+
+### Known to work
+
+- **Measured, in a car:** Fresh Start 10 (Victoria and Tasmania, 2004 layout, software 0910) loads, draws at every scale to 1,000 km, and planned a 550 km route.
+- **Measured, in emulators:** the whole-country discs for 2004 and V19 pass the checks on software 9.80. Software 9.41 reads all 21,267 blocks past the licensing block correctly. See docs 39, 41 and 43.
+- **Measured, 31 December: the signature can be checked in plain Python**, with no firmware except the 40-byte public key. The four genuine discs fit (2004, V12, V14, V19). So do Fresh Start 10, Fresh Start 11, the V19 whole-country disc, and discs 2, 6, A and C. Discs 3, 4, 10 and B and Fresh Starts 4 and 9 don't fit, which matches doc 43. Changing one bit was caught every time. It takes about a second or less for each disc.
+
+### Not known
+
+- Whether 0910 draws past the licensing block (Fresh Start 11 answers this).
+- Whether any V12, V14 or V19 rebuild works in a unit.
+- House-number search, street search and a driven route with guidance on any rebuild.
+- Whether macOS lets an ordinary app read a CD drive block by block, and whether burning works from the app on either system.
+
+### Branches
+
+| Branch | At | Holds |
+|---|---|---|
+| `main` | `b1f1b90` | OpenLion 2.0.0 |
+| `vz-map-disc` | `e3b5607` and this plan | The disc builder: 74 commits `main` lacks. It lacks 31 of `main`'s |
+| `route-planning` | `83efeb4` | Another session's work, open as PR 51 |
+| `claude/competent-feynman-ca5a9a` | | PR 50 |
+
+A trial merge of `main` into `vz-map-disc` conflicts only in `.gitignore`. Doc numbers clash: both have a 29 and a 30.
+
+### Code the plan touches
+
+**Engine, disc side** (`openlion/`): `carin.py` (reads images and blocks), `carin_build.py` (1,505 lines, the build and its `main`), `carin_country.py` (signed blocks), `carin_iso.py`, `carin_kept.py`, `carin_layout.py` (differences between years), `carin_net.py`, `carin_turns.py`, `carin_connect.py`, `carin_search.py`, `carin_poi.py`, `carin_numbers.py`, `carin_tile.py`, `carin_write.py`, `carin_codec_e.py`. Standard library only.
+
+**Engine, iQ side, to copy the pattern from:** `make_card.py` (stages, `--json`, result), `compat.py` (`--json` check), `pipeline.py` (cached map reads, `READS`), `memory.py`.
+
+**App, shared logic** (`app/src/OpenLion.Core`): `Engine/EngineRunner.cs`, `Engine/MapBuild.cs`, `Engine/CompatCheck.cs`, `AppState.cs`, `Drives/DriveService.cs` (Windows), `Mac/DriveService.cs`, `Drives/FactoryCards.cs`, `Cards/CardCopier.cs`, `Reports/ErrorReport.cs`.
+
+**App, steps** (`app/src/OpenLion/ViewModels`, used by both windows): `MainViewModel.cs` (a fixed array of ten steps), `Steps.cs`, `Flows.cs` (every state machine), `DrivePoller.cs`, `CopyCardStep.cs`, `GetOsmStep.cs`, `HouseNumbersStep.cs`, `BuildMapsStep.cs`, `WriteCardStep.cs`.
+
+**Windows:** `app/src/OpenLion/MainWindow.xaml` (Windows), `app/src/OpenLion.Mac/MainWindow.axaml` (Mac).
+
+**Tests:** `tests/test_carin*.py`, `app/tests/OpenLion.Core.Tests`, `app/tests/OpenLion.Windows.Tests` (a picture of every page).
+
+### Tools outside the repo
+
+They stay outside because they need VDO's firmware or genuine discs. Paths are relative to the folder that holds the `OpenLion-vz` checkout.
+
+| What | Where |
+|---|---|
+| Genuine 2004 image | `Other Cards/VZ test discs/1-control-factory.iso` |
+| Genuine V12, V14, V19 images | `analysis/vdo_maps/iso/` |
+| Test discs, and what each one did | `Other Cards/VZ test discs/`, `DISC RESULTS.txt` |
+| Raw image converter to move into the engine | `analysis/vdo_maps/tools/unraw.py` |
+| Plain-Python signature check to move into the engine | `analysis/vz_firmware/mine/puresig.py`, `sig160.py` |
+| Build from a frozen copy of the code | `analysis/vz_features/build_year.sh` (Fresh Start 11's code is `src/first1`) |
+| Full emulator checks, software 9.80 | `analysis/vz_firmware/mine/all98.sh`, `mine/whole.sh ISO NAME GENUINE CITIES`, then `mine/verdict.py NAME` |
+| Map reads on software 9.41 | `analysis/vz_firmware/mine/all941.py` |
+
+In-repo checks: `tools/carin_check.py ISO`, `tools/carin_envelope.py GENUINE ISO`, `tools/carin_research/check_rules.py`.
+
+The emulator scripts run with `venv/bin/python` from `analysis/vz_firmware`.
+
+### Time and memory
+
+The README promises that OpenLion works with 8 GB of memory. **The disc builder doesn't meet that yet.** Measured on 31 December with Fresh Start 11's code, on a 12-core Mac with 24 GB:
+
+- Memory: at least 8.4 GB, seven minutes in, while the street tiles are being made. The peak may be higher.
+- Time: 31 minutes for the whole country with two builds running. The iQ build takes about half an hour on a fast computer.
+
+These don't include reading OpenStreetMap and G-NAF, which the iQ pipeline does in about 3.6 GB on an 8 GB computer (README).
+
+Where to look first (inferred from the code, not measured): `main` holds the factory image and its unpacked map for the whole build, the road network keeps every road as Python objects, and house numbers and places are loaded before the search lists need them. `memory.py` shows how the iQ build plans for a small computer.
+
+If it can't be brought under about 6 GB, tell the owner. The choice is then to say "16 GB for VY/VZ discs" or to build the country in parts.
+
+---
+
+## Part 5. The phases
+
+Work on a new branch, `vz-app`, cut from `vz-map-disc`. Keep it off `main` until Phase 6, so an iQ release can go out at any time without half-finished disc screens.
+
+Each phase ends with: all tests pass, a fresh reviewer has checked the change against Part 3, and the owner has been told in plain language what changed.
+
+### Phase 0. Join the two lines of work
+
+1. Fetch. Read what's new on `main`, `route-planning` and `vz-map-disc`.
+2. Get the owner's answer to decision 1. Merge `main` (with PR 50 and 51 in it, or `route-planning` directly) into `vz-app`.
+3. Move the VY/VZ docs to `docs/vz/`, keeping their numbers, so "doc 43" still finds the right one. Update links to them.
+4. Run every test: Python, .NET, formatting. Record any that failed before you started.
+
+**Check:** the same iQ tests pass as on `main`, and all disc tests pass.
+
+### Phase 1. Four trials
+
+Small throwaway scripts, not app code. Write up each result in a doc.
+
+**1a. Discs in and out, on a real drive.** The biggest unknown.
+
+| Question | Mac | Windows |
+|---|---|---|
+| Is a disc noticed when it goes in? | A mounted image appears as `/Volumes/NAV_DB`, type `cd9660`, and its map file reads the same as in the image (measured with an image, not a real disc) | `DriveService` leaves out CD drives today. Try adding `DriveType.CDRom` |
+| Can the app copy it block by block without an administrator password? | Try reading `/dev/rdiskN`. If refused, try `/usr/libexec/authopen`, which asks the owner | Try opening `\\.\D:` for reading |
+| Can it burn an image? | Try `hdiutil burn` and `drutil burn` | Try IMAPI2, then `isoburn.exe` |
+| Can it read the burned disc back and compare? | Same method as the copy | Same method as the copy |
+| Can it tell a blank disc from a used one? | `drutil status` | IMAPI2 |
+
+Watch for two traps. The 2004 image has 47,110 sectors but its label says 46,960, so copy to the end of the disc's data and don't trust the label. And some drives add unreadable sectors at the end of a disc burned track-at-once.
+
+*If block-by-block copying is refused on the Mac:* every file is still readable from the mounted disc, but not where each sits on it. The fallback is then to ask for an image file and explain how to make one in Disk Utility.
+
+*If burning fails from the app:* save the image and hand it to the system's own burner.
+
+**1b. New road data.** `route-planning` renames the cached reads and changes what's in them:
+
+| Builder expects | Now | Change |
+|---|---|---|
+| `roads2` | `roads5` | Ferries are in the road data as `highway=openlion:ferry`. Turn bans carry their type and the ways they join. Car-park lanes are chosen by `road_choice.finish` |
+| `pois2` | `pois3` | |
+| `boundaries4`, `addr1`, `gnaf1` | the same names | |
+
+The builder also needs ferries, lanes and turn bans from its own scripts (`tools/carin_research/extract_*.py`). Try to use the pipeline's own instead, and keep one way of reading each. Airports have no counterpart in the pipeline.
+
+Build the whole country on the 2004 disc from the new data. Compare it with Fresh Start 11: roads per level, places, turn bans, ferries, banned turns, the Melbourne to Mildura and Phillip Island routes. Explain every difference.
+
+**1c. Memory.** Find what takes the most, and whether it can fit an 8 GB computer. See "Time and memory" above. Test on a real 8 GB computer if someone has one.
+
+**1d. The mark on our own discs** (decisions 3 and 7). The Application Use field of the disc label is bytes 883 to 1,394 of sector 16. It's empty on all four genuine discs. The firmware we've read uses only the volume name, `CARIN` at 0xBE and the file name at 0x308 (measured in 9.41 and 9.80; 0910 not seen). Build one disc with it, run the full checks, and keep it for the next car test.
+
+**Check:** a yes or no for each, and the owner has agreed any change of plan.
+
+### Phase 2. The engine
+
+The app talks to the engine in commands that print one JSON object per line. Follow `make_card.py` and `compat.py`.
+
+**New or changed**
+
+| File | Job |
+|---|---|
+| `carin_image.py` | Open an image of any kind: ISO, BIN/CUE, IMG/CCD. Raw 2,352-byte sectors are converted to plain ones, with sync, address and mode checked. From `unraw.py` |
+| `carin_signature.py` | Check a disc's signature. From `puresig.py` and `sig160.py` |
+| `carin_disc.py` | `check IMAGE --json`: what it is, which year and number, whether OpenLion made it, whether the signature fits, whether every block reads |
+| `make_disc.py` | `make_disc PBF FACTORY.iso WORK OUT.iso --json [--addresses GNAF]`: the whole build, with stages and a result |
+| `carin_build.py` | Loses its command line and globals (`STORED_TILES`, `DETAIL_SHAPE_TOL`). Gains stage reports. Split it as it's touched: it's too long |
+| `pipeline.py` | Offers the cached reads the disc needs without building the iQ tables. Adds airports |
+
+**Fix first: a gap in the builder's own check** (found 31 December, measured). `carin_country.signed_blocks` looks up the address of the edition block in the root (table 0x07) at 0x30. It is in the superblock (table 0x12) at 0x30. On the 2004 and V12 discs the check therefore misses that block, and on V14 and V19 it guards an unrelated one. Every disc sent out so far keeps the block, because their signatures fit. Start with a test that changes the block and expects a refusal. Correct doc 43 too, and the test fixture in `test_carin_country.py`, which has the address in the wrong place as well. Show the owner that change to the test.
+
+**How a build runs**
+
+1. Check the factory image. Stop on an unknown layout, our own disc, or a signature that doesn't fit.
+2. Read OpenStreetMap and G-NAF, or use the cached reads. `make_card.reset_cache` throws them away when the downloads change, so the disc and card builds share one cache safely.
+3. Build to a temporary file beside the output.
+4. Check it: signature, `check_signed`, `check_lists`, `check_files`, `carin_kept`, then the rules in `carin_check` and `carin_envelope` that need only the factory image.
+5. Rename it to its final name. Nothing else ever has that name.
+
+**Settings the app uses:** whole country, and `--allow-overflow` on 2004, V12 and V14, where the streets don't all fit before the licensing block. Units past it (measured): 21,267 on 2004, 3,982 on V14's latest build, about 5,500 on V12's (from before the signature work). V19 has none. `--first` isn't shown to owners. It's kept in case Fresh Start 11 shows that blocks past the licence are a problem on some units.
+
+**Tests:** each image kind, a cut-short image, a scrambled sector, a missing `carindb`, a disc with one signed byte changed, an unknown layout, our own disc, stopping halfway, a full disk, the same build twice giving the same bytes, Unicode in folder names. Use made-up discs from factories in the tests, as `test_carin.py` does. No VDO data goes in the repo.
+
+**Check:** `make_disc` on the 2004 image gives a disc that passes the in-repo and emulator checks. Building twice gives the same file. Killing it halfway leaves no output.
+
+### Phase 3. Factory Maps and the left-hand list
+
+Do this in two commits, so the first can be proven to change nothing for iQ.
+
+**3a. A list that can change.** `MainViewModel` has a fixed array and jumps by position (`SkipCopyRequested`). Make it hold the opening steps plus the steps of one *workflow*, chosen by Factory Maps. Two concrete workflows, no plug-in system. Take out `Number`, and change `Marker` to a tick or nothing. `Progress`, which a screen reader speaks, becomes "Copy Card, done". Keep the "What to Include" and "Your New Card" headings, dropping "Your Factory Card".
+
+**3b. Factory Maps.** Shows what's in the drives and has a "Choose a Disc Image…" button. Each find shows its name, year and a tick if it's chosen.
+
+| Found | What happens |
+|---|---|
+| iQ card | As now |
+| VY/VZ map disc or image | The disc's steps appear |
+| Card and disc together | Both listed, neither chosen |
+| A card or disc OpenLion made | A note says so, and it can't be chosen |
+| A map disc of an unknown year | Says OpenLion can't use it yet, and offers a report (decision 5) |
+| A chosen image that isn't a map disc | One line: "This isn't a VY/VZ map disc." |
+| Any other disc in the drive | Nothing |
+| A copy from an earlier run | "Use This Copy", for each kind |
+
+Recognise a disc by its label (`NAV_DB`, set `CARIN`) and a `carindb` file, then let `carin_disc check` decide.
+
+**Saved state** (`AppState.cs`): add new optional entries for the disc's copy and the disc's build. Don't change the iQ ones. Discs have no useful serial number, so a disc is known by its number and the SHA-256 of its image. Copies go in a new `discs/` folder beside `cards/`.
+
+**Check:** the pictures of every iQ page differ only in the list and the Factory Maps page. An iQ run on the previous version's `state.json` still offers its saved copy and build.
+
+### Phase 4. The VY/VZ steps
+
+| Step | What it does | Reuse |
+|---|---|---|
+| **Copy Disc** | Copies the disc, or converts the image, to a plain ISO in OpenLion's folder. Then checks the signature and that every block reads. A scratched disc says so and suggests cleaning it | Pattern from `CopyCardStep` |
+| **Maps** | Australia, download or use the saved one. "New Zealand is planned" | `GetOsmStep`, told which countries to offer |
+| **House Numbers** | G-NAF, ticked | `HouseNumbersStep` |
+| **Build Maps** | Progress, time left, Stop, then what's on the disc | `BuildMapsStep`'s pattern and `BuildPhase` |
+| **Burn Disc** | "Burn to CD" and "Save Disc Image…". Shows how many MB are needed. After a burn, reads it back | New |
+
+The last page has to tell the owner two things, because otherwise a good disc looks broken:
+
+- **Cut the unit's power for about a minute between discs.** The unit keeps blocks from the last disc when the disc number is the same, and ours always is (doc 43).
+- Keep the factory disc. The next update is built from it.
+
+Use a slow burn speed the blank is rated for. That's what the discs that worked were burned with.
+
+**Check:** go through it as an owner would, with a disc and with an image, on both systems. Then go wrong on purpose: pull the disc out while copying, stop the build, fill the disk, put in a used CD, put in a DVD, unplug the burner, go Back and change from disc to card.
+
+### Phase 5. Every factory year
+
+For each of 2004, V12, V14 and V19: build the whole country with `make_disc`, run the in-repo checks, then the full emulator checks on software 9.80. For 2004 and V14, also run the 9.41 map reads.
+
+The V12 and V14 images made earlier are out of date. None of their signatures fit (measured), because they were built before we knew what is signed. Nor does the V19 image in the folder "Newer layouts - not for his unit yet": the good one is in the V19 tester's own folder. None of them is worth sending to anyone.
+
+The owner's rule for years without a car test: if the oldest and newest both work in a unit, V12 and V14 are supported on the checks alone. Until V19 has worked, the app offers only years that have.
+
+**Check:** a table in the docs with each year, each check and its result.
+
+### Phase 6. Cars, then release
+
+1. Build the release-candidate discs **with the app**, not with scripts. Include the mark from 1d.
+2. Send one to each tester. Ask for: it loads, the map draws near home and far away, a street and house number search, a long route, a short drive with guidance, and the original disc going back in.
+3. README: VY/VZ in the opening lines, what you need, the steps, memory and disk space, the credit, and the thank-you to the two testers (decision 9).
+4. Packaging: `packaging/build-mac.sh`, `build-release.ps1`, the engine file list, the app's description and version.
+5. Regenerate `docs/28_app_states.md` with `OPENLION_UPDATE_DOCS=1` and the app flow tests.
+6. Merge to `main` and release only when the owner says so.
+
+**Check:** a disc made by the released app, from a factory disc, has worked in a unit.
+
+### If a car test fails
+
+| Result | What we do |
+|---|---|
+| Fresh Start 11 loads, but goes blank or locks up away from Melbourne | The unit can't use blocks past the licence. That rules out one whole-country disc for 2004 on that software, and puts V12 and V14 in doubt. The Maps step offers three discs instead: Victoria and Tasmania; NSW, ACT and South Australia; Queensland, NT and WA. The builder already has this (`--states`) |
+| Fresh Start 11 won't load | Compare with Fresh Start 10, which did. Same code family, so the difference is size and the overflow. The app still ships with state discs |
+| V19 doesn't work | Release for 2004 discs. Keep working on V19 with the bench unit |
+| The release candidate fails where Fresh Start 11 worked | The new road data or the mark is the cause. Build one disc without each |
+
+---
+
+## Part 6. State machines
+
+Add these to `Flows.cs` beside the iQ ones. The tests check them and the doc is generated from them.
+
+**Factory Maps** (new)
+
+| State | Moves to | Always true |
+|---|---|---|
+| Looking | Checking, Choosing, Chosen | No workflow steps in the list |
+| Checking (an image or disc) | Chosen, NotUsable, Looking | Next is off, Cancel works |
+| Choosing (more than one found) | Chosen, Checking, Looking | Nothing is chosen for the owner |
+| Chosen | Looking, Checking, Choosing | Exactly one source. The list shows its workflow |
+| NotUsable | Looking, Checking, Choosing | The reason is on screen |
+
+Could get stuck: the disc is pulled out during Checking. A read error must go to Looking. The drive poller must not restart a check on a disc that has already been refused.
+
+**Copy Disc** (new)
+
+| State | Moves to | Always true |
+|---|---|---|
+| Waiting | Copying | |
+| Copying | Checking, Failed, Cancelled | Back is off. The copy has a temporary name |
+| Checking | Verified, Failed, Cancelled | |
+| Verified | Copying | Only this state allows Next |
+| Failed, Cancelled | Copying | No half copy is offered later |
+
+Could get stuck: a scratched disc makes the drive retry for minutes. Show progress by blocks, and let Stop work during a slow read.
+
+**Build Maps:** the existing `BuildPhase` table. "Done" must also mean the image still exists and matches the source and choices.
+
+**Burn Disc** (new)
+
+| State | Moves to | Always true |
+|---|---|---|
+| Choosing | Burning, Saving | The image passed every check |
+| Burning | Comparing, Failed | Back and closing the window are off. The disc was blank just before |
+| Comparing | Done, Failed | |
+| Saving | Done, Failed | Written under a temporary name first |
+| Failed | Choosing | Says whether the CD is spoiled |
+| Done | Choosing | Shows the "cut the power" step |
+
+Could get stuck: the burner is unplugged during Burning. The burn command needs a time limit and a way to be stopped.
+
+**Whole workflow:** going Back to Factory Maps and choosing the other kind returns every later step to its first state. Choosing the same source again keeps everything.
+
+---
+
+## Part 7. Working rules for the new session
+
+- Work in the `OpenLion-vz` checkout. The other checkouts beside it belong to other sessions.
+- Read the project's memory notes first, above all the ones about the VY/VZ disc and app.
+- `git fetch` before starting and before each phase.
+- Commit locally. Push, open pull requests, merge and release only when the owner says so.
+- Before each commit and push, do the identity and privacy checks in the owner's global instructions. This repo is public.
+- Nothing that identifies a tester or their car goes in the repo. That includes unit serial numbers, suburbs and saved destinations.
+- VDO's maps and firmware stay out of the repo and out of releases.
+- At most two whole-country builds at once on this Mac.
+- `docs/36`, `39`, `41`, `42` and `43` say what the unit reads and what is signed. Read 43 and 40 before touching the builder.
