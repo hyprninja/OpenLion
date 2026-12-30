@@ -73,6 +73,7 @@ The new session should ask these before the phase that needs them. My pick comes
 | 7 | Credit on the disc itself? | Yes, "Map data © OpenStreetMap contributors, ODbL" in the same line of text as 3, plus the credit in the app and README. No screen on the unit shows it | Phase 2 |
 | 8 | If the disc build can't fit in 8 GB of memory? | Try to make it fit first. If it can't, say "16 GB for VY/VZ discs" in the app and README, and leave iQ at 8 GB | Phase 1 |
 | 9 | How the two testers want to be named in the README | Ask them. The agreed wording is in the project's memory notes, and you see the final text first | Phase 6 |
+| 10 | Save a short "how to burn this" text file beside the image? | Yes. The person at the old computer won't have OpenLion's last page in front of them. It would hold the burning steps, the "cut the power" step and the map credit | Phase 4 |
 
 ---
 
@@ -312,7 +313,16 @@ The last page has to tell the owner two things, because otherwise a good disc lo
 
 Use a slow burn speed the blank is rated for. That's what the discs that worked were burned with.
 
-**Check:** go through it as an owner would, with a disc and with an image, on both systems. Then go wrong on purpose: pull the disc out while copying, stop the build, fill the disk, put in a used CD, put in a DVD, unplug the burner, go Back and change from disc to card.
+**Two computers.** The owner expects people to build on a fast new computer with no disc drive, then burn on an old one. So saving the image is a main route, not a fallback:
+
+- With no burner connected, "Save Disc Image…" is the main button, and nothing suggests a burner is needed.
+- The whole workflow has to work on a computer that never has a disc drive: factory disc image in, new disc image out.
+- The old computer may be too old to run OpenLion, so the image has to burn with ordinary software. It's a plain ISO, as the test discs that worked were.
+- OpenLion can't read that disc back, so the instructions say to turn on "Verify" in the burning software.
+- "Done" after saving means the image is saved and checked. It doesn't claim a disc was made.
+- "Burn Disc" is a working name for the step. "Your New Disc" may suit both routes better.
+
+**Check:** go through it as an owner would, with a disc and with an image, on both systems. Do it once on a computer with no disc drive, and burn the saved image on another one. Then go wrong on purpose: pull the disc out while copying, stop the build, fill the disk, put in a used CD, put in a DVD, unplug the burner, go Back and change from disc to card.
 
 ### Phase 5. Every factory year
 
