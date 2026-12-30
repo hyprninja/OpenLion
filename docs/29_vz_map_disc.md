@@ -14,7 +14,7 @@ Date: 2026-11-16. Modules: `openlion/carin.py` (container, ISO), `carin_tile.py`
 - **The map data is not encrypted.** All 8,239 zlib units decompress, and recompressing them at level 9 reproduces them byte for byte. Street names, place names and POIs are plain lowercase ASCII.
 - Coordinates: signed int32, **1 unit = 1.8×10⁻⁷°**. `lat = y × 1.8e-7`, `lon = x × 1.8e-7 − 30`.
 - The disc also carries Siemens VDO's **C-IQ licensing layer**, which unlocks a disc for one unit. That layer is the `DAYTON` file, the encrypted files under `TPD/`, and tables 0x1F–0x28 at the end of `carindb`. OpenLion leaves all of it alone and copies it byte for byte. **The user supplies their own disc, already activated for their car, and OpenLion only refreshes the map tables in it.**
-- **Status:** the format is decoded far enough to rebuild the road map, search and indexes from OSM (`openlion/carin_build.py`, below). Every check that can run without a car passes. On 30 Dec 2026 a rebuilt disc worked in a car for the first time: it loads, draws our streets and zooms ([43](43_what_the_discs_signature_covers.md)). Search, routes and guidance haven't been reported from the car yet.
+- **Status:** the format is decoded far enough to rebuild the road map, search and indexes from OSM (`openlion/carin_build.py`, below). Every check that can run without a car passes. On 30 Dec 2026 a rebuilt disc worked in a car for the first time: it loads, draws our streets, zooms and plans routes, one of 550 km ([43](43_what_the_discs_signature_covers.md)). House numbers and driving with guidance haven't been reported from the car yet.
 
 ## The disc
 
