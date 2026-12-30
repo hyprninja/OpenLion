@@ -34,7 +34,7 @@ OpenLion writes the same rows: one school zone POI per zone, one school point pe
 
 Level crossings use OSM first because an OSM crossing node is exactly where the road meets the rails, and the road it's on gives the headings directly. The government points are a few metres off and have to be snapped. Checked and left out: Queensland's level crossing dataset is a list of collisions, not crossings; Victoria's "school zones" dataset is school enrolment areas, not road zones.
 
-LINZ publishes on its Data Service (data.linz.govt.nz, needs a free account and key) and, with the same data and licence, as public ArcGIS Online feature services that answer plain queries. OpenLion uses the second: `gov_nz.fetch` pages through them by OBJECTID (10,000 rows per request, four at a time), and re-downloads a copy older than 30 days. The suburb polygons are simplified to about 10 m on the server.
+LINZ publishes on its Data Service (data.linz.govt.nz, needs a free account and key) and, with the same data and licence, as public ArcGIS Online feature services that answer plain queries. OpenLion uses the second: `gov_nz.fetch` pages through them by OBJECTID (10,000 rows per request, four at a time), and re-downloads a copy older than 30 days. Pages stream in order, at most eight queued behind the one being read, each turned into compact rows as it arrives, so the 1.8 million address features are never all in memory at once. A failed request is retried after 2, 4 and 8 seconds. The suburb polygons are simplified to about 10 m on the server.
 
 ## Placing school zones
 
@@ -74,6 +74,10 @@ Full Australia + New Zealand build onto the MY12 card (with G-NAF and the speed 
 The factory MY12 card had 6,687 zones, 24,586 entries and 2,775 crossing warnings. Crossings are now far more complete; school zones match the factory only in NSW (3,292 vs ~2,400 in the factory's NSW), because OSM's school zones outside NSW are patchy (Victoria 241 against the factory's ~1,700). A Newcastle test area had 234 zones and 1,123 entries against the factory's 143 and 640, the same ratio of about 4.7 entries per zone.
 
 New Zealand: 4,295 LINZ suburbs and localities on the card, 2,263 of them listed under a town or city (Auckland 180, Dunedin 82, Hamilton 57, Lower Hutt 37, ...). 4,791 OSM level crossings were left out because they aren't on a road the card has (paths, cycleways, service roads); 112 NSW and 28 WA list crossings had no such road within 40 m.
+
+## In the app
+
+School zones and level crossings share one tick box on the **Road Warnings** step, on unless you untick it (`state.json` `RoadAlerts`). Unticked, the app passes `--no-road-alerts`: their lists aren't downloaded and the three categories stay empty. New Zealand's LINZ addresses and suburbs aren't affected.
 
 ## Checks
 

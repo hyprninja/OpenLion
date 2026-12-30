@@ -36,7 +36,7 @@ No junction in Australia has more than 8 roads, so the split below never trigger
 
 ## Changes needed for national scale
 
-- **Junctions with more than 8 roads** (the format's limit) are split into two nodes at the same spot, joined by a 1 ft two-way connector. OSM turn restrictions that end up on the other half are skipped and counted.
+- **Junctions with more than 8 roads** (the format's limit) are split into two nodes about 2 m apart, joined by a two-way connector. OSM turn restrictions that end up on the other half are skipped and counted.
 - **Road ranks re-calibrated nationally.** Inner Melbourne alone made rank 4 motorway-only (21k segments in mg4 against the factory's 86k), but the factory's rank 4 (~40k km) includes the rural highways. `road_rank()` now uses the speed limit as the urban/rural test:
 
   | OSM | Rank |

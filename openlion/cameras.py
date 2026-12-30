@@ -40,7 +40,7 @@ SNAP_GOV = 60.0               # metres: official points may sit at the kerb or t
 SNAP_OSM = 35.0
 MAX_TURN = 60.0               # a wanted heading must be this close to the road's direction
 DEDUP_M = 30.0
-SKIP_ROADS = {"service", "track", "busway"}
+SKIP_ROADS = {"service", "track", "busway", osm_import.FERRY}
 COMPASS = {"N": 0, "NNE": 22, "NE": 45, "ENE": 67, "E": 90, "ESE": 112, "SE": 135, "SSE": 157, "S": 180,
            "SSW": 202, "SW": 225, "WSW": 247, "W": 270, "WNW": 292, "NW": 315, "NNW": 337}
 

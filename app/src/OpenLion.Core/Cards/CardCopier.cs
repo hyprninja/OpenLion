@@ -55,7 +55,7 @@ public static class CardCopier
             throw new CopyException($"No navigation folder found on {cardRoot}.");
         if (!allowSameDrive && SameRoot(src, copyRoot))
             throw new CopyException("The copy must go to a different drive than the card."); // never write to the card
-        if (IsInside(copyRoot, cardRoot) || IsInside(src, copyRoot))
+        if (IsInside(copyRoot, cardRoot) || IsInside(cardRoot, copyRoot) || IsInside(src, copyRoot))
             throw new CopyException("The copy folder and the card must not contain each other.");
 
         var partial = copyRoot + ".partial";

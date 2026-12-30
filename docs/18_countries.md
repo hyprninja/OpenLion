@@ -57,6 +57,7 @@ The first full run found three things the Hamilton test area didn't:
 
 1. **Christchurch twice.** OSM has a Christchurch city area and a city point. The point lies inside the "Christchurch Central" suburb area, so the reader's same-name check (first area found) missed it; both became "CHRISTCHURCH (CANTERBURY)". Fixed in `osm_names.dedupe_places` (a point within 5 km of a same-name area, or an area inside a bigger same-name area, is dropped), and place areas nest, so a street goes to the smallest one containing it (`AreaIndex.find_smallest`).
 2. **Background parcels over the factory maximum.** Three parcels (Hauraki Gulf, Bay of Islands, Marlborough Sounds) were up to 168 KB raw, over the 116 KB the factory header promises, because sea, land and bays are never dropped and those parcels hold 42–45 detailed bays. `fit_budget` now lets bays go, smallest first, when a parcel is still too big without its optional features. Largest parcel now 109,998 B. Australia never reaches this branch, so its output is unchanged.
+   *Later (1.6.1):* the stored (zipped) limit was still broken where sea and land alone don't fit: the Hauraki Gulf and Kimberley overview parcels were written at up to 68,846 B stored, over the factory's 57,420. As a last resort `fit_budget` now simplifies the coast (doubling the tolerance from one parcel unit) until the parcel fits; the sea square is never touched. The three affected parcels now store 36–44 KB and keep about 70% of their coast points.
 3. **16 POIs beyond the road map** (Fiordland and Stewart Island huts and tracks). POIs are now kept within 10 km of the road map's extent, the rule `card_check` applies.
 
 ### Australia regression
@@ -82,7 +83,7 @@ Six Australian `admin_level=4` areas have no factory state (Christmas Island, Co
 
 ## App
 
-The Get OSM data step asks which maps go on the card: Australia (~1 GB), New Zealand (~400 MB) or both. Each country has its own row, download and "Use a file I already have…". Australia's extract stays in `%LOCALAPPDATA%\OpenLion\osm` (where 1.0 kept it), New Zealand's goes to `osm\nz`. The choice is saved in `state.json` (`Countries`). A build is keyed on the extracts' file names joined with `+`, so an existing 1.0 Australia build still counts as up to date.
+The Maps step asks which maps go on the card: Australia (~1 GB), New Zealand (~400 MB) or both. Each country has its own row, download and "Use My Own File…". Australia's extract stays in `%LOCALAPPDATA%\OpenLion\osm` (where 1.0 kept it), New Zealand's goes to `osm\nz`. The choice is saved in `state.json` (`Countries`). A build is keyed on the extracts' file names joined with `+`, so an existing 1.0 Australia build still counts as up to date.
 
 ## In the car
 
@@ -92,4 +93,4 @@ The Get OSM data step asks which maps go on the card: Australia (~1 GB), New Zea
 
 - A one-country card leaves the other catalog empty.
 - On a New Zealand-only card the background map shows Australia as sea (the background grid covers the whole factory extent, and nothing marks Australia as land).
-- Factory traffic (TMC) data is kept as on 1.0.
+- Live traffic isn't drawn on the new map: the factory's traffic table is cleared ([report 30](30_card_years.md)).

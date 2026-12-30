@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Net.Http;
 using System.Windows.Input;
 using OpenLion.Core;
@@ -23,9 +23,9 @@ public sealed class VoiceOption : ObservableObject
 
     public VoicePack? Pack { get; }
     public bool IsStock => Pack is null;
-    public string Name => Pack?.Name ?? "Factory voice";
+    public string Name => Pack?.Name ?? "Factory Voice";
     public string Description => Pack?.Description ??
-        "The voice your unit came with. Nothing on the card's voice changes.";
+        "The voice your unit came with.";
     public string Credit => Pack?.Credit ?? "";
     public bool HasCredit => Credit.Length > 0;
     public bool IsExplicit => Pack?.Explicit == true;
@@ -44,6 +44,8 @@ public sealed class VoiceOption : ObservableObject
         set { if (Set(ref _ready, value)) Raise(nameof(StatusText)); }
     }
 
+    /// <summary>A voice pack says whether it's downloaded; the factory voice has nothing to say.</summary>
+    public bool HasStatus => !IsStock;
     public string StatusText => IsStock ? "" : IsReady ? "Downloaded and checked." :
         $"Not downloaded yet ({Pack!.Bytes / 1e6:N0} MB).";
 }
@@ -54,6 +56,7 @@ public sealed class VoiceStep : ActivityStep
     readonly Session _session;
     readonly VoicePackDownloader _downloader;
     VoiceOption _choice;
+    bool _hasPlayed;
 
     public VoiceStep(Session session) : base("Voice", "voice")
     {
@@ -63,7 +66,7 @@ public sealed class VoiceStep : ActivityStep
         _choice = Options.FirstOrDefault(o => o.Pack?.Id == session.State.VoicePack && o.Pack is not null) ?? Options[0];
         _choice.IsSelected = true;
         DownloadCommand = new RelayCommand(() => _ = DownloadAsync(), () => !IsBusy && !Choice.IsReady);
-        StopCommand = new RelayCommand(Platform.StopSound);
+        StopCommand = new RelayCommand(StopPlaying);
     }
 
     public IReadOnlyList<VoiceOption> Options { get; }
@@ -74,10 +77,13 @@ public sealed class VoiceStep : ActivityStep
     public bool CustomChosen => !Choice.IsStock;
     public bool ShowDownload => !IsBusy && !Choice.IsReady;
     public string DownloadLabel => Choice.Pack is { } p ? $"Download {p.Name} ({p.Bytes / 1e6:N0} MB)" : "";
+    /// <summary>A sample was started and not stopped, so there may be something to stop.</summary>
+    public bool HasPlayed { get => _hasPlayed; private set => Set(ref _hasPlayed, value); }
     public string LanguageNote => VoicePacks.LanguageNote;
 
     /// <summary>The factory voice needs nothing; a pack must be downloaded first.</summary>
     public override bool CanGoNext => !IsBusy && Choice.IsReady;
+    public override string NextHint => IsBusy ? "" : $"Download {Choice.Name} to continue, or choose another voice.";
 
     protected override void OnActivityChanged() => Raise(nameof(ShowDownload));
 
@@ -114,8 +120,14 @@ public sealed class VoiceStep : ActivityStep
     public override void OnLeave()
     {
         Activity.Cancel();
-        Platform.StopSound();
+        StopPlaying();
         Publish();
+    }
+
+    void StopPlaying()
+    {
+        Platform.StopSound();
+        HasPlayed = false;
     }
 
     internal bool CanPlay(VoiceOption o) => !o.IsStock || _session.FactoryNavigation is { } nav && Directory.Exists(nav);
@@ -137,6 +149,7 @@ public sealed class VoiceStep : ActivityStep
                 return;
             }
             Platform.PlaySound(sample);
+            HasPlayed = true;
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UriFormatException)
         {
@@ -167,7 +180,7 @@ public sealed class VoiceStep : ActivityStep
         }
         catch (OperationCanceledException)
         {
-            Activity.Stop("Stopped. Press Download to start again.");
+            Activity.Stop("Stopped. A download picks up where it left off next time.");
         }
         catch (Exception e) when (e is HttpRequestException or IOException or VoicePackException or UnauthorizedAccessException)
         {

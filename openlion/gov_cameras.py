@@ -20,10 +20,8 @@ import datetime
 import json
 import os
 import re
-import urllib.request
 
-UA = "OpenLion (https://github.com/hyprninja/OpenLion)"
-TIMEOUT = 60
+from . import download
 
 # kind: "speed" (fixed speed), "redlight_speed" (intersection: red light and speed),
 # "redlight" (red light only), "p2p" (point-to-point / average speed site)
@@ -58,14 +56,6 @@ def vic_id_heading(camera_id):
     Intersection cameras (F07, A00) have no letter after the number."""
     m = re.search(r"\d+([A-Z]+)$", camera_id or "")
     return LETTER.get(m.group(1)[0]) if m else None
-
-
-def _http(url, body=None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Accept": "application/json",
-                                                          **({"Content-Type": "application/json"} if data else {})})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-        return json.loads(r.read().decode("utf-8"))
 
 
 def parse_vic(doc):
@@ -119,9 +109,9 @@ def parse_act(rows):
 def fetch_one(code):
     src = SOURCES[code]
     if code == "VIC":
-        return parse_vic(_http(src["url"], {"size": 10000, "query": {"match_all": {}}}))
+        return parse_vic(download.fetch_json(src["url"], body={"size": 10000, "query": {"match_all": {}}}))
     if code == "ACT":
-        return parse_act(_http(src["url"]))
+        return parse_act(download.fetch_json(src["url"]))
     raise ValueError(code)
 
 

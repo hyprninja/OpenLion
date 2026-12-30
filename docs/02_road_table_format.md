@@ -38,7 +38,7 @@ Entry shape (partly decoded): `u8 type, name\0, u16 varId (0xFFFF = none), u32 m
 |---|---|---|---|
 | 0 | u8 | countryID | 0 = AU (548,381), 1 = NZ (76,375) |
 | 1 | u32 | cityID | into `.cty` (to verify) |
-| 5 | u8 | roadInfo | bitfield: highway, preferred, explicate, ramp, name type (3 bits), interchange. Bit order **unconfirmed**. 0x76 on 96% of roads, EastLink included |
+| 5 | u8 | roadInfo | bitfield: highway, preferred, explicate, ramp, name type (3 bits), interchange. Bit order **unconfirmed**. 0x76 on 96% of roads, EastLink included; route numbers have others ([46](46_search_and_names.md)) |
 | 6 | i32 | min_long | degrees × 10^5 |
 | 10 | i32 | min_lat | |
 | 14 | i32 | delta_long | bbox width |
@@ -46,7 +46,7 @@ Entry shape (partly decoded): `u8 type, name\0, u16 varId (0xFFFF = none), u32 m
 | 22 | u16 | maxNumber | house number range |
 | 24 | u16 | minNumber | |
 | 26 | u8 | nameNum | |
-| 27 | u16 | intersectionCount | |
+| 27 | u16 | intersectionCount | other road records sharing a junction with this one ([30](30_card_years.md)) |
 | 29 | {u32, u8} × nameNum | roadNameOffset, mainSeqNr | offset is relative to **end of `.str` header** (+0x5E) |
 
 What a record is: one **named street within one locality**, with a bounding box and house-number range. In other words, it's the **address search index**. It isn't drawable geometry or the routing graph. Those live in the tiled `mp0` / `mg1-4` files, and the schema's `seg_list`, `seg_turn_restr`, `speed_restrictions`, `delta_long u16` and similar entries describe them.

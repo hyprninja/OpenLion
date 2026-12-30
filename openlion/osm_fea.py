@@ -14,7 +14,7 @@ import struct
 import sys
 
 from . import feawrite
-from .features import FeatureFile, wrap16
+from .features import FeatureFile
 from .graph import Shape
 from .osm_import import WayPoints
 from .osm_names import normalise
@@ -339,11 +339,44 @@ def fit_budget(feats, stats, level):
     detailed bays), bays may go too, smallest first; sea and land always stay."""
     first = collections.Counter()
     kept = _fit(feats, first, level, ESSENTIAL)
-    if feats and _too_big(kept):
-        stats[f"L{level} parcels over budget with bays"] += 1
-        return _fit(feats, stats, level, ESSENTIAL - {(2, 80)})
-    stats.update(first)
+    if not (feats and _too_big(kept)):
+        stats.update(first)
+        return kept
+    stats[f"L{level} parcels over budget with bays"] += 1
+    kept = _fit(feats, stats, level, ESSENTIAL - {(2, 80)})
+    if _too_big(kept):
+        # Sea and land alone are still too big: an archipelago's coast on an overview
+        # level (Kimberley, Hauraki Gulf: 25,000 points in 180-520 islands).
+        stats[f"L{level} coast coarsened"] += 1
+        kept = _coarsen(kept)
     return kept
+
+
+def _coarsen(feats):
+    """Simplify every feature but the sea square, doubling the tolerance (parcel units)
+    until the parcel fits both limits. Small islands collapse below three points and go
+    first. Terminates: at a large enough tolerance only the sea square is left."""
+    tol = 1
+    while True:
+        out = []
+        for f in feats:
+            if (f["category"], f["type"]) == (2, 125):
+                out.append(f)
+                continue
+            polygon = f["category"] == 2
+            parts = []
+            for part in f["parts"]:
+                q = simplify(part + [part[0]], tol)[:-1] if polygon else simplify(part, tol)
+                q = [p for i, p in enumerate(q) if i == 0 or p != q[i - 1]]
+                if polygon and len(q) > 1 and q[0] == q[-1]:
+                    q.pop()
+                if len(q) >= (3 if polygon else 2):
+                    parts.append(q)
+            if parts:
+                out.append(dict(f, parts=parts))
+        if not _too_big(out):
+            return out
+        tol *= 2
 
 
 def _too_big(feats):
@@ -452,12 +485,12 @@ def _overlaps(b, grid, rng):
             max(iy0, int((b[1] - y0g) // H)) <= min(iy1, int((b[3] - y0g) // H)))
 
 
-def _level_params(lv, k, bbox):
+def _level_params(lv, k, bbox, language):
     W, H = lv["parcel_w"], lv["parcel_h"]
     x0g, y0g = lv["bbox"][0], lv["bbox"][1]
     rng = (max(0, (bbox[0] - x0g) // W), min(lv["cnt_x"] - 1, (bbox[2] - x0g) // W),
            max(0, (bbox[1] - y0g) // H), min(lv["cnt_y"] - 1, (bbox[3] - y0g) // H))
-    return {"k": k, "grid": (x0g, y0g, W, H), "rng": rng, "cnt_x": lv["cnt_x"],
+    return {"k": k, "grid": (x0g, y0g, W, H), "rng": rng, "cnt_x": lv["cnt_x"], "language": language,
             "sx": lv["parcel_w"] / lv["norm_x"], "sy": lv["parcel_h"] / lv["norm_y"]}
 
 
@@ -551,6 +584,8 @@ def build_strip(c, road_lines, P, rng, coast, has_sea):
         out = []
         for key in ORDER:
             out += feats.get(key, [])
+        for ft in out:
+            ft["language"] = P["language"]
         out = fit_budget(out, stats, k)
         for ft in out:
             stats[f"L{k} {ft['category']}:{ft['type']}"] += 1
@@ -619,8 +654,9 @@ def _worker_strip(args):
     return P["k"], build_strip(sub, roads, P, rng, coast, has_sea)
 
 
-def build(c, factory_fea: bytes, bbox, road_lines=(), progress=None, workers=1, strips=8):
+def build(c, factory_fea: bytes, bbox, language, road_lines=(), progress=None, workers=1, strips=8):
     """-> new auz.fea bytes (factory grid, OSM content inside bbox) and stats.
+    language: the card's number for English names (search.name_language).
     road_lines: [(rank, class, ref, points[, bbox])] for the overview roads (levels 1-4);
     points is [(x, y)] or a flat x/y array.
 
@@ -633,7 +669,7 @@ def build(c, factory_fea: bytes, bbox, road_lines=(), progress=None, workers=1, 
     land = coast_rings(c.coast)
     stats["coast rings"] = len(land)
     has_sea = bool(land)
-    params = [_level_params(lv, k, bbox) for k, lv in enumerate(f.levels)]
+    params = [_level_params(lv, k, bbox, language) for k, lv in enumerate(f.levels)]
 
     def coast_of(P):
         """land / sea per cell: one recursive pass over the whole level"""

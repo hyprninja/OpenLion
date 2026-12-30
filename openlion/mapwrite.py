@@ -9,13 +9,7 @@ import zlib
 
 from . import schema
 from .common import build_header
-from .mapfile import HNDL, KD, MAPHDR, PCL_OFFS_FIELDS
-
-# 5.2.1 layout constants, kept for callers that predate schema.py
-OFFS_LEN = schema.V521.offs_len    # 318 = 159 x u16
-N_FIELDS = schema.V521.n_fields    # 83 named fields, then the trailer
-LIST_FIELDS = schema.V521.list_fields
-ADAS2_LIST = N_FIELDS              # trailer u16[0] is adas2_list: offset of parcel end
+from .mapfile import HNDL, KD, MAPHDR
 
 
 # ---- parcel container ------------------------------------------------------
@@ -26,7 +20,7 @@ class ParcelContainer:
     Lists are contiguous in field order starting right after pcl_offs. A list field
     whose value is out of order (mg layers: junction_view_* = 0) is kept as a fixed
     value. The field set depends on the datamodel (schema.py): 83 fields + 76-u16
-    trailer in 5.2.1, 87 + 76 in 5.3, 77 + 37 in the MY10 compact layout."""
+    trailer in 5.2.1, 87 + 76 in 5.3, 77 + 37 in the MY10 compact layout, 89 + 76 on MY13."""
 
     def __init__(self, fields, trailer, blobs, fixed, sch=None):
         self.schema = sch or schema.active()
@@ -66,6 +60,9 @@ class ParcelContainer:
             b = self.blobs.get(k, b"")
             body.append(b)
             pos += len(b)
+        for name in schema.SECOND_ADDRESS_LISTS:        # always empty, placed where the first ones end
+            if name in sch.idx:
+                f[sch.idx[name]] = f[sch.idx["adas_list"]]
         t = list(self.trailer)
         t[0] = pos
         return struct.pack(f"<{sch.n_offs}H", *(f + t)) + b"".join(body)
@@ -94,16 +91,24 @@ def _compact():
     return schema.active().compact
 
 
+UV_MAX_BYTES = 5    # the datamodel's varints hold at most 35 bits
+
+
 def read_uv(b, off):
-    """Unsigned varint: 7 bits per byte, low bits first, high bit = more bytes."""
+    """Unsigned varint: 7 bits per byte, low bits first, high bit = more bytes (at most 5)."""
     v = s = 0
-    while True:
-        x = b[off]
-        off += 1
-        v |= (x & 127) << s
-        s += 7
-        if x < 128:
-            return v, off
+    try:
+        while True:
+            x = b[off]
+            off += 1
+            v |= (x & 127) << s
+            s += 7
+            if x < 128:
+                return v, off
+            if s >= 7 * UV_MAX_BYTES:
+                raise ValueError(f"varint at {off - UV_MAX_BYTES} is longer than {UV_MAX_BYTES} bytes")
+    except IndexError:
+        raise ValueError("varint runs past the end of its list") from None
 
 
 def write_uv(v, out):
@@ -117,15 +122,18 @@ def read_pair(b, off):
     """Signed (dlon, dlat) pair. First byte: bit7 more bytes, bit6 lon < 0, bit5 lat < 0,
     bits0-4 payload; then 7-bit continuation bytes. Payload bits alternate lat, lon
     (lat in the even bits), lowest first."""
-    x = b[off]
-    off += 1
-    neg_x, neg_y = x & 64, x & 32
-    v, s = x & 31, 5
-    while x >= 128:
+    try:
         x = b[off]
         off += 1
-        v |= (x & 127) << s
-        s += 7
+        neg_x, neg_y = x & 64, x & 32
+        v, s = x & 31, 5
+        while x >= 128:
+            x = b[off]
+            off += 1
+            v |= (x & 127) << s
+            s += 7
+    except IndexError:
+        raise ValueError("coordinate pair runs past the end of its list") from None
     lon = lat = 0
     for k in range(0, s, 2):
         lat |= ((v >> k) & 1) << (k >> 1)
@@ -470,34 +478,37 @@ def decode_range(kind, rng):
 def decode_adas(blob: bytes, cnt: int):
     """u16 seg, u8 content, then optional bytes:
     content bit1 speed_restricted -> u8 speed (km/h), bits2-3 no_of_lanes_present -> u8 lanes,
-    always u8 no_of_speed_limits, then (datamodel 5.3 only; 0 in 5.2.1)
+    always u8 no_of_speed_limits, then (datamodel 5.3 and the MY13 card; 0 in other 5.2.1)
     bit6 speed_restricted_rl -> u8 speed against digitising direction,
     bit7 speed_restricted_lr -> u8 speed along digitising direction."""
     out, off = [], 0
-    for _ in range(cnt):
-        seg, content = struct.unpack_from("<HB", blob, off)
-        off += 3
-        speed = lanes = rl = lr = None
-        if content & 2:
-            speed = blob[off]
+    try:
+        for _ in range(cnt):
+            seg, content = struct.unpack_from("<HB", blob, off)
+            off += 3
+            speed = lanes = rl = lr = None
+            if content & 2:
+                speed = blob[off]
+                off += 1
+            if (content >> 2) & 3:
+                lanes = blob[off]
+                off += 1
+            n_lim = blob[off]
             off += 1
-        if (content >> 2) & 3:
-            lanes = blob[off]
-            off += 1
-        n_lim = blob[off]
-        off += 1
-        if content & 0x40:
-            rl = blob[off]
-            off += 1
-        if content & 0x80:
-            lr = blob[off]
-            off += 1
-        a = {"seg": seg, "content": content, "speed_kmh": speed, "lanes": lanes, "n_limits": n_lim}
-        if rl is not None:
-            a["speed_rl"] = rl
-        if lr is not None:
-            a["speed_lr"] = lr
-        out.append(a)
+            if content & 0x40:
+                rl = blob[off]
+                off += 1
+            if content & 0x80:
+                lr = blob[off]
+                off += 1
+            a = {"seg": seg, "content": content, "speed_kmh": speed, "lanes": lanes, "n_limits": n_lim}
+            if rl is not None:
+                a["speed_rl"] = rl
+            if lr is not None:
+                a["speed_lr"] = lr
+            out.append(a)
+    except (IndexError, struct.error):
+        raise ValueError(f"adas framing: {cnt} records run past the end of the {len(blob)}-byte list") from None
     if off != len(blob):
         raise ValueError("adas framing")
     return out
@@ -524,12 +535,22 @@ def encode_adas(items) -> bytes:
     return bytes(out)
 
 
+# A record bans driving a chain of roads: `seg`, then one arm at each junction. Its count is
+# one less than its arms; a ban at a single junction belongs in the masks instead (report 30).
+TURN_RES_MAX_ARMS = 5    # bits 16-30: five 3-bit arm slots
+
+
 def encode_turn_res(items) -> bytes:
     out = bytearray()
     for t in items:
-        v = (t["seg"] & 0xFFF) | ((t["direction"] & 1) << 12) | ((len(t["arms"]) & 7) << 13)
+        n = len(t["arms"])
+        if not 1 <= n <= TURN_RES_MAX_ARMS or any(not 0 <= a < 8 for a in t["arms"]):
+            raise ValueError(f"turn restriction on segment {t['seg']}: arms {t['arms']} don't fit "
+                             f"(1 to {TURN_RES_MAX_ARMS}, each 0-7)")
+        count = t.get("count", n - 1)       # a few factory records count 5, with room for 5 arms only
+        v = (t["seg"] & 0xFFF) | ((t["direction"] & 1) << 12) | ((count & 7) << 13)
         # unused arm slots: factory files carry leftover values there; new data writes 0
-        slots = list(t["arms"]) + list(t.get("unused_arms", []))[: 5 - len(t["arms"])]
+        slots = list(t["arms"]) + list(t.get("unused_arms", []))[: 5 - n]
         for q, a in enumerate(slots):
             v |= (a & 7) << (16 + 3 * q)
         v |= (t["hand"] & 1) << 31
@@ -542,9 +563,9 @@ def decode_turn_res(blob: bytes):
     for j in range(len(blob) // 4):
         v = struct.unpack_from("<I", blob, 4 * j)[0]
         c = (v >> 13) & 7
-        out.append({"seg": v & 0xFFF, "direction": (v >> 12) & 1,
-                    "arms": [(v >> (16 + 3 * q)) & 7 for q in range(c)], "hand": v >> 31,
-                    "unused_arms": [(v >> (16 + 3 * q)) & 7 for q in range(c, 5)], "_raw": v})
+        slots = [(v >> (16 + 3 * q)) & 7 for q in range(TURN_RES_MAX_ARMS)]
+        out.append({"seg": v & 0xFFF, "direction": (v >> 12) & 1, "count": c,
+                    "arms": slots[:c + 1], "hand": v >> 31, "unused_arms": slots[c + 1:], "_raw": v})
     return out
 
 

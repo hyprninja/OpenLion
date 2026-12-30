@@ -68,12 +68,64 @@ public class ErrorReportTests
     }
 
     [Fact]
+    public void ANameSomeoneGaveTheCardIsLeftOut()
+    {
+        using var t = new TempDir();
+        var drive = new DriveSnapshot { Root = "/Volumes/Zoë's Lion", Label = "ZOË'S LION" };
+        var zipPath = ErrorReport.Write(new ReportInput
+        {
+            Step = "copy",
+            Message = "Zoë's Lion was removed",
+            Drive = drive,
+            Exception = new IOException("Access to the path '/Volumes/Zoë's Lion/navigation/db_aunz' is denied."),
+            EngineLog = ["reading /Volumes/Zoë's Lion", "Copying ZOË'S LION"],
+        }, t.Path);
+        Assert.StartsWith("OpenLion-report-card-", Path.GetFileName(zipPath));
+        using var zip = ZipFile.OpenRead(zipPath);
+        foreach (var e in zip.Entries)
+        {
+            var text = new StreamReader(e.Open()).ReadToEnd();
+            Assert.DoesNotContain("Zoë", text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Lion/navigation", text, StringComparison.OrdinalIgnoreCase);
+        }
+        using var summary = JsonDocument.Parse(new StreamReader(zip.GetEntry("summary.json")!.Open()).ReadToEnd());
+        Assert.Contains("/navigation/db_aunz", summary.RootElement.GetProperty("error").GetString());   // still useful
+        Assert.Equal(JsonValueKind.Null, summary.RootElement.GetProperty("card").GetProperty("label").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\Sam Citizen\Desktop\x.zip", @"%USERPROFILE%\Desktop\x.zip")]
+    [InlineData(@"C:\\Users\\Sam Citizen\\Desktop", @"%USERPROFILE%\\Desktop")]
+    [InlineData("can't open C:/Users/Sam Citizen", "can't open %USERPROFILE%")]
+    [InlineData("/Volumes/CD_7924/navigation", "/Volumes/CD_7924/navigation")]
+    [InlineData("/Volumes/CD_7924 Sam/navigation", "/Volumes/%CARD%/navigation")]
+    [InlineData("no paths here", "no paths here")]
+    public void NamesWithSpacesAreRemovedWhole(string text, string clean) => Assert.Equal(clean, ErrorReport.Sanitize(text));
+
+    [Fact]
+    public void MacUserFoldersWithSpaces()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal("%USERPROFILE%/Desktop", ErrorReport.Sanitize("/Users/Sam Citizen/Desktop"));
+    }
+
+    [Theory]
+    [InlineData("CD_7606", "CD_7606")]
+    [InlineData("SAM", null)]
+    [InlineData("CD_SAM", null)]
+    [InlineData("", null)]
+    public void OnlyFactoryLabelsAreKept(string label, string? kept) =>
+        Assert.Equal(kept, ErrorReport.FactoryLabel(new DriveSnapshot { Root = @"E:\", Label = label }));
+
+    [Fact]
     public void ReportWithoutCardCopyStillWorks()
     {
         using var t = new TempDir();
         var zipPath = ErrorReport.Write(new ReportInput
         {
-            Step = "copy", Message = "card removed", Exception = new IOException("device not ready"),
+            Step = "copy",
+            Message = "card removed",
+            Exception = new IOException("device not ready"),
         }, t.Path);
         using var zip = ZipFile.OpenRead(zipPath);
         Assert.Equal(["README.txt", "summary.json"], zip.Entries.Select(e => e.FullName).Order(StringComparer.Ordinal));

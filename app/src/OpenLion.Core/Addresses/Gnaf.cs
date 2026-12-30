@@ -1,15 +1,14 @@
 using System.Globalization;
 using System.IO.Compression;
-using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
+using OpenLion.Core.Downloads;
 using OpenLion.Core.Osm;
 
 namespace OpenLion.Core.Addresses;
 
 /// <summary>G-NAF, Australia's national address file (Geoscape, on data.gov.au, quarterly): house
 /// numbers for streets OpenStreetMap has none on. The engine reads the zip as it is
-/// (openlion/gov_addr.py, make_card --addresses; docs/23).</summary>
+/// (openlion/gov_addr.py, make_card --addresses; docs/25).</summary>
 public static class GnafSource
 {
     /// <summary>data.gov.au's catalogue entry (CKAN package_show) that lists the release files.</summary>
@@ -25,8 +24,10 @@ public static class GnafSource
 
     public const int ApproxMb = 1900;
 
-    public static bool Allowed(Uri url) =>
-        url.Scheme == Uri.UriSchemeHttps && AllowedHosts.Contains(url.Host, StringComparer.OrdinalIgnoreCase);
+    /// <summary>The largest release accepted: three times the usual size.</summary>
+    public const long MaxBytes = ApproxMb * 3_000_000L;
+
+    public static bool Allowed(Uri url) => FileDownload.Allowed(url, AllowedHosts);
 }
 
 /// <summary>A G-NAF release on this PC.</summary>
@@ -76,7 +77,7 @@ public sealed class GnafDownloader(HttpClient http, string folder)
 
     public async Task<GnafRemote> CheckLatestAsync(CancellationToken ct = default)
     {
-        using var r = await http.GetAsync(GnafSource.PackageApi, ct);
+        using var r = await FileDownload.LookUpAsync(token => http.GetAsync(GnafSource.PackageApi, token), ct);
         r.EnsureSuccessStatusCode();
         await using var s = await r.Content.ReadAsStreamAsync(ct);
         using var doc = await JsonDocument.ParseAsync(s, cancellationToken: ct);
@@ -133,6 +134,50 @@ public sealed class GnafDownloader(HttpClient http, string folder)
         }
     }
 
+    /// <summary>Unpacks the address tables without keeping them and compares each with its checksum in
+    /// the zip, which .NET leaves to the caller. Public for tests.</summary>
+    public static bool ReadsThrough(string zipPath, CancellationToken ct = default)
+    {
+        var buf = new byte[1 << 20];
+        try
+        {
+            using var z = ZipFile.OpenRead(zipPath);
+            foreach (var e in z.Entries.Where(e => e.FullName.Contains("/Standard/", StringComparison.Ordinal)))
+            {
+                using var s = e.Open();
+                uint crc = uint.MaxValue;
+                for (int n; (n = s.Read(buf)) > 0;)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    crc = Crc32(crc, buf.AsSpan(0, n));
+                }
+                if (~crc != e.Crc32)
+                    return false;
+            }
+            return true;
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException)
+        {
+            return false;
+        }
+    }
+
+    static readonly uint[] CrcTable = [.. Enumerable.Range(0, 256).Select(i =>
+    {
+        const uint ZipPolynomial = 0xEDB88320;
+        uint c = (uint)i;
+        for (int bit = 0; bit < 8; bit++)
+            c = (c & 1) != 0 ? c >> 1 ^ ZipPolynomial : c >> 1;
+        return c;
+    })];
+
+    static uint Crc32(uint crc, ReadOnlySpan<byte> data)
+    {
+        foreach (var b in data)
+            crc = CrcTable[(byte)(crc ^ b)] ^ crc >> 8;
+        return crc;
+    }
+
     /// <summary>Downloads the release, checks its size and contents, and keeps it as the one release here.</summary>
     public async Task<GnafData> DownloadAsync(GnafRemote remote, IProgress<DownloadProgress>? progress = null,
         CancellationToken ct = default)
@@ -144,15 +189,10 @@ public sealed class GnafDownloader(HttpClient http, string folder)
         var part = final + ".part";
         foreach (var stale in Directory.EnumerateFiles(folder, "*.part").Where(p => !p.Equals(part, StringComparison.OrdinalIgnoreCase)))
             File.Delete(stale);
-        await FetchAsync(remote.Url, part, progress, ct);
+        await new FileDownload(http, "G-NAF", GnafSource.AllowedHosts, GnafSource.MaxBytes)
+            .FetchAsync(remote.Url, part, remote.Bytes, progress, ct);
         progress?.Report(new DownloadProgress(DownloadPhase.Verifying, 0, null, 0));
-        var size = new FileInfo(part).Length;
-        if (remote.Bytes is { } want && size != want)
-        {
-            File.Delete(part);
-            throw new GnafException($"The download is {size:N0} bytes but data.gov.au lists {want:N0}. Press Download to try again.");
-        }
-        if (!await Task.Run(() => LooksLikeGnaf(part), ct))
+        if (!await Task.Run(() => LooksLikeGnaf(part) && ReadsThrough(part, ct), ct))
         {
             File.Delete(part);
             throw new GnafException("The downloaded file isn't a readable G-NAF release. Press Download to try again.");
@@ -173,19 +213,9 @@ public sealed class GnafDownloader(HttpClient http, string folder)
         if (!string.Equals(Path.GetFullPath(source), Path.GetFullPath(final), StringComparison.OrdinalIgnoreCase))
         {
             var part = final + ".part";
-            long total = new FileInfo(source).Length, done = 0;
             await using (var src = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.Asynchronous))
             await using (var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.Asynchronous))
-            {
-                var buf = new byte[1 << 20];
-                int n;
-                while ((n = await src.ReadAsync(buf, ct)) > 0)
-                {
-                    await dst.WriteAsync(buf.AsMemory(0, n), ct);
-                    done += n;
-                    progress?.Report(new DownloadProgress(DownloadPhase.Copying, done, total, 0));
-                }
-            }
+                await FileDownload.CopyAsync(b => src.ReadAsync(b, ct).AsTask(), dst, 0, src.Length, DownloadPhase.Copying, progress, ct);
             File.Move(part, final, overwrite: true);
         }
         return Keep(final, Describe(name), File.GetLastWriteTimeUtc(final));
@@ -215,48 +245,5 @@ public sealed class GnafDownloader(HttpClient http, string folder)
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Write("gnaf: couldn't delete " + old + ": " + e.Message); }
         }
         return data;
-    }
-
-    async Task FetchAsync(Uri url, string part, IProgress<DownloadProgress>? progress, CancellationToken ct)
-    {
-        long have = File.Exists(part) ? new FileInfo(part).Length : 0;
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        if (have > 0)
-            req.Headers.Range = new RangeHeaderValue(have, null);
-        using var r = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (r.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && have > 0)
-            return;     // already complete
-        if (r.RequestMessage?.RequestUri is { } final && !GnafSource.Allowed(final))
-            throw new GnafException($"The download was redirected to {final.Host}; OpenLion only downloads G-NAF from data.gov.au.");
-        r.EnsureSuccessStatusCode();
-        bool resume = have > 0 && r.StatusCode == HttpStatusCode.PartialContent;
-        if (!resume)
-            have = 0;
-        long? total = r.Content.Headers.ContentLength is { } cl ? cl + have : null;
-        await using var src = await r.Content.ReadAsStreamAsync(ct);
-        await using var dst = new FileStream(part, resume ? FileMode.Append : FileMode.Create, FileAccess.Write,
-            FileShare.None, 1 << 20, FileOptions.Asynchronous);
-        var buf = new byte[1 << 20];
-        long done = have, since = 0;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        var tick = TimeSpan.Zero;
-        double rate = 0;
-        int n;
-        while ((n = await src.ReadAsync(buf, ct)) > 0)
-        {
-            await dst.WriteAsync(buf.AsMemory(0, n), ct);
-            done += n;
-            since += n;
-            var now = clock.Elapsed;
-            if (now - tick >= TimeSpan.FromMilliseconds(250))
-            {
-                var inst = since / (now - tick).TotalSeconds;
-                rate = rate == 0 ? inst : rate * 0.8 + inst * 0.2;
-                tick = now;
-                since = 0;
-                progress?.Report(new DownloadProgress(DownloadPhase.Downloading, done, total, rate));
-            }
-        }
-        progress?.Report(new DownloadProgress(DownloadPhase.Downloading, done, total, rate));
     }
 }

@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using OpenLion.Core.Downloads;
 
 namespace OpenLion.Core.Osm;
 
@@ -44,6 +45,8 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
     public MapCountry Country { get; } = country ?? MapCountry.Australia;
     const string InfoFile = "extract.json";
     const long SpaceMargin = 200_000_000;
+    /// <summary>The largest catalogue or checksum answer accepted (files are streamed, not held in memory).</summary>
+    const long MaxLookUpBytes = 64_000_000;
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     static readonly Regex DatedName = new(@"-(\d{6})\.osm\.pbf$", RegexOptions.IgnoreCase);
@@ -56,6 +59,7 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         var c = new HttpClient(new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None })
         {
             Timeout = Timeout.InfiniteTimeSpan,
+            MaxResponseContentBufferSize = MaxLookUpBytes,
         };
         c.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("OpenLion", version));
         c.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("(+https://github.com/hyprninja/OpenLion)"));
@@ -88,11 +92,15 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
     {
         var latest = Country.LatestUrl;
         using var head = new HttpRequestMessage(HttpMethod.Head, latest);
-        using var r = await http.SendAsync(head, ct);
+        using var r = await FileDownload.LookUpAsync(token => http.SendAsync(head, token), ct);
         r.EnsureSuccessStatusCode();
         var url = r.RequestMessage?.RequestUri ?? latest; // after redirects
+        CheckHost(url);
         var name = Path.GetFileName(url.LocalPath);
-        var md5Text = await http.GetStringAsync(new Uri(url + ".md5"), ct);
+        using var sum = await FileDownload.LookUpAsync(token => http.GetAsync(new Uri(url + ".md5"), token), ct);
+        sum.EnsureSuccessStatusCode();
+        CheckHost(sum.RequestMessage?.RequestUri ?? url);
+        var md5Text = await sum.Content.ReadAsStringAsync(ct);
         var md5 = md5Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
         if (!Regex.IsMatch(md5, "^[0-9a-fA-F]{32}$"))
             throw new OsmDownloadException("Geofabrik's checksum file couldn't be read.");
@@ -112,6 +120,18 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         cached is not null && (string.Equals(cached.Md5, remote.Md5, StringComparison.OrdinalIgnoreCase) ||
                                string.Equals(cached.FileName, remote.FileName, StringComparison.OrdinalIgnoreCase));
 
+    IReadOnlyList<string> AllowedHosts => [Country.LatestUrl.Host];
+
+    /// <summary>The largest extract accepted: four times the country's usual size.</summary>
+    long MaxBytes => Country.ApproxMb * 4_000_000L;
+
+    /// <summary>The extract and its .md5 come from wherever a redirect lands, so it must be Geofabrik itself.</summary>
+    void CheckHost(Uri landed)
+    {
+        if (!FileDownload.Allowed(landed, AllowedHosts))
+            throw new OsmDownloadException($"The download was redirected to {landed.Host}; OpenLion only downloads maps from {AllowedHosts[0]}.");
+    }
+
     /// <summary>Downloads (or resumes) the remote extract, checks its MD5 and makes it the cached one.</summary>
     public async Task<OsmExtract> DownloadAsync(OsmRemote remote, IProgress<DownloadProgress>? progress = null,
         CancellationToken ct = default)
@@ -119,35 +139,18 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         Directory.CreateDirectory(folder);
         var final = Path.Combine(folder, remote.FileName);
         var part = final + ".part";
-        foreach (var stale in Directory.EnumerateFiles(folder, "*.part").Where(p => !p.Equals(part, StringComparison.OrdinalIgnoreCase)))
-            File.Delete(stale); // a half-finished older extract
+        foreach (var stale in Directory.GetFiles(folder, "*.part").Where(p => !p.Equals(part, StringComparison.OrdinalIgnoreCase)))
+        {
+            try { File.Delete(stale); } // a half-finished older download
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Write($"couldn't delete {stale}: {e.Message}"); }
+        }
 
         long have = File.Exists(part) ? new FileInfo(part).Length : 0;
         if (remote.Bytes is { } total)
             EnsureSpace(total - have + SpaceMargin);
 
-        using (var req = new HttpRequestMessage(HttpMethod.Get, remote.Url))
-        {
-            if (have > 0)
-                req.Headers.Range = new RangeHeaderValue(have, null);
-            using var r = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (r.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && have > 0 && have == remote.Bytes)
-            {
-                // already complete
-            }
-            else
-            {
-                r.EnsureSuccessStatusCode();
-                bool resume = have > 0 && r.StatusCode == HttpStatusCode.PartialContent;
-                if (!resume)
-                    have = 0;
-                long? length = r.Content.Headers.ContentLength is { } cl ? cl + have : remote.Bytes;
-                await using var src = await r.Content.ReadAsStreamAsync(ct);
-                await using var dst = new FileStream(part, resume ? FileMode.Append : FileMode.Create, FileAccess.Write,
-                    FileShare.None, 1 << 20, FileOptions.Asynchronous);
-                await Pump(src, dst, have, length, DownloadPhase.Downloading, progress, ct);
-            }
-        }
+        await new FileDownload(http, $"{Country.Title} map", AllowedHosts, MaxBytes)
+            .FetchAsync(remote.Url, part, remote.Bytes, progress, ct);
 
         var md5 = await Md5Async(part, progress, ct);
         if (!md5.Equals(remote.Md5, StringComparison.OrdinalIgnoreCase))
@@ -172,13 +175,14 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         var final = Path.Combine(folder, name);
         var len = new FileInfo(path).Length;
         string? md5 = null;
-        if (!Path.GetFullPath(path).Equals(Path.GetFullPath(final), StringComparison.OrdinalIgnoreCase))
+        bool copied = !Path.GetFullPath(path).Equals(Path.GetFullPath(final), StringComparison.OrdinalIgnoreCase);
+        if (copied)
         {
             EnsureSpace(len + SpaceMargin);
             var part = final + ".part";
             await using (var src = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.Asynchronous))
             await using (var dst = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.Asynchronous))
-                await Pump(src, dst, 0, len, DownloadPhase.Copying, progress, ct);
+                await FileDownload.CopyAsync(b => src.ReadAsync(b, ct).AsTask(), dst, 0, len, DownloadPhase.Copying, progress, ct);
             File.Move(part, final, overwrite: true);
             File.SetLastWriteTimeUtc(final, File.GetLastWriteTimeUtc(path));
         }
@@ -189,7 +193,8 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
             md5 = await Md5Async(final, progress, ct);
             if (!md5.Equals(expected, StringComparison.OrdinalIgnoreCase))
             {
-                File.Delete(final);
+                if (copied)
+                    File.Delete(final); // our copy only, never the user's file
                 throw new OsmDownloadException("The file doesn't match the checksum in its .md5 file; it may be damaged.");
             }
         }
@@ -238,33 +243,6 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
         if (free < bytes)
             throw new OsmDownloadException(
                 $"Not enough disk space: {bytes / 1e9:N1} GB needed on {Os.DiskName(root)}, {free / 1e9:N1} GB free.");
-    }
-
-    static async Task Pump(Stream src, Stream dst, long start, long? total, DownloadPhase phase,
-        IProgress<DownloadProgress>? progress, CancellationToken ct)
-    {
-        var buf = new byte[1 << 20];
-        long done = start, sinceTick = 0;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        var tick = TimeSpan.Zero;
-        double rate = 0;
-        int n;
-        while ((n = await src.ReadAsync(buf, ct)) > 0)
-        {
-            await dst.WriteAsync(buf.AsMemory(0, n), ct);
-            done += n;
-            sinceTick += n;
-            var now = clock.Elapsed;
-            if (now - tick >= TimeSpan.FromMilliseconds(250))
-            {
-                var inst = sinceTick / (now - tick).TotalSeconds;
-                rate = rate == 0 ? inst : rate * 0.8 + inst * 0.2;
-                tick = now;
-                sinceTick = 0;
-                progress?.Report(new DownloadProgress(phase, done, total, rate));
-            }
-        }
-        progress?.Report(new DownloadProgress(phase, done, total, rate));
     }
 
     static async Task<string> Md5Async(string path, IProgress<DownloadProgress>? progress, CancellationToken ct)

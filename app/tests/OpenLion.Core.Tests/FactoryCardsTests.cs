@@ -6,7 +6,11 @@ public class FactoryCardsTests
 {
     static DriveSnapshot Card(string root, uint serial, bool nav = true) => new()
     {
-        Root = root, VolumeSerial = serial, FileSystem = "FAT32", IsRemovable = true, TotalBytes = 4_000_000_000,
+        Root = root,
+        VolumeSerial = serial,
+        FileSystem = "FAT32",
+        IsRemovable = true,
+        TotalBytes = 4_000_000_000,
         HasNavigationFolder = nav,
     };
 
@@ -32,7 +36,10 @@ public class FactoryCardsTests
 
     static FactoryCardRecord Record(bool verified = true) => new()
     {
-        Label = "", VolumeSerial = 0x1CF5423A, TotalBytes = 4_000_000_000, CopyVerified = verified,
+        Label = "",
+        VolumeSerial = 0x1CF5423A,
+        TotalBytes = 4_000_000_000,
+        CopyVerified = verified,
     };
 
     [Fact]

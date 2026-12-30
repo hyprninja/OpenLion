@@ -73,9 +73,10 @@ def number(net, tiles, osm, official=None):
         addresses = gov_addr.combine(addresses, nearby(official, streets.squares), stats)
     ranges, _streets = osm_addr.assign(streets, streets.groups, addresses, stats)
     found = collections.defaultdict(dict)
-    for s, sides in ranges.items():
-        rec, piece = streets.road[s]
-        found[rec.key][piece.index] = record(sides)
+    for sides_of in ranges.values():        # one street's roads at a time; here a road has one name
+        for s, sides in sides_of.items():
+            rec, piece = streets.road[s]
+            found[rec.key][piece.index] = record(sides)
     for key, rows in found.items():
         rec = tiles[key]
         rows = [rows.get(i, EMPTY) for i in range(len(rec.pieces))]

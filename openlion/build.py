@@ -24,6 +24,8 @@ REPLACEABLE = {
     "db_aunz/db/auz.ctr", "db_aunz/db/auz.stt", "db_aunz/db/auz.cny", "db_aunz/db/auz.cty",
     "db_aunz/db/auz.cl", "db_aunz/db/auz.ct", "db_aunz/db/auz.rl", "db_aunz/db/auz.rt",
     "db_aunz/db/au.cal", "db_aunz/db/au.cat",
+    # live traffic (report 30)
+    "db_aunz/db/auz.tmc",
     # points of interest (report 17)
     "db_aunz/edb/POI/aunz_sql.db3",
 }
@@ -41,12 +43,19 @@ def sha256(path):
 VOICE_FOLDER = "voices/en_gb/"   # a voice pack may replace and add files here only
 
 
-def build(src, dst, replacements, voice=None):
+def build(src, dst, replacements, voice=None, repairs=None):
     """replacements: {relative path: bytes}. voice: (replacements, additions) from
-    voicepack.install, or None for the factory voice. Returns a report dict."""
+    voicepack.install, or None for the factory voice. repairs: {relative path: bytes} from
+    dll_repair.install, or None for the factory's map program. Returns a report dict."""
     bad = set(replacements) - REPLACEABLE
     if bad:
         raise ValueError(f"refusing to replace protected files: {sorted(bad)}")
+    if repairs:
+        from openlion import dll_repair
+        not_repairs = [p for p in repairs if p.lower() not in dll_repair.REPAIRS]
+        if not_repairs:
+            raise ValueError(f"not files the repair is for: {sorted(not_repairs)}")
+        replacements = {**replacements, **repairs}
     additions = {}
     if voice is not None:
         v_rep, additions = voice

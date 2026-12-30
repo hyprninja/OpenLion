@@ -61,16 +61,36 @@ public class CompatParserTests
     }
 }
 
+/// <summary>A test that runs the real engine: reported as skipped where there is no Python for it.</summary>
+sealed class EngineFactAttribute : FactAttribute
+{
+    public EngineFactAttribute()
+    {
+        if (EngineLocator.Locate() is null)
+            Skip = "no Python with the engine's packages on this machine";
+    }
+}
+
+/// <summary>A test against a real factory copy: set OPENLION_FACTORY_NAV to its navigation/ folder.</summary>
+sealed class FactoryCardFactAttribute : FactAttribute
+{
+    public const string Variable = "OPENLION_FACTORY_NAV";
+
+    public FactoryCardFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable(Variable) is null || EngineLocator.Locate() is null)
+            Skip = $"needs {Variable} and the engine";
+    }
+}
+
 public class EngineRunnerTests
 {
-    static EnginePaths? Engine() => EngineLocator.Locate();
+    static EnginePaths Engine() => EngineLocator.Locate()!;
 
-    [Fact]
+    [EngineFact]
     public async Task FindsDevEngineAndRunsPython()
     {
         var e = Engine();
-        if (e is null)
-            return; // no Python on this machine: nothing to test
         Assert.True(File.Exists(Path.Combine(e.EngineRoot, "openlion", "compat.py")));
         var lines = new List<string>();
         int code = await EngineRunner.RunAsync(e,
@@ -80,12 +100,10 @@ public class EngineRunnerTests
         Assert.Contains(EngineRunner.StderrPrefix + "oops", lines);
     }
 
-    [Fact]
+    [EngineFact]
     public async Task CancelKillsTheEngine()
     {
         var e = Engine();
-        if (e is null)
-            return;
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
         var sw = System.Diagnostics.Stopwatch.StartNew();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -93,16 +111,12 @@ public class EngineRunnerTests
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20));
     }
 
-    /// <summary>Full check against a real factory copy; set OPENLION_FACTORY_NAV to its navigation/ folder.
-    /// Takes about 80 s, so it only runs when asked.</summary>
-    [Fact]
+    /// <summary>The full check takes about 80 s, so it only runs when asked.</summary>
+    [FactoryCardFact]
     public async Task RealFactoryCardIsCompatible()
     {
-        var nav = Environment.GetEnvironmentVariable("OPENLION_FACTORY_NAV");
-        var e = Engine();
-        if (nav is null || e is null)
-            return;
-        var r = await CompatCheck.RunAsync(e, nav);
+        var nav = Environment.GetEnvironmentVariable(FactoryCardFactAttribute.Variable)!;
+        var r = await CompatCheck.RunAsync(Engine(), nav);
         Assert.True(r.Ok, string.Join("\n", r.Log.TakeLast(20)));
         Assert.Equal(19, r.Tables.Count);
     }

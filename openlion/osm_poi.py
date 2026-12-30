@@ -20,17 +20,21 @@ x = (lon + 180) * 2^32 / 360 and y = (lat + 180) * 2^32 / 360.
 Speed cameras (cameras.py, report 23) go in the "camera" category, found by name since
 its ID differs per card: one POI per enforced direction, with Poi_AlertAttributes
 SpeedLimit, Direction (travel heading), TimeStamp ('06-NOV-26'), CameraType and
-FixtureStatus 1, as on the factory cards. The other road-sense categories (school zone,
-blackspot, railway crossing, check speed, school point) are left empty. The factory
+FixtureStatus 1, as on the factory cards. School zones, school points and railway
+crossings (alerts.py, report 27) go in theirs. "blackspot" and "check speed" are left
+empty. The factory
 link/entry points (categories 82, 83) and POI relations aren't rebuilt.
 """
 import collections
+import contextlib
 import datetime
 import os
 import re
 import shutil
 import sqlite3
 import unicodedata
+
+_MONTHS = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
 COUNTRY_TAG = "openlion:country"     # same private tag as osm_import.COUNTRY_TAG
 
@@ -123,6 +127,7 @@ CATEGORY_NAMES = {
     55: "camera",                     # speed cameras (cameras.py), not from RULES
     54: "school zone", 59: "school point", 57: "railway",     # alerts.py, not from RULES
 }
+AIRPORT, CITY_CENTRE = 26, 18
 CAMERA_CAT = 55
 ALERT_CAT = {"school_zone": 54, "school_point": 59, "railway": 57}
 
@@ -166,8 +171,8 @@ def text(s, maxlen=MAXLEN):
     """Uppercase ASCII like the factory data."""
     if not s:
         return None
-    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii").upper()
-    s = re.sub(r"\s+", " ", s.replace("’", "'")).strip()
+    s = unicodedata.normalize("NFKD", s.replace("’", "'")).encode("ascii", "ignore").decode("ascii").upper()
+    s = re.sub(r"\s+", " ", s).strip()
     return s[:maxlen] or None
 
 
@@ -233,11 +238,75 @@ def phone(raw, cc="61"):
     return cc + nsn, pretty
 
 
+# ---- airports ----------------------------------------------------------------
+
+# Words in the name or operator of what OSM calls a terminal that passengers don't go to
+_NO_PASSENGERS = re.compile(r"HANGAR|FREIGHT|CARGO|CHARTER|AVIATION|FLYING DOCTOR|\b(?:RFDS|RAAF|AIR FORCE|AIR MOVEMENTS|JET|AIRLINES?|"
+                            r"AERO|CLUB|LOUNGE|SKYDIVING|ADMINISTRATION|FUEL|OLD|SCHOOL|TRAINING)\b", re.IGNORECASE)
+_TERMINAL_NAME = re.compile(r"TERMINAL|DOMESTIC|INTERNATIONAL|\bT\d\b", re.IGNORECASE)
+_TERMINAL_NUMBER = re.compile(r"\b(?:T|TERMINAL )(\d)\b", re.IGNORECASE)
+_AIRPORT_WORDS = re.compile(r"\b(?:INTERNATIONAL|DOMESTIC|REGIONAL|AIRPORT)\b", re.IGNORECASE)
+
+
+def _for_passengers(tags):
+    who = " ".join(tags.get(k, "") for k in ("name", "operator", "description"))
+    return not (_NO_PASSENGERS.search(who) or tags.get("building") == "hangar" or tags.get("access") == "private")
+
+
+def _named_terminals(airport, terminals):
+    """[(terminal, its name with the airport's)] if there are at least two, each once."""
+    place = " ".join(_AIRPORT_WORDS.sub(" ", airport.get("name", "")).split())
+    found = {}
+    for terminal in terminals:                          # the biggest first
+        name = terminal[3].get("name", "")
+        number = _TERMINAL_NUMBER.search(f"{terminal[3].get('ref', '')} {name}")
+        if _TERMINAL_NAME.search(name):
+            found.setdefault(number.group(1) if number else name, (terminal, name))
+    if not place or len(found) < 2:
+        return []
+    return [(terminal, name if name.upper().startswith(place.split()[0].upper()) else f"{place} {name}")
+            for terminal, name in found.values()]
+
+
+def settle_airports(airports, terminals):
+    """Airports at the door passengers use: the biggest passenger terminal inside the airport's outline. Where
+    there are several, each named one is a place too. An airport mapped as an area and as a point in it is one. airports: (x, y, tags, outline or None); terminals:
+    (x, y, size, tags). -> POIs, as read() gives them."""
+    from .osm_names import Area
+    out = []
+    terminals = sorted((t for t in terminals if _for_passengers(t[3])), key=lambda t: (-t[2], t[:2]))
+    areas = [Area(0, "", None, outline, 0) if outline else None for _, _, _, outline in airports]
+    named = collections.defaultdict(list)
+    for area, (_, _, tags, _) in zip(areas, airports):
+        if area:
+            named[tags.get("name")].append(area)
+    for area, (x, y, tags, _) in zip(areas, airports):
+        if not area and "name" in tags and any(other.contains(x, y) for other in named.get(tags["name"], ())):
+            continue
+        inside = [t for t in terminals if area and area.contains(t[0], t[1])]
+        out.append((AIRPORT, *(inside[0][:2] if inside else (x, y)), tags))
+        out += [(AIRPORT, *terminal[:2], {**tags, "name": name}) for terminal, name in _named_terminals(tags, inside)]
+    return out
+
+
+KEEP = ("name", "brand", "operator", "addr:housenumber", "addr:street", "addr:suburb", "addr:city", "phone", "contact:phone")
+
+
+def _outline(area):
+    return [([(round(n.lon * 1e5), round(n.lat * 1e5)) for n in ring],
+             [[(round(n.lon * 1e5), round(n.lat * 1e5)) for n in inner] for inner in area.inner_rings(ring)]) for ring in area.outer_rings()]
+
+
+def _size(outline):
+    """The ground a building covers, in square map units."""
+    return sum(abs(sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(ring, ring[1:]))) / 2 for ring, _ in outline)
+
+
 def read(pbf_path, bbox=None, node_index="flex_mem"):
     """[(category, lon_e5, lat_e5, tags)] for every OSM node / area that maps to a category."""
     import osmium
     import osmium.filter
-    out = []
+    out, airports, terminals = [], [], []
     fp = (osmium.FileProcessor(pbf_path, osmium.osm.NODE | osmium.osm.WAY | osmium.osm.RELATION | osmium.osm.AREA)
           .with_locations(node_index)
           .with_areas(osmium.filter.KeyFilter(*KEYS))
@@ -246,7 +315,8 @@ def read(pbf_path, bbox=None, node_index="flex_mem"):
     for o in fp:
         tags = {t.k: t.v for t in o.tags}
         cat = category(tags)
-        if cat is None:
+        terminal = tags.get("aeroway") == "terminal"
+        if cat is None and not terminal:
             continue
         if o.is_node():
             if not o.location.valid():
@@ -260,23 +330,46 @@ def read(pbf_path, bbox=None, node_index="flex_mem"):
             y = round(sum(p[1] for p in pts) / len(pts) * 1e5)
         if bbox and not (bbox[0] <= x <= bbox[2] and bbox[1] <= y <= bbox[3]):
             continue
-        keep = {k: tags[k] for k in ("name", "brand", "operator", "addr:housenumber", "addr:street",
-                                    "addr:suburb", "addr:city", "phone", "contact:phone") if k in tags}
-        out.append((cat, x, y, keep))
-    return out
+        outline = _outline(o) if (terminal or cat == AIRPORT) and not o.is_node() else None
+        if terminal:
+            terminals.append((x, y, _size(outline) if outline else 0, tags))
+        keep = {k: tags[k] for k in KEEP if k in tags}
+        if cat == AIRPORT:
+            airports.append((x, y, keep, outline))
+        elif cat is not None:
+            out.append((cat, x, y, keep))
+    return out + settle_airports(airports, terminals)
 
 
-CAMERA_NAME = "Camera"           # factory POI name of every camera
+CAMERA_NAME = "Camera"           # factory POI name of every camera, in capitals from MY13 on
+NORTH = 1       # degrees. No factory card has an alert with direction 0; it may read as "no direction"
+
+
+def direction(alert):
+    return NORTH if alert.get("heading") == 0 else alert.get("heading")
+
+
+def alert_names(con, card_cat):
+    """{category: the name its POIs have on this card}, for cameras, school zones and crossings."""
+    names = {}
+    for cat in (CAMERA_CAT, *ALERT_CAT.values()):
+        row = con.execute("select s.Value from Poi_BaseAttributes p join String_BaseAttributes s "
+                          "on s.String_ID = p.Name_String_ID where p.PoiPartition_ID = ? limit 1",
+                          (card_cat.get(cat),)).fetchone()
+        if row:
+            names[cat] = row[0]
+    return names
 
 
 def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, places=(), cameras=(), today=None,
-          alerts=()):
+          alerts=(), streets=None):
     """Write out_path: the factory POI database with its POIs replaced by `pois`.
     areas / places: osm_names.read_boundaries() / read_places() output, for the city /
     state of each POI. A POI's country is the catalog in tags[COUNTRY_TAG] (default 0).
     bbox: map extent (deg * 1e5); POIs outside it (e.g. Heard Island) are left out.
     cameras: cameras.place() output, written to the card's camera category.
-    alerts: alerts.place() output (school zones, school points, level crossings)."""
+    alerts: alerts.place() output (school zones, school points, level crossings).
+    streets: {number of a POI in pois: street} for those without one (place_streets.find)."""
     from . import countries, osm_names
     stats = collections.Counter()
     loc_idx = st_idx = None
@@ -286,7 +379,10 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
 
     # names, de-duplication (same category and name within ~100 m: node + area of one place)
     rows, seen = [], set()
-    for cat, x, y, tags in pois:
+    for i, (cat, x, y, tags) in enumerate(pois):
+        if streets and i in streets and "addr:street" not in tags:
+            tags = {**tags, "addr:street": streets[i]}
+            stats["streets found"] += 1
         if bbox and not (bbox[0] <= x <= bbox[2] and bbox[1] <= y <= bbox[3]):
             stats["skipped: outside the map"] += 1
             continue
@@ -322,7 +418,8 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
             tags = {"addr:street": al.get("road"), "_alert": al,
                     COUNTRY_TAG: countries.NZ.catalog if al.get("state") == "NZ" else countries.AU.catalog}
             rows.append((morton(x, y), ALERT_CAT[al["cat"]], x, y, _alerts.POI_NAME[al["cat"]], tags))
-    stamp = (today or datetime.date.today()).strftime("%d-%b-%y").upper()
+    day = today or datetime.date.today()
+    stamp = f"{day.day:02d}-{_MONTHS[day.month - 1]}-{day.year % 100:02d}"  # 11-DEC-26, whatever the locale
     rows.sort(key=lambda r: r[:5])
 
     tmp = out_path + ".tmp"
@@ -330,12 +427,14 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
         os.remove(tmp)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     shutil.copyfile(factory_db, tmp)
+    with contextlib.closing(sqlite3.connect(tmp)) as con:       # refuses a layout it doesn't know
+        n_fixed = factory_strings_max(con)
+        on_card = card_categories(con)
     con = sqlite3.connect(tmp)
     con.execute("PRAGMA journal_mode=DELETE")
     cur = con.cursor()
-    n_fixed = factory_strings_max(con)
-    on_card = card_categories(con)
     card_cat = {c: on_card.get(n) for c, n in CATEGORY_NAMES.items()}
+    named_on_card = alert_names(con, card_cat)
     # MY10 has no Name/PhoneNumber columns in Poi_BaseAttributes (the name is in the strings)
     base_cols = len(con.execute("pragma table_info(Poi_BaseAttributes)").fetchall())
     for t in ("Poi_Relation", "Poi_VSegAttributes", "Poi_AlertAttributes", "Poi_AddressAttributes", "Poi_BaseAttributes"):
@@ -369,19 +468,21 @@ def build(pois, factory_db, out_path, areas=None, bbox=None, progress=None, plac
                                  text(st_idx.areas[si_].name) if si_ is not None else None)
             c2, region = city_cache[k]
             city = city or c2
-        if cat == 18:
+        if cat == CITY_CENTRE:
             city = name
+        cam = tags.get("_camera")
+        al = tags.get("_alert")
+        if cam is not None or al is not None:
+            name = named_on_card.get(cat, name)
         p_raw, p_pretty = phone(tags.get("phone") or tags.get("contact:phone"), country.phone_cc)
         base.append((pid, card_cat[cat], code, sid(name), name, p_raw)[:base_cols])
         addr.append((pid, sid(text(tags.get("addr:housenumber"), 20)), sid(text(tags.get("addr:street"))), None,
                      sid(city), sid(region), sid(country.name), None, sid(p_pretty)))
-        cam = tags.get("_camera")
-        al = tags.get("_alert")
         if cam is not None:
-            alert.append((pid, cam.get("speed"), cam.get("heading"), stamp, cam["type"], 1, None))
+            alert.append((pid, cam.get("speed"), direction(cam), stamp, cam["type"], 1, None))
             stats["cameras"] += 1
         elif al is not None:     # factory style: speed + heading, no camera type or fixture status
-            alert.append((pid, al.get("speed"), al.get("heading"), stamp, None, None, None))
+            alert.append((pid, al.get("speed"), direction(al), stamp, None, None, None))
             stats[al["cat"]] += 1
         else:
             alert.append((pid, None, None, None, None, None, None))

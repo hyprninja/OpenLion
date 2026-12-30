@@ -10,7 +10,10 @@ public enum WritePhase { Checking, Writing, Verifying, Finishing }
 public sealed record WriteProgress(WritePhase Phase, int FilesDone, int FilesTotal, long BytesDone, long BytesTotal);
 
 /// <param name="LabelWarning">Set when the factory card's volume label couldn't be copied.</param>
-public sealed record WriteResult(string NavigationPath, int Files, long Bytes, uint VolumeSerial, string? LabelWarning);
+/// <param name="ReadFromCard">False when some of the read-back may have come from the computer's memory
+/// instead of the card, because the system wouldn't let go of it.</param>
+public sealed record WriteResult(string NavigationPath, int Files, long Bytes, uint VolumeSerial, string? LabelWarning,
+    bool ReadFromCard);
 
 public class WriteException(string message, Exception? inner = null) : IOException(message, inner);
 
@@ -74,8 +77,8 @@ public static partial class CardWriter
         }
         long total = files.Sum(f => f.size);
 
-        // Only reachable for an empty card, one OpenLion wrote before, or one whose files the user
-        // agreed to lose (CardGuard): old maps and old copies of the root items go.
+        // Only reachable for an empty card or one OpenLion wrote before (CardGuard): old maps, what a
+        // stopped write left, and old copies of the root items go.
         foreach (var d in new[] { partial, rootPartial, final })
             if (Directory.Exists(d))
                 Directory.Delete(d, true);
@@ -124,13 +127,14 @@ public static partial class CardWriter
         foreach (var (src, d) in dirs.OrderByDescending(d => d.dst.Length))
             Directory.SetLastWriteTimeUtc(d, Directory.GetLastWriteTimeUtc(src));
 
+        bool readFromCard = true;
 #if !WINDOWS
         // macOS can't read past its own cache for a single file, so the card is unmounted and mounted
         // again: that writes out everything, drops what macOS remembers, and the read-back below comes
         // from the card. Its mount point may change, so every path is moved along with it.
         ct.ThrowIfCancellationRequested();
         RemoveAppleDouble(root);
-        var readRoot = RemountForReadBack(target);
+        (var readRoot, readFromCard) = RemountForReadBack(target);
         if (readRoot != root)
         {
             string Move(string p) => Path.Combine(readRoot, Path.GetRelativePath(root, p));
@@ -154,8 +158,9 @@ public static partial class CardWriter
             var len = new FileInfo(dst).Length;
             if (len != size)
                 throw new WriteException($"{rel} has the wrong size on the card ({len:N0} instead of {size:N0} bytes).");
-            var h = HashFromDevice(dst, b => progress?.Report(
+            var (h, uncached) = HashFromDevice(dst, b => progress?.Report(
                 new WriteProgress(WritePhase.Verifying, n, files.Count, done + b, total)), ct);
+            readFromCard &= uncached;
             if (!h.AsSpan().SequenceEqual(hashes[rel]))
                 throw new WriteException($"{rel} reads back differently from what was written. The card may be faulty.");
             done += size;
@@ -210,7 +215,7 @@ public static partial class CardWriter
         if (RemoveAppleDouble(Path.GetDirectoryName(final)!) > 0)
             AppLog.Write("write: macOS had added attribute files again after the read-back; removed");
 #endif
-        return new WriteResult(final, files.Count, total, target.VolumeSerial, labelWarning);
+        return new WriteResult(final, files.Count, total, target.VolumeSerial, labelWarning, readFromCard);
     }
 
     /// <summary>Every file under folder and where it goes under dest. rel is its path on the card
@@ -262,20 +267,20 @@ public static partial class CardWriter
 
     /// <summary>macOS: unmounts and mounts the card again, and returns its mount point. Spotlight may still
     /// be looking at the new files, so a refused unmount is tried again a few times. If it never works the
-    /// read-back still runs, but some of it may come from memory, and the log says so.</summary>
-    static string RemountForReadBack(DriveSnapshot target)
+    /// read-back still runs, but some of it may come from memory: Fresh is false then.</summary>
+    static (string Root, bool Fresh) RemountForReadBack(DriveSnapshot target)
     {
         // Every card from DriveService has its device; only a plain folder (the unit tests) has none.
         if (target.DeviceNode is null)
         {
             AppLog.Write($"write: {target.Root} is not a mounted device, so it isn't remounted before the read-back");
-            return target.Root;
+            return (target.Root, false);
         }
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                return MacCards.Remount(target).Root;
+                return (MacCards.Remount(target).Root, true);
             }
             catch (DiskUtilException e) when (attempt < 6)
             {
@@ -287,7 +292,7 @@ public static partial class CardWriter
                 if (MacCards.Find(target.DeviceNode, target.VolumeSerial) is { } still)
                 {
                     AppLog.Write($"write: card couldn't be remounted ({e.Message}); reading back without it");
-                    return still.Root;
+                    return (still.Root, false);
                 }
                 throw new WriteException("The card disappeared while it was being checked. Put it back in and write it again.");
             }
@@ -302,11 +307,12 @@ public static partial class CardWriter
          string.Equals(a.VolumeGuidPath, b.VolumeGuidPath, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>SHA-256 of a file read with FILE_FLAG_NO_BUFFERING, so the bytes come from the card,
-    /// not from Windows' memory cache. Falls back to a normal read where that isn't supported.</summary>
-    static unsafe byte[] HashFromDevice(string path, Action<long> onBytes, CancellationToken ct)
+    /// not from Windows' memory cache. Falls back to a normal read where that isn't supported (Uncached is false).</summary>
+    static unsafe (byte[] Hash, bool Uncached) HashFromDevice(string path, Action<long> onBytes, CancellationToken ct)
     {
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         SafeFileHandle h;
+        bool uncached = true;
 #if WINDOWS
         try
         {
@@ -314,7 +320,9 @@ public static partial class CardWriter
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
         {
+            AppLog.Write($"write: {Path.GetFileName(path)} can't be read past Windows' cache: {e.Message}");
             h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            uncached = false;
         }
 #else
         h = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read); // fresh from the card: see RemountForReadBack
@@ -325,16 +333,17 @@ public static partial class CardWriter
             using (h)
             {
                 var span = new Span<byte>(mem, Block);
-                long off = 0;
-                int r;
-                while ((r = RandomAccess.Read(h, span, off)) > 0)
+                long length = RandomAccess.GetLength(h), off = 0;
+                while (off < length)
                 {
                     ct.ThrowIfCancellationRequested();
+                    // unbuffered reads must start on a sector boundary, so only the last read may be short
+                    int r = RandomAccess.Read(h, span, off);
+                    if (r <= 0 || (r < Block && off + r < length))
+                        throw new IOException($"The card returned {off + Math.Max(r, 0):N0} of {length:N0} bytes of {Path.GetFileName(path)}.");
                     sha.AppendData(span[..r]);
                     off += r;
                     onBytes(off);
-                    if (r < Block)
-                        break;
                 }
             }
         }
@@ -342,6 +351,6 @@ public static partial class CardWriter
         {
             NativeMemory.AlignedFree(mem);
         }
-        return sha.GetHashAndReset();
+        return (sha.GetHashAndReset(), uncached);
     }
 }

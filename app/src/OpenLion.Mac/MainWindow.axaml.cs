@@ -28,6 +28,8 @@ public partial class MainWindow : Window
         requery.Start();
     }
 
+    void OnQuit(object? sender, RoutedEventArgs e) => Close();
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         if (!_closeConfirmed && DataContext is MainViewModel { Current.IsWorking: true })
@@ -43,7 +45,7 @@ public partial class MainWindow : Window
     {
         var r = await Dialogs.ShowAsync(this,
             "OpenLion is still working. If you close it now, this step stops and has to start again next time.\n\nClose anyway?",
-            "Close", "Keep working");
+            "Close", "Keep Working");
         if (r == 0)
         {
             _closeConfirmed = true;

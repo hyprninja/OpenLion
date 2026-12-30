@@ -16,6 +16,7 @@ public enum GuardProblem
     TooLarge,
     NotEmpty,
     NotFat32,
+    NoAccess,
 }
 
 public sealed record GuardFinding(GuardProblem Problem, string Message);
@@ -25,15 +26,11 @@ public sealed record GuardResult(DriveSnapshot Target, IReadOnlyList<GuardFindin
     public bool Allowed => Findings.Count == 0;
 }
 
-/// <summary>Options the user can change. Everything else is fixed.</summary>
+/// <summary>What the rules depend on besides the drives. Everything else is fixed.</summary>
 public sealed record GuardOptions
 {
-    /// <summary>User ticked "this card has other files and I'm OK losing them".
-    /// Never overrides any factory-card rule.</summary>
-    public bool AllowNonEmpty { get; init; }
-
-    /// <summary>Volume serials of cards OpenLion itself formatted and wrote. Such a card has a
-    /// navigation/ folder but may be rewritten (e.g. after a failed or outdated write).</summary>
+    /// <summary>Volume serials of cards OpenLion itself has written, or started to. Such a card may
+    /// have files on it but may be rewritten (e.g. after a failed or outdated write).</summary>
     public IReadOnlySet<uint> WrittenByOpenLion { get; init; } = new HashSet<uint>();
 }
 
@@ -47,6 +44,10 @@ public static class CardGuard
     /// <summary>Largest card we will write: Windows can only format FAT32 up to 32 GB,
     /// and anything bigger is more likely an external hard drive than an SD card.</summary>
     public const long MaxCardBytes = 34_400_000_000;
+
+    public const string NoAccessHelp =
+        "macOS isn't letting OpenLion read this card. Open System Settings › Privacy & Security › Files & Folders, " +
+        "turn on Removable Volumes for OpenLion, then open OpenLion again.";
 
     public static GuardResult CheckTarget(
         DriveSnapshot target,
@@ -114,9 +115,13 @@ public static class CardGuard
                 ? $"{Os.Name} didn't report this card's format. It must be FAT32."
                 : $"This card is formatted {target.FileSystem}, but the iQ unit needs FAT32. " + FormatHelp(target));
 
-        if (target.RootEntryCount > 0 && !options.AllowNonEmpty && !writtenByUs)
+        if (target.AccessDenied)
+            Add(GuardProblem.NoAccess, NoAccessHelp);
+
+        if (target.RootEntryCount > 0 && !writtenByUs)
             Add(GuardProblem.NotEmpty,
-                "This card has files on it. Use an empty card, or confirm you're OK losing them.");
+                "This card has files on it, and OpenLion only writes to an empty card. Copy anything you want to keep " +
+                "somewhere safe, then format the card. " + FormatHelp(target));
 
         return new GuardResult(target, f);
     }

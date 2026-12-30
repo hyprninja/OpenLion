@@ -1,5 +1,6 @@
 using OpenLion.Core.Drives;
 using OpenLion.Core.Engine;
+using OpenLion.Core.Reports;
 
 namespace OpenLion.Core.Tests;
 
@@ -82,15 +83,18 @@ public class BuildRecordTests
     static FactoryCardRecord Factory(uint serial) => new() { Label = "", VolumeSerial = serial, CopyVerified = true };
 
     [Fact]
-    public void Matches_SameCardAndExtractOnly()
+    public void Matches_SameCardExtractAndVersionOnly()
     {
         using var t = new TempDir();
         var nav = Directory.CreateDirectory(t.Sub("navigation")).FullName;
-        var b = new BuildRecord(nav, 0x1CF5423A, "australia-261103.osm.pbf", new DateOnly(2026, 11, 3), 2225, 1, DateTime.UtcNow, false);
+        var b = new BuildRecord(nav, 0x1CF5423A, "australia-261103.osm.pbf", new DateOnly(2026, 11, 3), 2225, 1, DateTime.UtcNow, false,
+            BuiltBy: ErrorReport.AppVersion);
         Assert.True(b.Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf"));
         Assert.False(b.Matches(Factory(0x12345678), "australia-261103.osm.pbf"));
         Assert.False(b.Matches(Factory(0x1CF5423A), "australia-261110.osm.pbf"));
         Assert.False(b.Matches(null, "australia-261103.osm.pbf"));
+        Assert.False((b with { BuiltBy = null }).Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf"));        // 1.7.0 and earlier
+        Assert.False((b with { BuiltBy = "1.8.0" }).Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf"));
         Directory.Delete(nav);
         Assert.False(b.Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf"));
     }

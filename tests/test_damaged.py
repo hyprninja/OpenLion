@@ -2,14 +2,17 @@
 
   python -m unittest discover -s tests -p "test_*.py"
 """
+import contextlib
+import io
 import os
 import struct
 import sys
+import tempfile
 import unittest
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import flat, mapfile, schema  # noqa: E402
+from openlion import compat, flat, mapfile, schema  # noqa: E402
 from openlion.common import DamagedTable  # noqa: E402
 
 MAGIC = b"zip\x01"
@@ -89,6 +92,64 @@ class MapFileHeaders(unittest.TestCase):
             schema.for_parcel(b"\x01")
         with self.assertRaises(ValueError):
             schema.for_parcel(struct.pack("<H", schema.V521.offs_len))
+
+
+class LayoutProbe(unittest.TestCase):
+    """schema.use_card reads auz.mp0's first parcel: a damaged file says so, and names itself."""
+
+    AU_MOD = bytes(0x60) + b"Arriba\0\0\0" + b"5.2.1 (Europe)\0" + bytes(0x80)
+
+    def probe(self, mp0):
+        with tempfile.TemporaryDirectory() as db:
+            with open(os.path.join(db, "au.mod"), "wb") as f:
+                f.write(self.AU_MOD)
+            with open(os.path.join(db, "AUZ.MP0"), "wb") as f:     # case as on the MY13 card
+                f.write(mp0)
+            prev = schema.active()
+            try:
+                return schema.use_card(db)
+            finally:
+                schema.use(prev)
+
+    def test_damaged_files(self):
+        head = map_header(1, 0)
+        first = len(head) + 8
+        cases = {
+            "truncated header": bytes(50),
+            "huge kd-tree": map_header(1, 0x7FFFFFF),
+            "negative kd-tree": map_header(1, -5),
+            "parcel past the end": head + mapfile.HNDL.pack(first, 10, 400) + bytes(10),
+            "parcel inside the header": head + mapfile.HNDL.pack(4, 10, 10) + bytes(10),
+            "corrupt parcel": head + mapfile.HNDL.pack(first, 10, 4) + b"\x00\x01\x02\x03",
+        }
+        for what, mp0 in cases.items():
+            with self.assertRaises(DamagedTable, msg=what) as cm:
+                self.probe(mp0)
+            self.assertEqual(cm.exception.table, "AUZ.MP0", what)
+
+    def test_unknown_layout_names_the_map_file(self):
+        z = zlib.compress(struct.pack("<H", 400) + bytes(398))
+        head = map_header(1, 0)
+        with self.assertRaisesRegex(ValueError, "pcl_offs size 400") as cm:
+            self.probe(head + mapfile.HNDL.pack(len(head) + 8, 400, len(z)) + z)
+        self.assertEqual(cm.exception.table, "AUZ.MP0")
+
+    def test_compat_reports_the_map_file(self):
+        with tempfile.TemporaryDirectory() as nav:
+            db = os.path.join(nav, "db_aunz", "db")
+            os.makedirs(db)
+            with open(os.path.join(db, "au.mod"), "wb") as f:
+                f.write(self.AU_MOD)
+            with open(os.path.join(db, "auz.mp0"), "wb") as f:
+                f.write(map_header(1, 0x7FFFFFF))
+            out = io.StringIO()
+            prev = schema.active()
+            try:
+                with contextlib.redirect_stdout(out):
+                    self.assertFalse(compat.run(nav, as_json=True))
+            finally:
+                schema.use(prev)
+            self.assertIn('"failed": ["auz.mp0"]', out.getvalue())
 
 
 if __name__ == "__main__":

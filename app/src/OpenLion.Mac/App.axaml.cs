@@ -59,7 +59,9 @@ public partial class App : Application
         {
             where = "A report was saved to:\n" + ErrorReport.Write(new ReportInput
             {
-                Step = "app", Message = "Unexpected error", Exception = e.Exception,
+                Step = "app",
+                Message = "Unexpected error",
+                Exception = e.Exception,
             });
         }
         catch (Exception re) when (re is IOException or UnauthorizedAccessException)

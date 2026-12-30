@@ -54,7 +54,7 @@ public static partial class ErrorReport
     {
         folder ??= DefaultFolder;
         Directory.CreateDirectory(folder);
-        var label = Safe(input.Drive?.Label is { Length: > 0 } l ? l : "card");
+        var label = FactoryLabel(input.Drive) ?? "card";
         var path = Path.Combine(folder, $"OpenLion-report-{label}-{DateTime.Now:yyyyMMdd-HHmmss}.zip");
 
         var contents = new List<(string name, string why)>();
@@ -83,7 +83,7 @@ public static partial class ErrorReport
 
             if (input.Compat is { Tables.Count: > 0 } c)
             {
-                var tables = "[\n" + string.Join(",\n", c.Tables.Select(t => Sanitize(t.Json))) + "\n]\n";
+                var tables = "[\n" + string.Join(",\n", c.Tables.Select(t => Sanitize(t.Json, input.Drive))) + "\n]\n";
                 AddText(zip, "tables.json", tables);
                 contents.Add(("tables.json", "per map table: header fields, record counts and where the re-encoded table first differs"));
             }
@@ -91,7 +91,7 @@ public static partial class ErrorReport
             var log = input.EngineLog ?? input.Compat?.Log;
             if (log is { Count: > 0 })
             {
-                AddText(zip, "engine.log", string.Join("\n", log.Select(Sanitize)) + "\n");
+                AddText(zip, "engine.log", string.Join("\n", log.Select(line => Sanitize(line, input.Drive))) + "\n");
                 contents.Add(("engine.log", "output of the map engine"));
             }
 
@@ -105,21 +105,21 @@ public static partial class ErrorReport
         openlion = AppVersion,
         created = DateTime.UtcNow.ToString("u"),
         step = i.Step,
-        message = Sanitize(i.Message),
-        error = i.Exception is null ? null : Sanitize(i.Exception.ToString()),
+        message = Sanitize(i.Message, i.Drive),
+        error = i.Exception is null ? null : Sanitize(i.Exception.ToString(), i.Drive),
         compat = i.Compat is null ? null : new
         {
             ok = i.Compat.Ok,
             database = i.Compat.Database,
-            failed = i.Compat.Failed,
-            missing = i.Compat.Missing,
-            engine_error = i.Compat.EngineError is null ? null : Sanitize(i.Compat.EngineError),
+            failed = i.Compat.Failed.Select(f => Sanitize(f, i.Drive)),
+            missing = i.Compat.Missing.Select(m => Sanitize(m, i.Drive)),
+            engine_error = i.Compat.EngineError is null ? null : Sanitize(i.Compat.EngineError, i.Drive),
             exit_code = i.Compat.ExitCode,
-            tables = i.Compat.Tables.Select(t => new { t.Table, t.Identical, t.Error }),
+            tables = i.Compat.Tables.Select(t => new { t.Table, t.Identical, Error = t.Error is null ? null : Sanitize(t.Error, i.Drive) }),
         },
         card = new
         {
-            label = i.Drive?.Label,
+            label = FactoryLabel(i.Drive),
             size_bytes = i.Drive?.TotalBytes,
             volume = i.Card?.Volume,
             customer_version = i.Card?.CustomerVersion,
@@ -169,7 +169,8 @@ public static partial class ErrorReport
         sb.AppendLine("  " + IssueUrl);
         sb.AppendLine();
         sb.AppendLine("GitHub issues are public. This zip contains NO map data, images, voices or");
-        sb.AppendLine($"programs from your card, and your {Os.Name} user folder is replaced by %USERPROFILE%.");
+        sb.AppendLine($"programs from your card. Your {Os.Name} user folder is replaced by %USERPROFILE%, and a name");
+        sb.AppendLine("you gave the card yourself by %CARD%.");
         sb.AppendLine("It contains only:");
         sb.AppendLine();
         foreach (var (name, why) in contents)
@@ -180,9 +181,23 @@ public static partial class ErrorReport
         return sb.ToString();
     }
 
-    /// <summary>Replaces the user's profile folder and user name in text that leaves the PC.</summary>
-    public static string Sanitize(string text)
+    /// <summary>The card's label when it is the maker's ("CD_7606"). Any other name was typed by
+    /// someone and may be theirs, so it gives null.</summary>
+    public static string? FactoryLabel(DriveSnapshot? drive) =>
+        drive is not null && FactoryLabelPattern().IsMatch(drive.Label) ? drive.Label : null;
+
+    [GeneratedRegex(@"^CD_[0-9]{1,6}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FactoryLabelPattern();
+
+    /// <summary>Replaces the user's profile folder, user name and own card names in text that leaves the PC.</summary>
+    public static string Sanitize(string text, DriveSnapshot? drive = null)
     {
+        if (drive is not null)
+            foreach (var name in new[] { drive.Label, drive.HasDriveLetter ? "" : drive.DisplayRoot })
+                if (name.Length >= 2 && !FactoryLabelPattern().IsMatch(name))
+                    text = Regex.Replace(text, $@"(?<![\p{{L}}\p{{N}}_]){Regex.Escape(name)}(?![\p{{L}}\p{{N}}_])", "%CARD%",
+                        RegexOptions.IgnoreCase);
+        text = VolumePath().Replace(text, "/Volumes/%CARD%");
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (profile.Length > 3)
         {
@@ -201,19 +216,24 @@ public static partial class ErrorReport
         return text;
     }
 
+    // A folder or card name can hold spaces, so these run to the next separator or the end of the
+    // line: too much is replaced rather than half a name left behind.
+
     /// <summary>A drive letter, "Users" and the next folder name, with \, \\ or / between.</summary>
-    [GeneratedRegex(@"[A-Za-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)[^\\/\s""':;|<>]+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"[A-Za-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/)[^\\/\r\n"":;|<>]+", RegexOptions.IgnoreCase)]
     private static partial Regex UsersPath();
 
     /// <summary>macOS: /Users and the next folder name (/Users/name), on any volume.</summary>
-    [GeneratedRegex(@"/Users/[^/\s""':;|<>]+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"/Users/[^/\r\n"":;|<>]+", RegexOptions.IgnoreCase)]
     private static partial Regex MacUsersPath();
+
+    /// <summary>macOS: a mounted card or disk by any name but a factory card's.</summary>
+    [GeneratedRegex(@"/Volumes/(?!CD_[0-9]+(?![\w ]))[^/\r\n"":;|<>]+", RegexOptions.IgnoreCase)]
+    private static partial Regex VolumePath();
 
     static void AddText(ZipArchive zip, string name, string text)
     {
         using var w = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
         w.Write(text);
     }
-
-    static string Safe(string s) => new(s.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
 }

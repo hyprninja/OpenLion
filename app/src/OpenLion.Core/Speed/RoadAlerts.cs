@@ -52,51 +52,17 @@ public static class RoadAlerts
 
     static string Date(DateOnly d) => d.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
 
-    /// <summary>Before a build: where the warnings and New Zealand's addresses will come from.</summary>
-    public static string Preview(IEnumerable<MapCountry> countries)
-    {
-        var list = countries.ToList();
-        var parts = new List<string>();
-        if (list.Any(c => c.Code == "AU"))
-            parts.Add($"School zones for {Places(OfficialSchoolZones)} and level crossings for {Places(OfficialCrossings)} " +
-                      "are downloaded fresh from the official lists when the build starts. Everywhere else they come " +
-                      "from OpenStreetMap, and OpenStreetMap's level crossings are used everywhere too.");
-        if (list.Any(c => c.Code == "NZ"))
-            parts.Add("New Zealand's house numbers and suburbs come from LINZ, the official address and suburb " +
-                      "lists (downloaded once a month: the first time takes a few minutes).");
-        return string.Join(" ", parts);
-    }
+    /// <summary>Before a build: where the warnings will come from.</summary>
+    public static string Preview(IEnumerable<MapCountry> countries) =>
+        countries.Any(c => c.Code == "AU")
+            ? $"School zones for {Places(OfficialSchoolZones)}, and extra level crossings for {Places(OfficialCrossings)}, " +
+              "are downloaded fresh from the official lists when the build starts. The rest come from OpenStreetMap."
+            : "These come from OpenStreetMap.";
 
-    /// <summary>During and after a build: what the engine actually used.</summary>
-    public static string Describe(GovDataReport report)
-    {
-        var lines = new List<string>();
-        foreach (var s in report.Sources.Where(s => s.DownloadFailed))
-            lines.Add(s.Usable
-                ? $"The {s.Name} list couldn't be downloaded this time, so the copy from {Date(s.Fetched!.Value)} is used."
-                : $"The {s.Name} list couldn't be downloaded, so OpenStreetMap's data is used instead. " +
-                  "Build again later to try again.");
-        var nz = report.Sources.Where(s => s.IsNewZealand && s.Usable).ToList();
-        if (nz.Count > 0)
-        {
-            var addr = nz.FirstOrDefault(s => s.Id == "NZ_addresses");
-            var sub = nz.FirstOrDefault(s => s.Id == "NZ_suburbs");
-            var bits = new List<string>();
-            if (addr?.Count is { } a)
-                bits.Add($"{a:N0} addresses");
-            if (sub?.Count is { } b)
-                bits.Add($"{b:N0} suburbs and localities");
-            if (bits.Count > 0)
-                lines.Add($"New Zealand: {SpeedCameras.JoinAnd(bits)} from LINZ " +
-                          $"(downloaded {Date(nz.Max(s => s.Fetched!.Value))}).");
-        }
-        if (report.States.Count > 0)
-        {
-            int zones = report.States.Sum(s => s.Zones), entries = report.States.Sum(s => s.ZoneEntries);
-            int rail = report.States.Sum(s => s.Crossings);
-            lines.Add($"{zones:N0} school zones ({entries:N0} warnings where roads enter them) and {rail:N0} level " +
-                      "crossing warnings on the card (one per direction).");
-        }
-        return string.Join(Environment.NewLine, lines);
-    }
+    /// <summary>During and after a build: the official lists that couldn't be downloaded, and what's used instead.</summary>
+    public static string FailedDownloads(GovDataReport report) =>
+        string.Join(Environment.NewLine, report.Sources.Where(s => s.DownloadFailed).Select(s => s.Usable
+            ? $"The {s.Name} list couldn't be downloaded this time, so the copy from {Date(s.Fetched!.Value)} is used."
+            : $"The {s.Name} list couldn't be downloaded, so OpenStreetMap's data is used instead. " +
+              "Build again later to try again."));
 }

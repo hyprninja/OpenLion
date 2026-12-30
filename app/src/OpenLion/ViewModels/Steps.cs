@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using OpenLion.Core;
 using OpenLion.Core.Cards;
@@ -18,58 +18,63 @@ public sealed class Session
     public FactoryCardRecord? FactoryRecord { get; set; }
     public CopyResult? FactoryCopy { get; set; }
 
-    /// <summary>The countries to put on the card (chosen on the Get OSM data step).</summary>
+    /// <summary>The countries to put on the card (chosen on the Maps step).</summary>
     public IReadOnlyList<OpenLion.Core.Osm.MapCountry> Countries { get; set; } = [OpenLion.Core.Osm.MapCountry.Australia];
 
     /// <summary>One OSM extract per country in <see cref="Countries"/>, in the same order (set by the
-    /// Get OSM data step once every one is on this PC).</summary>
+    /// Maps step once every one is on this PC).</summary>
     public IReadOnlyList<OpenLion.Core.Osm.OsmExtract>? Osm { get; set; }
 
-    /// <summary>"OpenStreetMap data for New Zealand from 3 November 2026" etc.</summary>
-    public string DescribeOsm()
-    {
-        if (Osm is not { Count: > 0 } osm)
-            return "";
-        if (osm.Count == 1)
-            return $"{osm[0].Describe()} ({OpenLion.Core.Osm.MapCountry.Describe(Countries)})";
-        var parts = Countries.Zip(osm, (c, e) => $"{c.Title}: {e.Describe()}");
-        return "OpenStreetMap data for " + OpenLion.Core.Osm.MapCountry.Describe(Countries) + " (" + string.Join("; ", parts) + ")";
-    }
+    /// <summary>"Australia (13 November 2026) and New Zealand (3 November 2026)": each country's map and its date.</summary>
+    public string DescribeOsm() => string.Join(" and ", Countries.Zip(Osm ?? [], (c, e) =>
+        e.DataDate is { } d ? $"{c.Title} ({d:d MMMM yyyy})" : c.Title));
 
-    /// <summary>Prepared speed zone data to add (set by the Speed data step; empty when none is chosen,
+    /// <summary>Prepared speed zone data to add (set by the Speed Limits step; empty when none is chosen,
     /// or when Australia isn't on the card).</summary>
     public IReadOnlyList<OpenLion.Core.Speed.SpeedZoneData> SpeedZones { get; set; } = [];
 
-    /// <summary>The G-NAF release to add house numbers from (set by the House numbers step; null when
+    /// <summary>The G-NAF release to add house numbers from (set by the House Numbers step; null when
     /// not wanted, or when Australia isn't on the card).</summary>
     public OpenLion.Core.Addresses.GnafData? Gnaf { get; set; }
 
     /// <summary>The voice pack to install and its zip (set by the Voice step; null keeps the factory voice).</summary>
     public (OpenLion.Core.Voices.VoicePack Pack, string Path)? Voice { get; set; }
 
-    /// <summary>"the Elodie voice", or "" for the factory voice.</summary>
-    public string DescribeVoice() => Voice is { } v ? $"the {v.Pack.Name} voice" : "";
+    /// <summary>Repair the MY13 card's map program on the new card (set by the Build Maps step; false unless
+    /// the factory card has the faulty files and the user chose it).</summary>
+    public bool RepairMapProgram { get; set; }
+
+    /// <summary>Put speed cameras on the card (chosen on the Road Warnings step).</summary>
+    public bool SpeedCameras => State.SpeedCameras ?? true;
+
+    /// <summary>Put school zones and level crossings on the card (chosen on the Road Warnings step).</summary>
+    public bool RoadAlerts => State.RoadAlerts ?? true;
 
     /// <summary>The factory card copy's navigation/ folder, if there is one.</summary>
     public string? FactoryNavigation => FactoryCopy?.NavigationPath ??
                                         (State.FactoryCopyPath is { } p ? Path.Combine(p, "navigation") : null);
 
-    /// <summary>What a build is keyed on: the OSM extracts, the speed data, the G-NAF release and the voice.</summary>
-    public string? BuildKey() => Osm is { } osm ? BuildRecord.Key(osm, SpeedZones, Gnaf, Voice?.Pack.Id) : null;
-
-    /// <summary>"speed zone data for Victoria (Speed Zones September 2026)", or "" when none.</summary>
-    public string DescribeSpeedZones() => SpeedZones.Count == 0 ? "" :
-        "speed zone data for " + string.Join(" and ", SpeedZones.Select(z =>
-            $"{OpenLion.Core.Speed.SpeedZoneSource.ByCode(z.Code)?.Title ?? z.Code} ({z.Name})"));
+    /// <summary>What a build is keyed on: the OSM extracts, the speed data, the G-NAF release, the voice,
+    /// the map program repair and the warnings.</summary>
+    public string? BuildKey() => Osm is { } osm
+        ? BuildRecord.Key(osm, SpeedZones, Gnaf, Voice?.Pack.Id, RepairMapProgram, SpeedCameras, RoadAlerts)
+        : null;
 
     /// <summary>"G-NAF August 2026", or "" when not used.</summary>
     public string DescribeGnaf() => Gnaf is null ? "" :
         OpenLion.Core.Addresses.GnafDownloader.Describe(Gnaf.FileName);
 
-    /// <summary>The finished map build to write (set by the Build maps step).</summary>
+    /// <summary>The finished map build to write (set by the Build Maps step).</summary>
     public BuildRecord? Build { get; set; }
 
-    public Session() => FactoryRecord = State.UsableFactoryCopy();
+    /// <summary>Reads the drives connected right now.</summary>
+    public Func<List<DriveSnapshot>> ReadDrives { get; }
+
+    public Session(Func<List<DriveSnapshot>>? readDrives = null)
+    {
+        ReadDrives = readDrives ?? DriveService.GetDrives;
+        FactoryRecord = State.UsableFactoryCopy();
+    }
 
     /// <summary>Back to the factory card copied in an earlier run (null if there's no usable copy):
     /// for "Use this copy", and after a copy that was stopped or failed.</summary>
@@ -79,7 +84,7 @@ public sealed class Session
         FactoryCopy = null;
     }
 
-    public GuardOptions GuardOptions => new() { WrittenByOpenLion = State.WrittenVolumeSerials.ToHashSet() };
+    public GuardOptions GuardOptions => new() { WrittenByOpenLion = State.WrittenByOpenLion };
 
     /// <summary>Space the finished navigation/ folder needs; refined once the build has run.</summary>
     public long RequiredBytes { get; set; } = 1_000_000_000;
@@ -87,12 +92,27 @@ public sealed class Session
 
 public abstract class StepViewModel(string title) : ObservableObject
 {
-    bool _isCurrent;
+    bool _isCurrent, _isPassed;
     public string Title { get; } = title;
-    public bool IsCurrent { get => _isCurrent; set => Set(ref _isCurrent, value); }
+    /// <summary>Place in the list of steps, from 1.</summary>
+    public int Number { get; init; }
+    /// <summary>Heading above this step in the list of steps, or "" when it carries on under the one before.</summary>
+    public string Section { get; init; } = "";
+    public bool HasSection => Section.Length > 0;
+    public bool IsCurrent { get => _isCurrent; set { if (Set(ref _isCurrent, value)) Raise(nameof(Progress)); } }
+    /// <summary>The wizard is past this step.</summary>
+    public bool IsPassed { get => _isPassed; set { if (Set(ref _isPassed, value)) { Raise(nameof(Progress)); Raise(nameof(Marker)); } } }
+    /// <summary>What's in the circle beside the step: its number, or a tick once it's done.</summary>
+    public string Marker => IsPassed ? "✓" : Number.ToString();
+    /// <summary>"Step 3, Copy Card, done": what a screen reader says for this step's entry in the list.</summary>
+    public string Progress => $"Step {Number}, {Title}{(IsCurrent ? ", current step" : IsPassed ? ", done" : "")}";
     public abstract bool CanGoNext { get; }
+    /// <summary>What to do before Next can be pressed, shown beside it ("" when the page already says so).</summary>
+    public virtual string NextHint => "";
     /// <summary>True while the step runs something that must not be left half-done (Back is disabled).</summary>
     public virtual bool IsWorking => false;
+    /// <summary>There's nothing left to do in the app: Quit is shown where Next was.</summary>
+    public virtual bool IsFinished => false;
     public virtual void OnEnter() { }
     public virtual void OnLeave() { }
 }
@@ -102,12 +122,13 @@ public sealed class WelcomeStep() : StepViewModel("Welcome")
     bool _accepted;
     public bool Accepted { get => _accepted; set => Set(ref _accepted, value); }
     public override bool CanGoNext => Accepted;
+    public override string NextHint => "Tick the box to continue.";
 }
 
 public sealed record FactoryCandidate(DriveSnapshot Drive, NavigationCard? Card)
 {
     public string Heading => Drive.ToString();
-    public string Version => Card?.DisplayName ?? "navigation folder found, but no card version file";
+    public string Version => Card?.DisplayName ?? "Navigation folder found, but the card's version file is missing";
     public string Databases => Card is null ? "" :
         string.Join(Environment.NewLine, Card.Databases.Select(d =>
             $"{d.Folder}: {d.Name}, {d.Area}{(d.FolderExists ? "" : " (folder missing)")}"));
@@ -122,7 +143,7 @@ public sealed record FactoryCandidate(DriveSnapshot Drive, NavigationCard? Card)
 public sealed class FactoryCardStep : StepViewModel
 {
     readonly Session _session;
-    readonly DrivePoller _poller = new();
+    readonly DrivePoller _poller;
     FactoryCandidate? _selected;
 
     public ObservableCollection<FactoryCandidate> Candidates { get; } = [];
@@ -133,15 +154,18 @@ public sealed class FactoryCardStep : StepViewModel
     }
     public bool NoneFound => Candidates.Count == 0;
     public override bool CanGoNext => Selected is not null;
+    public override string NextHint => NoneFound ? "Insert your factory card to continue." : "Choose your factory card to continue.";
 
-    /// <summary>Cards OpenLion wrote are left out of the list; this says so ("" when there are none).</summary>
-    public string OpenLionCardsNote { get => _openLionNote; private set { if (Set(ref _openLionNote, value)) Raise(nameof(HasOpenLionCards)); } }
-    public bool HasOpenLionCards => OpenLionCardsNote.Length > 0;
-    string _openLionNote = "";
+    /// <summary>Why an inserted card isn't in the list: OpenLion wrote it, or macOS won't let OpenLion
+    /// read it ("" when there are none).</summary>
+    public string LeftOutNote { get => _leftOutNote; private set { if (Set(ref _leftOutNote, value)) Raise(nameof(HasLeftOut)); } }
+    public bool HasLeftOut => LeftOutNote.Length > 0;
+    string _leftOutNote = "";
 
-    public FactoryCardStep(Session session) : base("Factory card")
+    public FactoryCardStep(Session session) : base("Factory Card")
     {
         _session = session;
+        _poller = new DrivePoller(session.ReadDrives);
         _poller.Updated += Refresh;
         UseSavedCopyCommand = new RelayCommand(() =>
         {
@@ -150,7 +174,7 @@ public sealed class FactoryCardStep : StepViewModel
         }, () => HasSavedCopy);
     }
 
-    /// <summary>Raised when the user picks the copy made in an earlier run: go straight to the OSM step.</summary>
+    /// <summary>Raised when the user picks the copy made in an earlier run: go straight to the Maps step.</summary>
     public event Action? SkipCopyRequested;
     public System.Windows.Input.ICommand UseSavedCopyCommand { get; }
 
@@ -163,9 +187,10 @@ public sealed class FactoryCardStep : StepViewModel
 
     void Refresh(IReadOnlyList<DriveSnapshot> drives)
     {
-        var (factory, openLion) = FactoryCards.Split(drives, _session.State.WrittenVolumeSerials.ToHashSet());
+        var (factory, openLion) = FactoryCards.Split(drives, _session.State.WrittenByOpenLion);
         var found = factory.Select(d => new FactoryCandidate(d, SafeRead(d.Root))).ToList();
-        OpenLionCardsNote = FactoryCards.OpenLionNote(openLion);
+        LeftOutNote = string.Join(" ", new[] { FactoryCards.OpenLionNote(openLion), FactoryCards.NoAccessNote(drives) }
+            .Where(n => n.Length > 0));
         var keep = Selected?.Drive.VolumeGuidPath;
         Candidates.Clear();
         foreach (var c in found)
@@ -194,8 +219,8 @@ public sealed record TargetCandidate(GuardResult Guard, bool WrittenByOpenLion)
 {
     public string Heading => Guard.Target.ToString() + (Guard.Target.FileSystem.Length > 0 ? "  " + Guard.Target.FileSystem : "");
     public bool Allowed => Guard.Allowed;
-    public string Verdict => !Guard.Allowed ? "Will not write to this drive" :
-        WrittenByOpenLion ? "OK to write: an OpenLion card, its old maps will be replaced" : "OK to write";
+    public string Verdict => !Guard.Allowed ? "OpenLion won't write to this drive" :
+        WrittenByOpenLion ? "Ready to write. This is an OpenLion card: its old maps will be replaced." : "Ready to write";
     public IEnumerable<string> Reasons => Guard.Findings.Select(f => f.Message);
     /// <summary>What the user types to confirm: the drive letter ("E") on Windows, the card's name on macOS.</summary>
     public string Letter => Guard.Target.ConfirmName;

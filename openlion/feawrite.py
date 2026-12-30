@@ -31,8 +31,8 @@ def decode_parcel(r: bytes):
     return out
 
 
-def encode_names(names, trans=4) -> bytes:
-    return b"".join(bytes([trans, len(t)]) + t for t in (x.encode("latin-1") for x in names))
+def encode_names(names, language) -> bytes:
+    return b"".join(bytes([language, len(t)]) + t for t in (x.encode("latin-1") for x in names))
 
 
 def deltas_from_parts(parts):
@@ -55,7 +55,7 @@ def deltas_from_parts(parts):
 def encode_feature(f) -> bytes:
     names = f.get("names_raw")
     if names is None:
-        names = encode_names(f.get("names", []))
+        names = encode_names(f["names"], f["language"]) if f.get("names") else b""
     deltas = f.get("deltas")
     if deltas is None:
         deltas = deltas_from_parts(f["parts"])

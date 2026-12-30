@@ -29,3 +29,6 @@ voice.json
 
 # macOS folder settings
 .DS_Store
+
+# Stamped into the packaged engine by packaging/build-release.ps1 and build-mac.sh
+openlion/_release.py

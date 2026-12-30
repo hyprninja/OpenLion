@@ -8,6 +8,7 @@ using OpenLion.ViewModels;
 namespace OpenLion.Core.Tests;
 
 /// <summary>The wizard's state machines (ViewModels/Flows.cs), their doc, and the view models run headless.</summary>
+[Collection("state.json")]       // one saved-settings file: classes that use it take turns
 public partial class AppFlowTests
 {
     static string RepoRoot()
@@ -152,11 +153,29 @@ public partial class AppFlowTests
         var welcome = Assert.IsType<WelcomeStep>(vm.Current);
         Assert.False(vm.NextCommand.CanExecute(null));
         Assert.False(vm.BackCommand.CanExecute(null));
+        Assert.Equal((false, true, "Tick the box to continue."), (vm.HasBack, vm.HasNext, vm.NextHint));
         welcome.Accepted = true;
+        Assert.Equal("", vm.NextHint);
         Assert.True(vm.NextCommand.CanExecute(null));
         vm.NextCommand.Execute(null);
         Assert.IsType<FactoryCardStep>(vm.Current);
-        Assert.Contains("state: wizard Welcome -> Factory card", File.ReadAllText(AppLog.FilePath));
+        Assert.True(vm.HasBack);
+        Assert.Equal(("✓", "Step 1, Welcome, done"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
+        Assert.Equal(("2", "Step 2, Factory Card, current step"), (vm.Steps[1].Marker, vm.Steps[1].Progress));
+        vm.BackCommand.Execute(null);
+        Assert.Equal(("1", "Step 1, Welcome, current step"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
+        vm.NextCommand.Execute(null);
+        Assert.Contains("state: wizard Welcome -> Factory Card", File.ReadAllText(AppLog.FilePath));
+    }
+
+    [Fact]
+    public void StepsAreNumberedInOrderUnderThreeHeadings()
+    {
+        var steps = new MainViewModel().Steps;
+        Assert.DoesNotContain(steps, s => s.IsFinished);        // no Quit button before the card is written
+        Assert.Equal(Enumerable.Range(1, steps.Count), steps.Select(s => s.Number));
+        Assert.Equal(["Factory Card: Your Factory Card", "Maps: What to Include", "Build Maps: Your New Card"],
+            steps.Where(s => s.HasSection).Select(s => $"{s.Title}: {s.Section}"));
     }
 
     [Fact]
@@ -188,8 +207,8 @@ public partial class AppFlowTests
 
         void Walk(XElement e, Type? context)
         {
-            if (e.Name.LocalName == "ControlTemplate")
-                context = null; // a list item's template: bound to the item
+            if (e.Name.LocalName is "ControlTemplate" or "Style")
+                context = null; // a list item's template or a shared style: bound to whatever uses it
             else if (e.Name.LocalName == "DataTemplate")
                 context = e.Attribute("DataType")?.Value is { } dt && Regex.Match(dt, @"vm:(\w+)") is { Success: true } m
                     ? vmTypes[m.Groups[1].Value]

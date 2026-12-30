@@ -26,12 +26,24 @@ The MY10 card (CD_7172, AUNZ 2009Q4) names the same datamodel as MY12 in au.mod
               counts (and shape_size, as MY12 would store it) are still filled in.
 use_card() spots this from auz.mp0's first parcel, like the MY15 case.
 
+The MY13 card (CD_7924, AUNZ 2012Q1) is 5.2.1 too, with one change in the map parcels
+(V521_TRUCK, report 29): pcl_offs is 165 u16, MY12's 159 plus 5.3's truck_list/_cnt,
+truck_speed_list/_cnt and truck_oot_list/_cnt after adas_oot_cnt. Unlike 5.3 it keeps
+tmcp_list/tmcp_size and the mapHeader's tmcp fields. The truck and tmcp lists are empty,
+but adas records already use 5.3's directional speeds (content bits 6-7, about 123,000 each
+way). use_card() spots this from auz.mp0's first parcel as well.
+
 The active schema is a process-wide setting: pick it from the card with use_card()
 before reading or writing tables. Parcels carry their own marker (pos_list, the
 first list, starts right after pcl_offs), so parcel decoding detects it per parcel.
 """
 import os
 import struct
+
+from .common import DamagedTable
+
+
+SECOND_ADDRESS_LISTS = ("abs_addr_list_2", "short_addr_list_2", "long_addr_list_2")
 
 
 def _fields(truck: bool, tmcp: bool, addr2: bool = True):
@@ -114,8 +126,12 @@ V521_MAPS53 = Schema("5.2.1+5.3maps", "Arriba 5.2.1", "u16pair",
 V521_COMPACT = Schema("5.2.1-compact", "Arriba 5.2.1", "u16pair",
                       _fields(truck=False, tmcp=True, addr2=False), False,
                       stats_ids=STATS_IDS_COMPACT, compact=True)
+# MY13 card (CD_7924, AUNZ 2012Q1): au.mod and auz.rd are 5.2.1 and the mapHeader keeps
+# the tmcp fields, but pcl_offs already has 5.3's truck lists (165 u16, report 29).
+V521_TRUCK = Schema("5.2.1+truck", "Arriba 5.2.1", "u16pair",
+                    _fields(truck=True, tmcp=True), False)
 # Parcel layouts, told apart by the size of pcl_offs
-PARCEL_LAYOUTS = (V521, V53, V521_COMPACT)
+PARCEL_LAYOUTS = (V521, V53, V521_COMPACT, V521_TRUCK)
 
 _active = V521
 
@@ -154,34 +170,57 @@ def find_au_mod(path):
 
 
 def use_card(path) -> Schema:
-    """Activate the schema of the card/db folder at path (5.2.1 if au.mod is absent)."""
+    """Activate the schema of the card/db folder at path (5.2.1 if au.mod is absent).
+    A ValueError raised here carries `table`, the file it is about (au.mod or auz.mp0)."""
     p = find_au_mod(path)
     if p is None:
         return use(V521)
     with open(p, "rb") as f:
-        s = detect(f.read())
-    mp0 = os.path.join(os.path.dirname(p), "auz.mp0")
-    if s is V521 and os.path.isfile(mp0):
-        layout = map_parcel_layout(mp0)
+        s = _about(p, detect, f.read())
+    db = os.path.dirname(p)
+    mp0 = next((os.path.join(db, n) for n in sorted(os.listdir(db)) if n.lower() == "auz.mp0"), None)
+    if s is V521 and mp0 and os.path.isfile(mp0):
+        layout = _about(mp0, map_parcel_layout, mp0)
         if layout is V53:
             s = V521_MAPS53
-        elif layout is V521_COMPACT:
-            s = V521_COMPACT
+        elif layout in (V521_COMPACT, V521_TRUCK):
+            s = layout
     return use(s)
 
 
+def _about(path, fn, *args):
+    """fn(*args), tagging a ValueError with the file it is about (compat reports that file)."""
+    try:
+        return fn(*args)
+    except ValueError as e:
+        e.table = os.path.basename(path)
+        raise
+
+
 def map_parcel_layout(path) -> Schema:
-    """Parcel layout of a map file, from its first parcel (reads only that parcel)."""
+    """Parcel layout of a map file, from its first parcel (reads only that parcel).
+    A damaged file raises DamagedTable, never struct.error or zlib.error."""
     import zlib
+    size = os.path.getsize(path)
     with open(path, "rb") as f:
         head = f.read(0x5E + 0x20)
+        if len(head) < 0x5E + 0x20:
+            raise DamagedTable(f"map file is only {size} bytes")
         pcl_cnt, kd_cnt = struct.unpack_from("<Ii", head, 0x5E + 18)
         if pcl_cnt == 0:
             return None
-        f.seek(0x5E + 0x20 + 13 * kd_cnt)
+        hndl = 0x5E + 0x20 + 13 * kd_cnt
+        if kd_cnt < 0 or hndl + 8 > size:
+            raise DamagedTable(f"map file's kd-tree ({kd_cnt} nodes) runs past its end ({size} bytes)")
+        f.seek(hndl)
         off, _raw_n, zip_n = struct.unpack("<iHH", f.read(8))
+        if off < hndl or off + zip_n > size:
+            raise DamagedTable(f"first parcel ({zip_n} bytes at {off}) lies outside the {size}-byte map file")
         f.seek(off)
-        raw = zlib.decompress(f.read(zip_n))
+        try:
+            raw = zlib.decompress(f.read(zip_n))
+        except zlib.error as e:
+            raise DamagedTable(f"first parcel doesn't decompress: {e}") from None
     return for_parcel(raw)
 
 

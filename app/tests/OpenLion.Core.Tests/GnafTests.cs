@@ -86,6 +86,26 @@ public class GnafTests
         Assert.Null(d.Cached());
     }
 
+    [Theory]
+    [InlineData(CompressionLevel.NoCompression)]
+    [InlineData(CompressionLevel.Optimal)]
+    public void ReadsThrough_NoticesOneDamagedByte(CompressionLevel level)
+    {
+        using var t = new TempDir();
+        var p = t.Sub("g-naf.zip");
+        var text = string.Join("\n", Enumerable.Range(0, 20_000).Select(i => $"GAACT{i * 7919}|{i}"));
+        using (var z = ZipFile.Open(p, ZipArchiveMode.Create))
+        using (var w = new StreamWriter(z.CreateEntry("G-NAF/G-NAF AUGUST 2026/Standard/ACT_ADDRESS_DETAIL_psv.psv", level).Open()))
+            w.Write(text);
+        Assert.True(GnafDownloader.ReadsThrough(p));
+
+        var bytes = File.ReadAllBytes(p);
+        bytes[bytes.Length / 2] ^= 0x01;
+        File.WriteAllBytes(p, bytes);
+        Assert.True(GnafDownloader.LooksLikeGnaf(p));       // the file list alone looks fine
+        Assert.False(GnafDownloader.ReadsThrough(p));
+    }
+
     [Fact]
     public void BuildPassesTheAddressFile()
     {

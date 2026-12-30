@@ -3,70 +3,136 @@
         xmlns:vm="clr-namespace:OpenLion.ViewModels"
         x:Class="OpenLion.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="OpenLion" Width="1040" Height="900" MinWidth="720" MinHeight="500"
+        Title="OpenLion" Width="1080" Height="820" MinWidth="820" MinHeight="560"
         WindowStartupLocation="CenterScreen" Background="#FAFAF8" FontSize="14">
     <!-- The macOS window. It follows the Windows app's MainWindow.xaml step for step; the view models
-         behind both are the same (app/src/OpenLion/ViewModels). -->
+         behind both are the same (app/src/OpenLion/ViewModels).
+         Capitals: step names, page titles, headings, option names and buttons are in Title Case;
+         everything else is a sentence. -->
     <Window.Resources>
-        <SolidColorBrush x:Key="Accent" Color="#B5121B"/>
         <SolidColorBrush x:Key="Brand" Color="#0D2644"/>
         <SolidColorBrush x:Key="Muted" Color="#5F5E5A"/>
+        <SolidColorBrush x:Key="Line" Color="#DDDCD6"/>
         <SolidColorBrush x:Key="Good" Color="#1E7A3C"/>
+        <SolidColorBrush x:Key="Bad" Color="#B5121B"/>
+
+        <!-- The theme's own button colours: its ordinary button is the same grey as a disabled one -->
+        <SolidColorBrush x:Key="ButtonBackground" Color="White"/>
+        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#E8ECF3"/>
+        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#D5DCE8"/>
+        <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#EFEEEA"/>
+        <SolidColorBrush x:Key="ButtonForeground" Color="#0D2644"/>
+        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#0D2644"/>
+        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#0D2644"/>
+        <SolidColorBrush x:Key="ButtonForegroundDisabled" Color="#8F8D86"/>
+        <SolidColorBrush x:Key="ButtonBorderBrush" Color="#8995A8"/>
+        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#0D2644"/>
+        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#0D2644"/>
+        <SolidColorBrush x:Key="ButtonBorderBrushDisabled" Color="#DDDCD6"/>
+        <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#EFEEEA"/>
+        <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="#8F8D86"/>
+        <SolidColorBrush x:Key="AccentButtonBorderBrushDisabled" Color="#DDDCD6"/>
+
+        <!-- A download step's job: progress while it runs, then what went wrong or that it was stopped -->
+        <DataTemplate x:Key="ActivityPanel" DataType="vm:ActivityStep">
+            <StackPanel>
+                <Border Classes="card info" IsVisible="{Binding IsBusy}">
+                    <StackPanel>
+                        <TextBlock Classes="body strong" Text="{Binding Status}"/>
+                        <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,0,0,10"
+                                     AutomationProperties.Name="Download progress"/>
+                        <TextBlock Classes="body muted" Text="{Binding Detail}"/>
+                        <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                    </StackPanel>
+                </Border>
+                <Border Classes="card bad" IsVisible="{Binding HasError}">
+                    <TextBlock Classes="wrap strong bad" Text="{Binding Error}"/>
+                </Border>
+                <Border Classes="card info" IsVisible="{Binding HasNotice}">
+                    <TextBlock Classes="wrap" Text="{Binding Notice}"/>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
     </Window.Resources>
 
     <Window.Styles>
+        <!-- Text -->
         <Style Selector="TextBlock.h1">
-            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontSize" Value="24"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="0,0,0,12"/>
+            <Setter Property="Foreground" Value="{StaticResource Brand}"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+        <Style Selector="TextBlock.h2">
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource Brand}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Margin" Value="0,8,0,8"/>
         </Style>
         <Style Selector="TextBlock.body">
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
             <Setter Property="LineHeight" Value="20"/>
         </Style>
-        <Style Selector="TextBlock.wrap"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+        <Style Selector="TextBlock.wrap">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="20"/>
+        </Style>
         <Style Selector="TextBlock.strong"><Setter Property="FontWeight" Value="SemiBold"/></Style>
         <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Style>
         <Style Selector="TextBlock.small"><Setter Property="FontSize" Value="12"/></Style>
         <Style Selector="TextBlock.good"><Setter Property="Foreground" Value="{StaticResource Good}"/></Style>
-        <Style Selector="TextBlock.bad"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Style>
-        <Style Selector="TextBlock.error">
-            <Setter Property="Foreground" Value="{StaticResource Accent}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-        </Style>
+        <Style Selector="TextBlock.bad"><Setter Property="Foreground" Value="{StaticResource Bad}"/></Style>
 
+        <!-- Boxes: plain, and coloured for what they say -->
         <Style Selector="Border.card">
             <Setter Property="Background" Value="White"/>
-            <Setter Property="BorderBrush" Value="#DDDCD6"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="6"/>
-            <Setter Property="Padding" Value="14"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16,12"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
-        <Style Selector="Border.card.good"><Setter Property="BorderBrush" Value="{StaticResource Good}"/></Style>
-        <Style Selector="Border.card.bad">
-            <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
-            <Setter Property="BorderThickness" Value="2"/>
-        </Style>
-        <Style Selector="Border.card.goodthick">
+        <Style Selector="Border.card.good">
+            <Setter Property="Background" Value="#F1F8F3"/>
             <Setter Property="BorderBrush" Value="{StaticResource Good}"/>
-            <Setter Property="BorderThickness" Value="2"/>
+        </Style>
+        <Style Selector="Border.card.bad">
+            <Setter Property="Background" Value="#FDF4F4"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Bad}"/>
         </Style>
         <Style Selector="Border.card.warn">
+            <Setter Property="Background" Value="#FFFAEB"/>
             <Setter Property="BorderBrush" Value="#C9A227"/>
-            <Setter Property="BorderThickness" Value="2"/>
         </Style>
-        <Style Selector="Border.card.note"><Setter Property="BorderBrush" Value="{StaticResource Muted}"/></Style>
+        <Style Selector="Border.card.info">
+            <Setter Property="Background" Value="#F2F5FA"/>
+            <Setter Property="BorderBrush" Value="#C5D0E0"/>
+        </Style>
+        <Style Selector="Border.pill">
+            <Setter Property="Background" Value="#E8ECF3"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="10,2"/>
+            <Setter Property="Margin" Value="12,0,0,10"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
 
         <Style Selector="Button">
-            <Setter Property="Padding" Value="18,6"/>
+            <Setter Property="Padding" Value="18,7"/>
             <Setter Property="MinWidth" Value="100"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
         </Style>
+        <!-- the box or circle lines up with the first line beside it -->
+        <Style Selector="CheckBox, RadioButton">
+            <Setter Property="Padding" Value="8,6,0,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Top"/>
+        </Style>
         <Style Selector="ProgressBar">
-            <Setter Property="Height" Value="10"/>
-            <Setter Property="MinHeight" Value="10"/>
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="MinHeight" Value="8"/>
             <Setter Property="Maximum" Value="100"/>
         </Style>
 
@@ -103,41 +169,84 @@
             <Setter Property="Background" Value="Transparent"/>
         </Style>
 
-        <Style Selector="TextBlock.step">
-            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
-            <Setter Property="Margin" Value="0,6"/>
+        <!-- The list of steps: a numbered circle and a name -->
+        <Style Selector="Border.marker">
+            <Setter Property="Width" Value="24"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="#B9B7AE"/>
         </Style>
+        <Style Selector="Border.marker TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Border.marker.done">
+            <Setter Property="Background" Value="#DDEBE1"/>
+            <Setter Property="BorderBrush" Value="#DDEBE1"/>
+        </Style>
+        <Style Selector="Border.marker.done TextBlock"><Setter Property="Foreground" Value="{StaticResource Good}"/></Style>
+        <Style Selector="Border.marker.current">
+            <Setter Property="Background" Value="{StaticResource Brand}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Brand}"/>
+        </Style>
+        <Style Selector="Border.marker.current TextBlock">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="TextBlock.step"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Style>
         <Style Selector="TextBlock.step.current">
-            <Setter Property="Foreground" Value="Black"/>
+            <Setter Property="Foreground" Value="{StaticResource Brand}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
     </Window.Styles>
 
     <Window.DataTemplates>
-        <!-- Step 1: welcome + disclaimer -->
+        <!-- Welcome: what it does, what's needed, and the warning -->
         <DataTemplate DataType="vm:WelcomeStep">
             <DockPanel>
-                <CheckBox DockPanel.Dock="Bottom" IsChecked="{Binding Accepted}" Margin="0,10,0,0">
+                <CheckBox DockPanel.Dock="Bottom" IsChecked="{Binding Accepted}" Margin="0,12,0,0">
                     <TextBlock Classes="wrap strong"
                                Text="I have read the warning above, I understand the risks, and I accept that I use OpenLion at my own risk."/>
                 </CheckBox>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel>
-                        <TextBlock Classes="h1" Text="New maps for your Holden iQ navigation"/>
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock Classes="h1" Text="New Maps for Your Holden iQ"/>
                         <TextBlock Classes="body">
-                            OpenLion builds an up-to-date map card for the Holden iQ sat-nav (VE Commodore Series II and related models)
-                            from OpenStreetMap. It copies your factory SD card to this Mac, replaces the map data with new OpenStreetMap
-                            data, and writes the result to a <Bold>separate, blank SD card</Bold>.
+                            OpenLion makes an up-to-date map card for the Holden iQ sat-nav (VE Commodore Series II and related
+                            models) from OpenStreetMap, the free map built by volunteers.
                         </TextBlock>
-                        <TextBlock Classes="body" Text="You will need:"/>
-                        <TextBlock Classes="body" Margin="16,0,0,10">
-                            • your factory nav SD card<LineBreak/>
-                            • a blank full-size SD card (or microSD in an adapter), 2 to 32 GB<LineBreak/>
-                            • your Mac's SD card slot or a card reader, about 10 GB of free disk space and an internet connection
+                        <UniformGrid Columns="3" Margin="0,2,-10,0">
+                            <Border Classes="card" Margin="0,0,10,10">
+                                <StackPanel>
+                                    <TextBlock Classes="wrap strong" Text="1. Copy Your Factory Card"/>
+                                    <TextBlock Classes="wrap muted" Text="OpenLion only reads it, and checks every file."/>
+                                </StackPanel>
+                            </Border>
+                            <Border Classes="card" Margin="0,0,10,10">
+                                <StackPanel>
+                                    <TextBlock Classes="wrap strong" Text="2. Choose What to Include"/>
+                                    <TextBlock Classes="wrap muted" Text="Maps, plus optional extras like house numbers."/>
+                                </StackPanel>
+                            </Border>
+                            <Border Classes="card" Margin="0,0,10,10">
+                                <StackPanel>
+                                    <TextBlock Classes="wrap strong" Text="3. Make Your New Card"/>
+                                    <TextBlock Classes="wrap muted" Text="On a separate, blank SD card."/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                        <TextBlock Classes="h2" Text="What You'll Need"/>
+                        <TextBlock Classes="body">
+                            • Your factory navigation SD card<LineBreak/>
+                            • A blank full-size SD card (or a microSD card in an adapter), 2 to 32 GB<LineBreak/>
+                            • Your Mac's SD card slot or a card reader, about 10 GB of free disk space and an internet connection
                         </TextBlock>
                         <Border Classes="card bad">
                             <StackPanel>
-                                <TextBlock Classes="strong bad" Margin="0,0,0,8" Text="Read this before you continue"/>
+                                <TextBlock Classes="body strong bad" Text="Read This Before You Continue"/>
                                 <TextBlock Classes="body">
                                     Your factory card is the only way back to the original maps, and it can't be replaced. OpenLion only reads
                                     it and refuses to write to any card that looks like a factory card, but no software can rule out every
@@ -145,7 +254,7 @@
                                     the card safe once it has been copied. (On a Mac this matters even more: macOS puts hidden index folders
                                     on any unlocked card it sees.)
                                 </TextBlock>
-                                <TextBlock Classes="body">
+                                <TextBlock Classes="wrap">
                                     OpenLion is unofficial, free software, provided "as is" without warranty of any kind. It is not made,
                                     supported or endorsed by Holden, General Motors, Continental, HERE/Navteq or Whereis. You use it entirely
                                     at your own risk. The authors of OpenLion are not responsible for any damage or loss, including an erased
@@ -154,35 +263,39 @@
                                 </TextBlock>
                             </StackPanel>
                         </Border>
-                        <TextBlock Classes="body muted small"
+                        <TextBlock Classes="wrap muted small"
                                    Text="Map data © OpenStreetMap contributors, available under the Open Database License (ODbL)."/>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
         </DataTemplate>
 
-        <!-- Step 2: factory card -->
+        <!-- Factory card -->
         <DataTemplate DataType="vm:FactoryCardStep">
-            <DockPanel>
+            <DockPanel Margin="0,0,16,0">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Classes="h1" Text="Insert your factory card"/>
+                    <TextBlock Classes="h1" Text="Insert Your Factory Card"/>
                     <TextBlock Classes="body">
-                        Lock the factory card (slide its switch away from the gold contacts), then put it in your Mac's SD card
-                        slot or card reader. OpenLion looks for the iQ navigation folder and shows the card here.
+                        Lock the card first: slide its switch away from the gold contacts. Then put it in your Mac's SD card slot
+                        or card reader, and it will show up here.
                     </TextBlock>
                     <Border Classes="card good" IsVisible="{Binding HasSavedCopy}">
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="Use this copy" Command="{Binding UseSavedCopyCommand}"
-                                    VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <Button DockPanel.Dock="Right" Classes="accent" Content="Use This Copy" Command="{Binding UseSavedCopyCommand}"
+                                    VerticalAlignment="Center" Margin="16,0,0,0"/>
                             <StackPanel>
-                                <TextBlock Classes="strong" Text="Already copied to this Mac"/>
-                                <TextBlock Classes="wrap muted" Text="{Binding SavedCopyText}" Margin="0,4,0,0"/>
-                                <TextBlock Classes="wrap" Text="No need to insert the factory card again." Margin="0,4,0,0"/>
+                                <TextBlock Classes="strong good" Text="Already Copied to This Mac"/>
+                                <TextBlock Classes="wrap" Text="{Binding SavedCopyText}" Margin="0,4,0,0"/>
+                                <TextBlock Classes="wrap muted" Text="You don't need to insert the factory card again."/>
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <TextBlock Classes="body muted" Text="Waiting for a factory card…" IsVisible="{Binding NoneFound}"/>
-                    <TextBlock Classes="body muted" Text="{Binding OpenLionCardsNote}" IsVisible="{Binding HasOpenLionCards}"/>
+                    <Border Classes="card info" IsVisible="{Binding NoneFound}">
+                        <TextBlock Classes="wrap muted" Text="Waiting for a factory card…"/>
+                    </Border>
+                    <Border Classes="card warn" IsVisible="{Binding HasLeftOut}">
+                        <TextBlock Classes="wrap" Text="{Binding LeftOutNote}"/>
+                    </Border>
                 </StackPanel>
                 <ListBox Classes="cards" ItemsSource="{Binding Candidates}" SelectedItem="{Binding Selected, Mode=TwoWay}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -190,9 +303,9 @@
                         <DataTemplate DataType="vm:FactoryCandidate">
                             <Border Classes="card">
                                 <StackPanel>
-                                    <TextBlock Classes="strong" Text="{Binding Heading}"/>
-                                    <TextBlock Text="{Binding Version}" Margin="0,4,0,0"/>
-                                    <TextBlock Classes="muted" Text="{Binding Databases}" Margin="0,4,0,0"/>
+                                    <TextBlock Classes="wrap strong" Text="{Binding Heading}"/>
+                                    <TextBlock Classes="wrap" Text="{Binding Version}"/>
+                                    <TextBlock Classes="wrap muted" Text="{Binding Databases}"/>
                                     <TextBlock Classes="wrap" Text="{Binding LockHint}" Margin="0,6,0,0"/>
                                 </StackPanel>
                             </Border>
@@ -202,33 +315,35 @@
             </DockPanel>
         </DataTemplate>
 
-        <!-- Step 3: copy + map format check -->
+        <!-- Copy + map format check -->
         <DataTemplate DataType="vm:CopyCardStep">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Classes="h1" Text="Copy your factory card"/>
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Classes="h1" Text="Copy Your Factory Card"/>
                     <TextBlock Classes="body">
-                        OpenLion copies your card to this Mac, checks every file against the card, then checks that it
-                        understands this card's map format. It only reads the card: if it isn't locked, OpenLion first asks
-                        macOS to mount it read-only. This takes a few minutes.
+                        OpenLion copies your card to this Mac, checks every file, then checks that it understands this card's map
+                        format. It only reads the card: if it isn't locked, OpenLion first asks macOS to mount it read-only. This
+                        takes a few minutes.
                     </TextBlock>
 
-                    <ProgressBar Value="{Binding Percent}" Margin="0,6,0,10" IsVisible="{Binding IsBusy}"/>
-                    <TextBlock Classes="body strong" Text="{Binding Status}" IsVisible="{Binding IsBusy}"/>
-                    <TextBlock Classes="body muted" Text="{Binding Detail}" IsVisible="{Binding IsBusy}"/>
-                    <Button Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}"/>
+                    <Border Classes="card info" IsVisible="{Binding IsBusy}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent}" Margin="0,0,0,10" AutomationProperties.Name="Copy progress"/>
+                            <TextBlock Classes="body muted" Text="{Binding Detail}"/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
 
-                    <!-- Success -->
-                    <Border Classes="card goodthick" IsVisible="{Binding IsSuccess}">
+                    <Border Classes="card good" IsVisible="{Binding IsSuccess}">
                         <StackPanel>
                             <TextBlock Classes="body strong good" Text="{Binding Status}"/>
                             <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                            <TextBlock Classes="body strong"
+                            <TextBlock Classes="wrap"
                                        Text="You can now eject the factory card (in Finder, or the ⏏ button next to it) and put it somewhere safe. OpenLion doesn't need it again."/>
                         </StackPanel>
                     </Border>
 
-                    <!-- Failure -->
                     <Border Classes="card bad" IsVisible="{Binding IsFailed}">
                         <StackPanel>
                             <TextBlock Classes="body strong bad" Text="{Binding Status}"/>
@@ -236,46 +351,46 @@
                             <TextBlock Classes="body"
                                        Text="Your factory card has not been changed. Please report this so OpenLion can support your card:"/>
                             <TextBlock Classes="body" Margin="16,0,0,10">
-                                1. Click <Bold>Open GitHub issue</Bold> (you'll need a free GitHub account).<LineBreak/>
+                                1. Press <Bold>Open GitHub Issue</Bold> (you'll need a free GitHub account).<LineBreak/>
                                 2. Fill in your car and card version.<LineBreak/>
-                                3. Click <Bold>Show report file</Bold> and drag the zip into the issue.
+                                3. Press <Bold>Show Report File</Bold> and drag the zip into the issue.
                             </TextBlock>
-                            <TextBlock Classes="body muted small">
+                            <WrapPanel>
+                                <Button Classes="accent" Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Copy Summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                            <TextBlock Classes="wrap muted small">
                                 The report contains no map data: only your card's version files, a list of file names and
                                 checksums, and what went wrong. GitHub issues are public, so you can open the zip and check it first.
                             </TextBlock>
-                            <WrapPanel>
-                                <Button Content="Open GitHub issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,6"/>
-                                <Button Content="Show report file" Command="{Binding ShowReportCommand}" Margin="0,0,8,6"/>
-                                <Button Content="Copy summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,6"/>
-                            </WrapPanel>
                         </StackPanel>
                     </Border>
 
                     <TextBlock Classes="body" Text="{Binding Status}" IsVisible="{Binding IsCancelled}"/>
-                    <Button Content="Try again" Command="{Binding StartCommand}" IsVisible="{Binding CanRetry}"/>
+                    <Button Content="Try Again" Command="{Binding StartCommand}" IsVisible="{Binding CanRetry}"/>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 4: OSM data -->
+        <!-- Maps: which countries, and their OpenStreetMap data -->
         <DataTemplate DataType="vm:GetOsmStep">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Classes="h1" Text="Get the OpenStreetMap data"/>
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Classes="h1" Text="Choose Your Maps"/>
                     <TextBlock Classes="body">
-                        The new maps are made from OpenStreetMap, the free map built by volunteers. OpenLion downloads
-                        each country's extract from Geofabrik, which updates them every day.
+                        The new maps are made from OpenStreetMap. OpenLion downloads the latest copy from Geofabrik, which updates
+                        it every day.
                     </TextBlock>
 
-                    <TextBlock Classes="strong" Margin="0,4,0,6" Text="Which maps do you want on the card?"/>
+                    <TextBlock Classes="h2" Text="Which Countries Do You Want on the Card?"/>
                     <ListBox Classes="plain" ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice, Mode=TwoWay}"
                              IsEnabled="{Binding IsIdle}" Margin="0,0,0,10"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="vm:CountryChoice">
                                 <RadioButton IsChecked="{Binding $parent[ListBoxItem].IsSelected, Mode=OneWay}"
-                                             IsHitTestVisible="False" VerticalContentAlignment="Center">
+                                             IsHitTestVisible="False">
                                     <TextBlock Classes="wrap">
                                         <Run Text="{Binding Label}" FontWeight="SemiBold"/>
                                         <Run Text="  "/>
@@ -286,391 +401,410 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
+                    <TextBlock Classes="h2" Text="Map Data"/>
                     <ItemsControl ItemsSource="{Binding Rows}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="vm:CountryOsm">
                                 <Border Classes="card">
-                                    <StackPanel>
-                                        <TextBlock Classes="strong" Margin="0,0,0,4" Text="{Binding Title}"/>
-                                        <TextBlock Classes="wrap muted" Classes.good="{Binding HasCached}" Text="{Binding CachedText}"/>
-                                        <TextBlock Classes="wrap" Text="{Binding RemoteText}" Margin="0,8,0,0"/>
-                                        <Button Content="Use a file I already have…" Command="{Binding ImportCommand}" Margin="0,10,0,0"/>
-                                    </StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Use My Own File…" Command="{Binding ImportCommand}"
+                                                VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                        <StackPanel>
+                                            <TextBlock Classes="wrap strong" Text="{Binding Title}"/>
+                                            <TextBlock Classes="wrap muted" Classes.good="{Binding HasCached}" Text="{Binding CachedText}"/>
+                                            <TextBlock Classes="wrap" Text="{Binding RemoteText}"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <StackPanel IsVisible="{Binding IsBusy}" Margin="0,4,0,10">
-                        <TextBlock Classes="body strong" Text="{Binding Status}"/>
-                        <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,0,0,8"/>
-                        <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                        <Button Content="Cancel" Command="{Binding CancelCommand}"/>
-                    </StackPanel>
-
-                    <TextBlock Classes="body error" Text="{Binding Error}" IsVisible="{Binding HasError}"/>
-                    <TextBlock Classes="body muted" Text="{Binding Notice}" IsVisible="{Binding HasNotice}"/>
-
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActivityPanel}"/>
                     <WrapPanel IsVisible="{Binding IsIdle}">
-                        <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,6"
+                        <Button Classes="accent" Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,8"
                                 IsVisible="{Binding ShowDownload}"/>
-                        <Button Content="Check again" Command="{Binding CheckCommand}" Margin="0,0,8,6"/>
+                        <Button Content="Check for Updates" Command="{Binding CheckCommand}" Margin="0,0,8,8"/>
                     </WrapPanel>
 
-                    <TextBlock Classes="body muted small" Margin="0,10,0,0">
+                    <TextBlock Classes="wrap muted small" Margin="0,8,0,0">
                         Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
-                        Extracts provided by Geofabrik GmbH.
+                        Downloads provided by Geofabrik GmbH.
                     </TextBlock>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 5: optional speed zone data per state -->
+        <!-- Speed limits from governments, per state (optional) -->
         <DataTemplate DataType="vm:SpeedDataStep">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Classes="h1" Text="Add extra speed limits (optional)"/>
+                <StackPanel Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Classes="h1" Text="Extra Speed Limits"/>
+                        <Border Classes="pill"><TextBlock Classes="muted small" Text="Optional"/></Border>
+                    </StackPanel>
                     <TextBlock Classes="body">
-                        OpenStreetMap only has speed limits for about a third of roads. Some governments publish their
-                        official speed limits as open data. Tick one and OpenLion fills in the speed limits OpenStreetMap
-                        is missing there. Where OpenStreetMap already has a limit, it's kept.
-                    </TextBlock>
-                    <TextBlock Classes="body muted">
-                        School zones, shopping strips and other part-time limits are left out, because the data doesn't say
-                        when they apply. Always follow the road signs.
+                        OpenStreetMap only has speed limits for about a third of roads. Some governments publish their official
+                        limits, and OpenLion can use them to fill the gaps. OpenStreetMap's own limits are always kept.
                     </TextBlock>
 
-                    <Border Classes="card" IsVisible="{Binding NoChoices}">
+                    <Border Classes="card info" IsVisible="{Binding NoChoices}">
                         <TextBlock Classes="wrap"
-                                   Text="There's no speed limit data to add for the maps on this card. Press Next to carry on."/>
+                                   Text="There are no extra speed limits for the maps on this card. Press Next to carry on."/>
                     </Border>
 
                     <StackPanel IsVisible="{Binding HasChoices}">
-                        <TextBlock Classes="strong" Margin="0,4,0,4" Text="{Binding ChoiceHeading}"/>
-                        <TextBlock Classes="body" Margin="0,0,0,8" Text="{Binding AvailableNote}"/>
+                        <TextBlock Classes="h2" Text="Where Do You Want Them?"/>
                         <ItemsControl ItemsSource="{Binding AvailableRows}" IsEnabled="{Binding IsIdle}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="vm:SpeedZoneRow">
-                                    <Border Classes="card" Padding="12,5" Margin="0,0,0,4">
-                                        <StackPanel>
-                                            <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding IsAvailable}"
-                                                      VerticalContentAlignment="Center">
-                                                <TextBlock Classes="wrap">
-                                                    <Run Text="{Binding Title}" FontWeight="SemiBold"/>
-                                                    <Run Text="  "/>
-                                                    <Run Text="{Binding Note}" Foreground="{StaticResource Muted}"/>
-                                                </TextBlock>
-                                            </CheckBox>
-                                            <StackPanel Margin="28,2,0,2" IsVisible="{Binding ShowDetails}">
-                                                <TextBlock Classes="wrap muted" Classes.good="{Binding HasCached}" Text="{Binding CachedText}"/>
-                                                <TextBlock Classes="wrap" Text="{Binding RemoteText}"/>
+                                    <Border Classes="card" Padding="14,6" Margin="0,0,0,6">
+                                        <CheckBox IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding Title}">
+                                            <StackPanel>
+                                                <TextBlock Classes="wrap strong" Text="{Binding Title}"/>
+                                                <TextBlock Classes="wrap muted" Text="{Binding Note}"/>
+                                                <StackPanel IsVisible="{Binding ShowDetails}">
+                                                    <TextBlock Classes="wrap" Classes.good="{Binding HasCached}" Text="{Binding CachedText}"/>
+                                                    <TextBlock Classes="wrap" Text="{Binding RemoteText}"/>
+                                                </StackPanel>
                                             </StackPanel>
-                                        </StackPanel>
+                                        </CheckBox>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <Border Classes="card" Padding="12,8" IsVisible="{Binding ShowOtherStates}">
-                            <StackPanel>
-                                <WrapPanel Margin="0,0,0,4" IsVisible="{Binding ShowLater}">
-                                    <TextBlock Classes="muted" Margin="0,2,12,2" VerticalAlignment="Center"
-                                               Text="Coming in a future version:"/>
-                                    <ItemsControl ItemsSource="{Binding LaterRows}" Focusable="False">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate DataType="vm:SpeedZoneRow">
-                                                <CheckBox IsEnabled="False" Margin="0,2,12,2" Content="{Binding Title}"/>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </WrapPanel>
-                                <TextBlock Classes="wrap muted" Text="{Binding NotOpenNote}"/>
-                            </StackPanel>
-                        </Border>
+                        <TextBlock Classes="body muted" Margin="0,4,0,10" Text="{Binding NotOpenNote}" IsVisible="{Binding ShowOtherStates}"/>
 
-                        <StackPanel IsVisible="{Binding IsBusy}" Margin="0,4,0,10">
-                            <TextBlock Classes="body strong" Text="{Binding Status}"/>
-                            <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,0,0,8"/>
-                            <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
-                        </StackPanel>
-
-                        <TextBlock Classes="body error" Text="{Binding Error}" IsVisible="{Binding HasError}"/>
-                        <TextBlock Classes="body muted" Text="{Binding Notice}" IsVisible="{Binding HasNotice}"/>
-
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActivityPanel}"/>
                         <WrapPanel IsVisible="{Binding IsIdle}">
-                            <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,6"
+                            <Button Classes="accent" Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,8"
                                     IsVisible="{Binding ShowDownload}"/>
-                            <Button Content="Check again" Command="{Binding CheckCommand}" Margin="0,0,8,6"/>
+                            <Button Content="Check for Updates" Command="{Binding CheckCommand}" Margin="0,0,8,8"/>
                         </WrapPanel>
 
-                        <TextBlock Classes="body muted small" Margin="0,10,0,0" Text="{Binding Credits}"/>
+                        <TextBlock Classes="body muted small" Margin="0,8,0,6">
+                            School zones, shopping strips and other part-time limits are left out, because the data doesn't say when
+                            they apply. Always follow the road signs.
+                        </TextBlock>
+                        <TextBlock Classes="wrap muted small" Text="{Binding Credits}"/>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 6: house numbers from G-NAF (optional) -->
+        <!-- Speed cameras, school zones and level crossings (optional) -->
+        <DataTemplate DataType="vm:RoadWarningsStep">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Classes="h1" Text="Road Warnings"/>
+                        <Border Classes="pill"><TextBlock Classes="muted small" Text="Optional"/></Border>
+                    </StackPanel>
+                    <TextBlock Classes="body">
+                        Choose what your unit can warn you about. The factory maps had both. There's nothing to download now:
+                        OpenLion gets the latest lists when the build starts.
+                    </TextBlock>
+
+                    <Border Classes="card">
+                        <CheckBox IsChecked="{Binding SpeedCameras}" AutomationProperties.Name="Speed Cameras">
+                            <StackPanel>
+                                <TextBlock Classes="wrap strong" Text="Speed Cameras"/>
+                                <TextBlock Classes="wrap" Text="Fixed speed, red-light and point-to-point cameras."/>
+                                <TextBlock Classes="wrap muted" Text="{Binding CameraNote}" Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                    </Border>
+                    <Border Classes="card">
+                        <CheckBox IsChecked="{Binding RoadAlerts}" AutomationProperties.Name="School Zones and Level Crossings">
+                            <StackPanel>
+                                <TextBlock Classes="wrap strong" Text="School Zones and Level Crossings"/>
+                                <TextBlock Classes="wrap" Text="Where a road enters a school zone or crosses a railway line."/>
+                                <TextBlock Classes="wrap muted" Text="{Binding AlertNote}" Margin="0,6,0,0"/>
+                            </StackPanel>
+                        </CheckBox>
+                    </Border>
+                    <TextBlock Classes="wrap muted small"
+                               Text="Some will be missing or out of date, so always follow the road signs."/>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
+        <!-- House numbers from G-NAF (optional) -->
         <DataTemplate DataType="vm:HouseNumbersStep">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Classes="h1" Text="House numbers"/>
-                    <TextBlock Classes="body">
-                        OpenStreetMap has house numbers on about a third of Australia's streets. The Australian
-                        government's address file, G-NAF, lists every address in the country. OpenLion uses
-                        OpenStreetMap's numbers first and fills the rest from G-NAF, so address search can take you
-                        to a house number on far more streets (about three quarters of them).
-                    </TextBlock>
-
-                    <TextBlock Classes="body" IsVisible="{Binding NoAustralia}">
-                        G-NAF only covers Australia, and Australia isn't on this card, so there's nothing to choose here.
-                        New Zealand's house numbers and suburbs come from LINZ automatically when the maps are built.
-                        Press Next.
-                    </TextBlock>
+                <StackPanel Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Classes="h1" Text="House Numbers"/>
+                        <Border Classes="pill"><TextBlock Classes="muted small" Text="Optional"/></Border>
+                    </StackPanel>
 
                     <StackPanel IsVisible="{Binding AustraliaOnCard}">
-                        <CheckBox IsChecked="{Binding Wanted}" IsEnabled="{Binding IsIdle}" Margin="0,4,0,10"
-                                  VerticalContentAlignment="Center">
-                            <TextBlock Classes="wrap">
-                                <Run Text="Add house numbers from G-NAF" FontWeight="SemiBold"/>
-                                <Run Text="  "/>
-                                <Run Text="About 1.9 GB to download, updated every three months. Adds a few minutes to the build."
-                                     Foreground="{StaticResource Muted}"/>
-                            </TextBlock>
-                        </CheckBox>
-
-                        <Border Classes="card" IsVisible="{Binding Wanted}">
-                            <StackPanel>
-                                <TextBlock Classes="strong" Margin="0,0,0,4" Text="G-NAF, Australia's national address file"/>
-                                <TextBlock Classes="wrap muted" Classes.good="{Binding HasCached}" Text="{Binding CachedText}"/>
-                                <TextBlock Classes="wrap" Text="{Binding RemoteText}" Margin="0,8,0,0"/>
-                                <Button Content="Use a file I already have…" Command="{Binding ImportCommand}" Margin="0,10,0,0"/>
-                            </StackPanel>
+                        <TextBlock Classes="body">
+                            OpenStreetMap has house numbers on about a third of Australia's streets. G-NAF, the Australian
+                            government's address file, brings that to about three quarters, so address search can take you to the
+                            right house far more often. OpenStreetMap's own numbers are always kept.
+                        </TextBlock>
+                        <Border Classes="card">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Use My Own File…" Command="{Binding ImportCommand}"
+                                        VerticalAlignment="Center" Margin="16,0,0,0" IsVisible="{Binding Wanted}"/>
+                                <CheckBox IsChecked="{Binding Wanted}" IsEnabled="{Binding IsIdle}"
+                                          AutomationProperties.Name="Australian House Numbers (G-NAF)">
+                                    <StackPanel>
+                                        <TextBlock Classes="wrap strong" Text="Australian House Numbers (G-NAF)"/>
+                                        <TextBlock Classes="wrap muted" Text="About 1.9 GB to download, updated every three months. Adds a few minutes to the build."/>
+                                        <StackPanel IsVisible="{Binding Wanted}">
+                                            <TextBlock Classes="wrap" Classes.good="{Binding HasCached}" Text="{Binding CachedText}"/>
+                                            <TextBlock Classes="wrap" Text="{Binding RemoteText}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </CheckBox>
+                            </DockPanel>
                         </Border>
+                    </StackPanel>
 
-                        <StackPanel IsVisible="{Binding IsBusy}" Margin="0,4,0,10">
-                            <TextBlock Classes="body strong" Text="{Binding Status}"/>
-                            <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,0,0,8"/>
-                            <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                    <Border Classes="card info" IsVisible="{Binding NewZealandOnCard}">
+                        <StackPanel>
+                            <TextBlock Classes="wrap strong" Text="New Zealand House Numbers (LINZ)"/>
+                            <TextBlock Classes="wrap">
+                                New Zealand's house numbers and suburbs are always included. They come from LINZ, the official address
+                                and suburb lists, when the maps are built. The first time takes a few minutes.
+                            </TextBlock>
                         </StackPanel>
+                    </Border>
 
-                        <TextBlock Classes="body error" Text="{Binding Error}" IsVisible="{Binding HasError}"/>
-                        <TextBlock Classes="body muted" Text="{Binding Notice}" IsVisible="{Binding HasNotice}"/>
-
+                    <StackPanel IsVisible="{Binding AustraliaOnCard}">
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActivityPanel}"/>
                         <WrapPanel IsVisible="{Binding IsIdle}">
-                            <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,6"
+                            <Button Classes="accent" Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,8"
                                     IsVisible="{Binding ShowDownload}"/>
-                            <Button Content="Check again" Command="{Binding CheckCommand}" Margin="0,0,8,6"
+                            <Button Content="Check for Updates" Command="{Binding CheckCommand}" Margin="0,0,8,8"
                                     IsVisible="{Binding Wanted}"/>
                         </WrapPanel>
-
-                        <TextBlock Classes="body muted small" Margin="0,10,0,0" Text="{Binding Credit}"/>
+                        <TextBlock Classes="wrap muted small" Margin="0,8,0,0" Text="{Binding Credit}"/>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 7: voice (optional) -->
+        <!-- Voice (optional) -->
         <DataTemplate DataType="vm:VoiceStep">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Classes="h1" Text="Voice"/>
+                <StackPanel Margin="0,0,16,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Classes="h1" Text="Voice"/>
+                        <Border Classes="pill"><TextBlock Classes="muted small" Text="Optional"/></Border>
+                    </StackPanel>
                     <TextBlock Classes="body">
-                        Keep the voice your unit came with, or give it a new one. Press Play to hear each voice
-                        saying a few instructions, the way the unit would say them.
+                        Keep the voice your unit came with, or give it a new one. Press Play to hear each voice saying a few
+                        instructions, the way the unit would say them.
                     </TextBlock>
 
                     <ItemsControl ItemsSource="{Binding Options}" IsEnabled="{Binding IsIdle}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="vm:VoiceOption">
-                                <Border Classes="card" Padding="12,8" Margin="0,0,0,6">
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <StackPanel>
-                                            <RadioButton IsChecked="{Binding IsSelected}" VerticalContentAlignment="Center"
-                                                         AutomationProperties.Name="{Binding Name}">
+                                <Border Classes="card" Padding="14,8">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="▶ Play" Command="{Binding PlayCommand}"
+                                                VerticalAlignment="Top" Margin="16,4,0,0"
+                                                AutomationProperties.Name="{Binding Name, StringFormat='Play a sample of {0}'}"/>
+                                        <RadioButton IsChecked="{Binding IsSelected}" AutomationProperties.Name="{Binding Name}">
+                                            <StackPanel>
                                                 <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Classes="strong" Text="{Binding Name}"/>
-                                                    <TextBlock Classes="strong bad small" Text="Contains swearing" Margin="10,1,0,0"
+                                                    <TextBlock Classes="wrap strong" Text="{Binding Name}"/>
+                                                    <TextBlock Classes="strong bad small" Text="Contains Swearing" Margin="10,1,0,0"
                                                                VerticalAlignment="Center" IsVisible="{Binding IsExplicit}"/>
                                                 </StackPanel>
-                                            </RadioButton>
-                                            <TextBlock Classes="wrap" Text="{Binding Description}" Margin="28,4,0,0"/>
-                                            <TextBlock Classes="wrap muted" Classes.good="{Binding IsReady}" Text="{Binding StatusText}"
-                                                       Margin="28,4,0,0" IsVisible="{Binding !IsStock}"/>
-                                            <TextBlock Classes="wrap muted small" Text="{Binding Credit}" Margin="28,4,0,0"
-                                                       IsVisible="{Binding HasCredit}"/>
-                                        </StackPanel>
-                                        <Button Grid.Column="1" Content="▶ Play" Command="{Binding PlayCommand}"
-                                                VerticalAlignment="Top" Margin="12,0,0,0"/>
-                                    </Grid>
+                                                <TextBlock Classes="wrap" Text="{Binding Description}"/>
+                                                <TextBlock Classes="wrap muted" Classes.good="{Binding IsReady}" Text="{Binding StatusText}"
+                                                           IsVisible="{Binding HasStatus}"/>
+                                                <TextBlock Classes="wrap muted small" Text="{Binding Credit}" IsVisible="{Binding HasCredit}"/>
+                                            </StackPanel>
+                                        </RadioButton>
+                                    </DockPanel>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <Button Content="Stop playing" Command="{Binding StopCommand}" Margin="0,2,0,10"/>
 
-                    <Border Classes="card" IsVisible="{Binding CustomChosen}">
-                        <TextBlock Classes="wrap strong" Text="{Binding LanguageNote}"/>
+                    <Border Classes="card warn" IsVisible="{Binding CustomChosen}">
+                        <TextBlock Classes="wrap" Text="{Binding LanguageNote}"/>
                     </Border>
 
-                    <StackPanel IsVisible="{Binding IsBusy}" Margin="0,4,0,10">
-                        <TextBlock Classes="body strong" Text="{Binding Status}"/>
-                        <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,0,0,8"/>
-                        <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                        <Button Content="Cancel" Command="{Binding CancelCommand}"/>
-                    </StackPanel>
-
-                    <TextBlock Classes="body error" Text="{Binding Error}" IsVisible="{Binding HasError}"/>
-                    <TextBlock Classes="body muted" Text="{Binding Notice}" IsVisible="{Binding HasNotice}"/>
-
-                    <Button Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" IsVisible="{Binding ShowDownload}"/>
+                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ActivityPanel}"/>
+                    <WrapPanel>
+                        <Button Classes="accent" Content="{Binding DownloadLabel}" Command="{Binding DownloadCommand}" Margin="0,0,8,8"
+                                IsVisible="{Binding ShowDownload}"/>
+                        <Button Content="Stop Playing" Command="{Binding StopCommand}" Margin="0,0,8,8"
+                                IsVisible="{Binding HasPlayed}"/>
+                    </WrapPanel>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 8: build -->
+        <!-- Build -->
         <DataTemplate DataType="vm:BuildMapsStep">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                <StackPanel>
-                    <TextBlock Classes="h1" Text="Build the new maps"/>
-                    <TextBlock Classes="body" Text="{Binding Intro}" IsVisible="{Binding IsReady}"/>
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Classes="h1" Text="Build Your New Maps"/>
+                    <TextBlock Classes="body" Text="{Binding Intro}" IsVisible="{Binding CanStart}"/>
 
-                    <!-- Speed camera sources: before, during and after the build -->
-                    <Border Classes="card note" IsVisible="{Binding HasCameraNote}">
+                    <!-- Running, done, failed or stopped -->
+                    <Border Classes="card info" IsVisible="{Binding IsBusy}">
                         <StackPanel>
-                            <TextBlock Classes="body strong" Text="Speed cameras"/>
-                            <TextBlock Classes="wrap" Text="{Binding CameraNote}"/>
+                            <TextBlock Classes="body strong" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent}" Margin="0,0,0,10" AutomationProperties.Name="Build progress"/>
+                            <TextBlock Classes="wrap muted">
+                                <Run Text="{Binding Detail}"/><Run Text="  ·  "/><Run Text="{Binding Elapsed}"/>
+                            </TextBlock>
+                            <TextBlock Classes="body muted"
+                                       Text="The bar moves by the usual time of each stage, so it may pause or jump."/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
                         </StackPanel>
                     </Border>
-
-                    <!-- School zones, level crossings and New Zealand's LINZ data: before, during and after -->
-                    <Border Classes="card note" IsVisible="{Binding HasAlertNote}">
+                    <Border Classes="card good" IsVisible="{Binding IsDone}">
                         <StackPanel>
-                            <TextBlock Classes="body strong" Text="School zones and level crossings"/>
-                            <TextBlock Classes="wrap" Text="{Binding AlertNote}"/>
+                            <TextBlock Classes="wrap strong good" Text="{Binding Status}"/>
+                            <TextBlock Classes="wrap" Text="{Binding Detail}"/>
                         </StackPanel>
                     </Border>
-
-                    <Border Classes="card warn" IsVisible="{Binding HasWarning}">
-                        <TextBlock Classes="wrap" Text="{Binding Warning}"/>
-                    </Border>
-
-                    <!-- Running -->
-                    <StackPanel IsVisible="{Binding IsBusy}">
-                        <TextBlock Classes="body strong" Text="{Binding Status}"/>
-                        <ProgressBar Value="{Binding Percent}" Margin="0,0,0,8"/>
-                        <TextBlock Classes="body muted">
-                            <Run Text="{Binding Detail}"/><Run Text="  ·  "/><Run Text="{Binding Elapsed}"/>
-                        </TextBlock>
-                        <TextBlock Classes="body muted"
-                                   Text="The bar moves by the usual time of each stage, so it may pause or jump."/>
-                        <Button Content="Cancel" Command="{Binding CancelCommand}"/>
-                    </StackPanel>
-
-                    <!-- Done -->
-                    <Border Classes="card goodthick" IsVisible="{Binding IsDone}">
-                        <StackPanel>
-                            <TextBlock Classes="body strong good" Text="{Binding Status}"/>
-                            <TextBlock Classes="wrap muted" Text="{Binding Detail}"/>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Failed -->
                     <Border Classes="card bad" IsVisible="{Binding IsFailed}">
                         <StackPanel>
                             <TextBlock Classes="body strong bad" Text="{Binding Status}"/>
                             <TextBlock Classes="body muted" Text="{Binding Detail}"/>
                             <TextBlock Classes="body">
-                                Your factory card has not been changed. If it fails again, please report it: click
-                                <Bold>Open GitHub issue</Bold>, then <Bold>Show report file</Bold> and drag the zip into the issue.
+                                Your factory card has not been changed. If it fails again, please report it: press
+                                <Bold>Open GitHub Issue</Bold>, then <Bold>Show Report File</Bold> and drag the zip into the issue.
                                 The report contains no map data.
                             </TextBlock>
                             <WrapPanel>
-                                <Button Content="Open GitHub issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,6"/>
-                                <Button Content="Show report file" Command="{Binding ShowReportCommand}" Margin="0,0,8,6"/>
-                                <Button Content="Copy summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,6"/>
+                                <Button Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Copy Summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,8"/>
                             </WrapPanel>
                         </StackPanel>
                     </Border>
+                    <Border Classes="card info" IsVisible="{Binding IsCancelled}">
+                        <TextBlock Classes="wrap" Text="{Binding Status}"/>
+                    </Border>
+                    <Border Classes="card warn" IsVisible="{Binding HasWarning}">
+                        <TextBlock Classes="wrap" Text="{Binding Warning}"/>
+                    </Border>
+                    <Border Classes="card warn" IsVisible="{Binding HasFailedDownloads}">
+                        <TextBlock Classes="wrap" Text="{Binding FailedDownloads}"/>
+                    </Border>
 
-                    <TextBlock Classes="body" Text="{Binding Status}" IsVisible="{Binding IsCancelled}"/>
-                    <Button Content="{Binding StartLabel}" Command="{Binding StartCommand}" IsVisible="{Binding IsIdleOrFailed}"/>
+                    <!-- Every choice from the steps before -->
+                    <Border Classes="card">
+                        <StackPanel>
+                            <TextBlock Classes="h2" Margin="0,0,0,6" Text="What's Going on the Card"/>
+                            <ItemsControl ItemsSource="{Binding Summary}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="vm:SummaryRow">
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock DockPanel.Dock="Left" Classes="muted" Width="250" LineHeight="20" Text="{Binding Label}"/>
+                                            <TextBlock Classes="wrap" Text="{Binding Value}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- MY13 cards only: the optional, experimental map program repair -->
+                    <Border Classes="card warn" IsVisible="{Binding ShowRepair}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong" Text="Repair the Map Program (Optional, Experimental)"/>
+                            <TextBlock Classes="body" Text="{x:Static vm:BuildMapsStep.RepairOffer}"/>
+                            <TextBlock Classes="body strong" Text="{x:Static vm:BuildMapsStep.RepairDisclaimer}"/>
+                            <CheckBox IsChecked="{Binding WantsRepair}">
+                                <TextBlock Classes="wrap" Text="Repair the map program on my new card. I understand the risks."/>
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
+
+                    <Button Classes="accent" Content="{Binding StartLabel}" Command="{Binding StartCommand}" IsVisible="{Binding CanStart}"/>
+                    <Button Content="Build Again" Command="{Binding StartCommand}" IsVisible="{Binding CanRebuild}"/>
                 </StackPanel>
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- Step 9: write card -->
+        <!-- Write card -->
         <DataTemplate DataType="vm:WriteCardStep">
-            <DockPanel>
+            <DockPanel Margin="0,0,16,0">
                 <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Classes="h1" Text="Write the new card"/>
-                    <TextBlock Classes="body strong" Text="{Binding BuildText}"/>
-                    <Border Classes="card" IsVisible="{Binding OldCopy}">
-                        <TextBlock Classes="wrap bad" Text="{Binding OldCopyText}"/>
+                    <TextBlock Classes="h1" Text="Write Your New Card"/>
+                    <Border Classes="card bad" IsVisible="{Binding OldCopy}">
+                        <TextBlock Classes="wrap" Text="{Binding OldCopyText}"/>
                     </Border>
                     <StackPanel IsVisible="{Binding IsChoosing}">
+                        <TextBlock Classes="body strong" Text="{Binding BuildText}"/>
                         <TextBlock Classes="body">
-                            Eject the factory card and put it somewhere safe. Then insert a blank FAT32 SD card (in Disk Utility:
-                            Erase, MS-DOS (FAT), Master Boot Record). OpenLion checks every drive and only writes to one that is
-                            clearly a spare card. Click the card to choose it.
+                            1. Eject the factory card and put it somewhere safe.<LineBreak/>
+                            2. Insert a blank SD card, formatted as FAT32. (In Disk Utility: Erase, MS-DOS (FAT), Master Boot Record.)<LineBreak/>
+                            3. Choose the card below. OpenLion checks every drive and only writes to one that is clearly a spare card.
                         </TextBlock>
-                        <TextBlock Classes="body muted" Text="Waiting for a blank card…" IsVisible="{Binding NoneFound}"/>
+                        <Border Classes="card info" IsVisible="{Binding NoneFound}">
+                            <TextBlock Classes="wrap muted" Text="Waiting for a blank card…"/>
+                        </Border>
                     </StackPanel>
+
+                    <Border Classes="card info" IsVisible="{Binding IsBusy}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent}" Margin="0,0,0,10" AutomationProperties.Name="Write progress"/>
+                            <TextBlock Classes="body muted" Text="{Binding Detail}"/>
+                            <TextBlock Classes="body" Text="Don't remove the card until this finishes."/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card good" IsVisible="{Binding IsDone}">
+                        <StackPanel>
+                            <TextBlock Classes="wrap strong good" Text="{Binding Status}"/>
+                            <TextBlock Classes="body muted" Text="{Binding Detail}"/>
+                            <TextBlock Classes="h2" Text="What to Do Next"/>
+                            <TextBlock Classes="body">
+                                1. Eject the card before you take it out: press Eject Card below, or the ⏏ button next to it in Finder.<LineBreak/>
+                                2. With the car switched off, put the new card in the navigation slot. Then start the car and wait for the map.<LineBreak/>
+                                3. Check a street built after 2010, plan a route and try an address search.<LineBreak/>
+                                4. If anything is wrong, put the factory card back: it's unchanged.
+                            </TextBlock>
+                            <DockPanel IsVisible="{Binding CanEject}">
+                                <Button DockPanel.Dock="Left" Classes="accent" Content="Eject Card" Command="{Binding EjectCommand}"/>
+                                <TextBlock Classes="wrap strong" VerticalAlignment="Center" Margin="12,0,0,0" Text="{Binding EjectNote}"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card bad" IsVisible="{Binding IsFailed}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong bad" Text="{Binding Error}"/>
+                            <Button Content="Try Again" Command="{Binding AgainCommand}"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <!-- Confirm and write -->
                 <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding IsChoosing}">
-                    <StackPanel IsVisible="{Binding HasSelection}" Margin="0,6,0,0">
-                        <TextBlock Classes="body strong" Text="{Binding ConfirmPrompt}"/>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBox Text="{Binding ConfirmLetter}" Width="180" FontSize="16" VerticalContentAlignment="Center"/>
-                            <Button Classes="accent" Content="Write card" Command="{Binding WriteCommand}" Margin="10,0,0,0"/>
+                    <Border Classes="card warn" Margin="0,10,0,0" IsVisible="{Binding HasSelection}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong" Text="{Binding ConfirmPrompt}"/>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox Text="{Binding ConfirmLetter}" Width="200" FontSize="16" VerticalContentAlignment="Center"
+                                         AutomationProperties.Name="Type the card's name to confirm"/>
+                                <Button Classes="accent" Content="Write Card" Command="{Binding WriteCommand}" Margin="10,0,0,0"/>
+                            </StackPanel>
                         </StackPanel>
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- Writing / done / failed -->
-                <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding IsBusy}">
-                    <TextBlock Classes="body strong" Text="{Binding Status}"/>
-                    <ProgressBar Value="{Binding Percent}" Margin="0,0,0,8"/>
-                    <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                    <TextBlock Classes="body" Text="Don't remove the card until this finishes."/>
-                    <Button Content="Cancel" Command="{Binding CancelCommand}"/>
-                </StackPanel>
-                <Border DockPanel.Dock="Bottom" Classes="card goodthick" IsVisible="{Binding IsDone}">
-                    <StackPanel>
-                        <TextBlock Classes="body strong good" Text="{Binding Status}"/>
-                        <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                        <TextBlock Classes="body strong" Text="Next:"/>
-                        <TextBlock Classes="body" Margin="16,0,0,0">
-                            1. Eject the card before you take it out: press Eject card below, or the ⏏ button next to it in Finder.<LineBreak/>
-                            2. With the car switched off, put the new card in the nav slot. Then start the car and wait for the map.<LineBreak/>
-                            3. Check a street built after 2010, plan a route and try an address search.<LineBreak/>
-                            4. If anything is wrong, put the factory card back: it's unchanged.
-                        </TextBlock>
-                        <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding CanEject}">
-                            <Button Content="Eject card" Command="{Binding EjectCommand}"/>
-                            <TextBlock Classes="wrap strong" VerticalAlignment="Center" Text="{Binding EjectNote}"/>
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
-                <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding IsFailed}">
-                    <TextBlock Classes="body error" Text="{Binding Error}"/>
-                    <Button Content="Try again" Command="{Binding AgainCommand}"/>
+                    </Border>
                 </StackPanel>
 
                 <ListBox Classes="cards" ItemsSource="{Binding Targets}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         IsEnabled="{Binding IsChoosing}" IsVisible="{Binding IsChoosing}">
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding IsChoosing}">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="vm:TargetCandidate">
                             <Border Classes="card">
                                 <StackPanel>
-                                    <TextBlock Classes="strong" Text="{Binding Heading}"/>
-                                    <TextBlock Classes="strong bad" Classes.good="{Binding Allowed}" Text="{Binding Verdict}" Margin="0,4,0,4"/>
+                                    <TextBlock Classes="wrap strong" Text="{Binding Heading}"/>
+                                    <TextBlock Classes="wrap strong bad" Classes.good="{Binding Allowed}" Text="{Binding Verdict}"/>
                                     <ItemsControl ItemsSource="{Binding Reasons}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="x:String">
@@ -688,33 +822,49 @@
     </Window.DataTemplates>
 
     <DockPanel>
-        <!-- Step list -->
-        <Border DockPanel.Dock="Left" Width="200" Background="#F1EFE8" BorderBrush="#DDDCD6" BorderThickness="0,0,1,0">
-            <StackPanel Margin="16,20">
-                <StackPanel Margin="0,0,0,24">
-                    <Image Source="/Assets/logo-256.png" Width="120" Height="120" HorizontalAlignment="Center"
-                           RenderOptions.BitmapInterpolationMode="HighQuality"/>
-                    <TextBlock Text="OpenLion" FontSize="20" FontWeight="Bold" Foreground="{StaticResource Brand}"
-                               HorizontalAlignment="Center" Margin="0,10,0,0"/>
+        <!-- List of steps -->
+        <Border DockPanel.Dock="Left" Width="236" Background="#F1EFE8" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="20,20,16,20">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
+                        <Image Source="/Assets/logo-256.png" Width="52" Height="52" RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                        <TextBlock Text="OpenLion" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Brand}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Steps}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:StepViewModel">
+                                <StackPanel AutomationProperties.Name="{Binding Progress}">
+                                    <TextBlock Classes="strong muted small" Text="{Binding Section}" IsVisible="{Binding HasSection}"
+                                               Margin="0,16,0,4"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,5">
+                                        <Border Classes="marker" Classes.done="{Binding IsPassed}" Classes.current="{Binding IsCurrent}">
+                                            <TextBlock Text="{Binding Marker}"/>
+                                        </Border>
+                                        <TextBlock Classes="step" Classes.current="{Binding IsCurrent}" Text="{Binding Title}"
+                                                   VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
-                <ItemsControl ItemsSource="{Binding Steps}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="vm:StepViewModel">
-                            <TextBlock Classes="step" Classes.current="{Binding IsCurrent}" Text="{Binding Title}"/>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
+            </ScrollViewer>
         </Border>
 
-        <!-- Buttons -->
-        <Border DockPanel.Dock="Bottom" BorderBrush="#DDDCD6" BorderThickness="0,1,0,0" Padding="24,12">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="Back" Command="{Binding BackCommand}" Margin="0,0,10,0"/>
-                <Button Classes="accent" Content="Next" Command="{Binding NextCommand}" IsDefault="True"/>
-            </StackPanel>
+        <!-- Back and Next (Quit at the very end), and why Next is greyed out -->
+        <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="Back" Command="{Binding BackCommand}" IsVisible="{Binding HasBack}"/>
+                    <Button Classes="accent" Content="Next" Command="{Binding NextCommand}" IsDefault="True" Margin="10,0,0,0"
+                            IsVisible="{Binding HasNext}"/>
+                    <Button Classes="accent" Content="Quit" Click="OnQuit" Margin="10,0,0,0" IsVisible="{Binding HasQuit}"/>
+                </StackPanel>
+                <TextBlock Classes="wrap muted" Text="{Binding NextHint}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+            </DockPanel>
         </Border>
 
-        <ContentControl Content="{Binding Current}" Margin="28,24,28,12"/>
+        <ContentControl Content="{Binding Current}" Margin="28,24,12,12"/>
     </DockPanel>
 </Window>

@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Windows;
 using OpenLion.ViewModels;
 
@@ -13,6 +13,8 @@ public partial class MainWindow : Window
         if (OpenLion.Core.Engine.EngineLocator.Locate() is { Bundled: false } dev)
             Title += $" ({dev.Describe()})";
     }
+
+    void OnQuit(object sender, RoutedEventArgs e) => Close();
 
     protected override void OnClosing(CancelEventArgs e)
     {

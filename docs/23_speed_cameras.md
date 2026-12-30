@@ -8,7 +8,7 @@ Cameras are ordinary POIs in the category named **camera**, under the parent cat
 
 | Table | Camera rows |
 |---|---|
-| `Poi_BaseAttributes` | `Name` = "Camera" (mixed case, unlike other POIs), Morton-coded `Coordinate` as for every POI |
+| `Poi_BaseAttributes` | `Name` = "Camera" on MY10 and MY12, "CAMERA" from MY13 on, Morton-coded `Coordinate` as for every POI |
 | `Poi_AlertAttributes` | `SpeedLimit` (km/h or NULL), `Direction`, `TimeStamp` (`28-JAN-08`: the data date), `CameraType`, `FixtureStatus` = 1, `SeverityRating` NULL |
 | `Poi_AddressAttributes` | street, city, state and country strings as for other POIs |
 | `Poi_Relation` | about 40% of factory cameras link to "Link Point" POIs (type 0). Not rebuilt; the rest work without them |
@@ -75,11 +75,11 @@ The official lists replaced 324 OSM cameras in Victoria and 35 in the ACT. 3 cam
 
 ## In the app
 
-The build step shows a **Speed cameras** box:
+The **Road Warnings** step has a tick box for speed cameras, on unless you untick it (`state.json` `SpeedCameras`), and one for [school zones and level crossings](27_alerts_linz.md). Under it, the page says which states get official lists and which don't (those get OpenStreetMap's cameras). Changing a tick rebuilds the card, because it's part of the build's key.
 
-- **Before the build**: which states get official lists ("downloaded fresh when the build starts") and which don't: *"You can't have up-to-date speed cameras for New South Wales, Queensland, ... because they don't publish their camera locations in an open format. You'll get OpenStreetMap's best guess instead: crowd-sourced, and only as current as the last mapper who drove past."*
-- **During the build**: the same, once the downloads are done, including any list that failed to download (with the date of the copy used instead).
-- **After the build**: the same plus the number of camera warnings on the card. It's saved with the build record.
+The Build Maps step only shows whether cameras are going on the card. If an official list can't be downloaded, an amber note says so, with the date of the copy used instead; it's saved with the build record (`FailedDownloads`). The number of cameras used per state is in the app's log.
+
+Unticked, the app passes `--no-speed-cameras`: no camera lists are downloaded and the card's camera category is empty, as it was on every card up to 1.2.0.
 
 `make_card --cameras <dir>` drives this. It emits `{"event": "cameras", "final": false|true, "states": [...]}` once before the build and once after it. `--no-camera-download` uses the lists already in the folder. The app's list of official states (`SpeedCameras.OfficialStates`) mirrors `gov_cameras.SOURCES`.
 

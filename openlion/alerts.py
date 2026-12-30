@@ -34,14 +34,9 @@ import json
 import math
 import os
 import re
-import urllib.parse
-import urllib.request
 import zipfile
 
-from . import cameras, osm_import
-
-UA = "OpenLion (https://github.com/hyprninja/OpenLion)"
-TIMEOUT = 120
+from . import cameras, download, osm_import
 
 SOURCES = {
     ("NSW", "school_zones"): {
@@ -78,15 +73,6 @@ DEFAULT_SCHOOL_SPEED = 40
 
 
 # ---- downloads -----------------------------------------------------------------
-
-def _http(url, params=None, raw=False):
-    if params:
-        url += "?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-        data = r.read()
-    return data if raw else json.loads(data.decode("utf-8"))
-
 
 def parse_nsw_school_zones(blob):
     """The zip's SchoolZones.json: [{"generated"}, zone, ...], polygons in WGS 84."""
@@ -138,13 +124,13 @@ def parse_wa_crossings(features):
 def fetch_one(state, kind):
     src = SOURCES[(state, kind)]
     if (state, kind) == ("NSW", "school_zones"):
-        return parse_nsw_school_zones(_http(src["url"], raw=True))
+        return parse_nsw_school_zones(download.fetch(src["url"]))
     if (state, kind) == ("NSW", "crossings"):
-        return parse_nsw_crossings(_http(src["url"]))
+        return parse_nsw_crossings(download.fetch_json(src["url"]))
     if (state, kind) == ("WA", "crossings"):
         feats, off = [], 0
         while True:
-            d = _http(src["url"] + "/query", {"where": "1=1", "outFields": "*", "outSR": "4326", "f": "geojson",
+            d = download.fetch_json(src["url"] + "/query", {"where": "1=1", "outFields": "*", "outSR": "4326", "f": "geojson",
                                               "resultOffset": off, "resultRecordCount": 1000,
                                               "orderByFields": "OBJECTID"})
             got = d.get("features", [])

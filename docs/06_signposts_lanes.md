@@ -32,9 +32,9 @@ Example (Monash/EastLink, parcel 2209):
 | 11 | road | `M3` / `EASTLINK` |
 | 11 | destination | `DANDENONG` / `MELBOURNE` |
 
-Route shields appear as short elements (`M3`, `11`, `M2`, `1`). The `5^` text is a phonetic transcription the voice uses, e.g. `"mEl|b@n` (MELBOURNE) and `*"sI|ti|%lINk` (CITYLINK). An OSM converter can write the display text and either omit or synthesise the phonetic part. Whether the unit tolerates a missing `5^` part needs a car test.
+Route shields appear as short elements (`M3`, `11`, `M2`, `1`). The `5^` text is a phonetic transcription the voice uses, e.g. `"mEl|b@n` (MELBOURNE) and `*"sI|ti|%lINk` (CITYLINK). An OSM converter can write the display text and either omit or synthesise the phonetic part. The MY15 and MY17 factory cards have no `5^` part at all ([report 47](47_guidance_and_places.md)).
 
-**Open:** `signLevel` (0/1, split 50/50); which segment the sign is placed on (approach vs ramp); `attrID` values other than 1 (none in AUNZ).
+**Answered in [report 47](47_guidance_and_places.md):** `signLevel` is the direction of travel, and a sign is on the road it points into, where that leaves the fork. The numbers before `^` differ from card to card. **Open:** `attrID` values other than 1 (none in AUNZ).
 
 ## Lanes
 
@@ -61,6 +61,6 @@ lane_arm   (1 B)  arm1:4, arm2:4           (1-based arm index; 15 = none)
 
 ## Notes for the converter
 
-- Signposts ← OSM `destination`, `destination:ref`, `junction:ref` (exit numbers) on motorway links.
+- Signposts ← OSM `destination`, `destination:ref`, `junction:ref` (exit numbers) on motorway links. *Done in [report 47](47_guidance_and_places.md).*
 - Lanes ← OSM `lanes`, `lanes:forward/backward`, `turn:lanes`. Lane connectivity has to be derived. Arrow fields could be filled from `turn:lanes` if the unit renders them; the factory data never exercises that, so it needs a car test.
 - Speed limits ← OSM `maxspeed` (see memory note: fill as completely as possible).

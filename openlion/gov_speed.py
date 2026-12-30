@@ -39,9 +39,6 @@ polygons (all 100 km/h). The smallest zone holding a point wins. The register ke
 history, so only zones in force now are fetched, and only permanent ones. Zones are
 areas, not lines, so they get their own file type and AreaIndex.
 
-Queensland publishes speed signs (points), not zones: see gov_signs.py. Its prepared file
-is a third type (SignSet), worked out over the whole road graph rather than per piece.
-
 prepare() turns the downloaded GeoJSON into a small binary file once (deduplicated lines,
 integer coordinates); Index loads that file and answers lookup(xy) for a road piece.
 """
@@ -52,6 +49,8 @@ import os
 import re
 import struct
 
+from . import download
+
 MAGIC = b"OLGSPD1\0"
 MAGIC_AREAS = b"OLGSPA1\0"
 SOURCES = {"VIC": "Victoria Department of Transport and Planning, Speed Zones (CC BY 4.0)",
@@ -59,7 +58,6 @@ SOURCES = {"VIC": "Victoria Department of Transport and Planning, Speed Zones (C
            "NZ": "NZ Transport Agency Waka Kotahi, National Speed Limit Register (CC BY 4.0)",
            "NSW": "Transport for NSW, Speed Zones (CC BY)",
            "TAS": "Tasmania Department of State Growth, Speed Limits on State Highways and Subsidiary Roads (CC BY 3.0 AU)",
-           "QLD": "Queensland Department of Transport and Main Roads, Speed Limits for state and local roads (CC BY 4.0)",
            "ACT": "ACT Government (Transport Canberra and City Services), Road Network Speed Zones (CC BY 4.0)"}
 NORMAL = "Normal Operation"
 # NSW zone types that always apply. Left out: School, School Bus, Variable, Wet Weather and
@@ -216,11 +214,7 @@ BAD_GEOMETRY = (TypeError, ValueError, IndexError, KeyError)
 
 
 def prepare(geojson, out):
-    """Speed zone GeoJSON (Victoria, WA: lines; NZ: polygons), or Queensland's speed sign CSV,
-    -> compact binary. Returns stats."""
-    if geojson.lower().endswith(".csv"):
-        from openlion import gov_signs
-        return gov_signs.prepare_signs(geojson, out)
+    """Speed zone GeoJSON (Victoria, WA: lines; NZ: polygons) -> compact binary. Returns stats."""
     first = next((pg[1] for pg in map(_parts, _features(geojson)) if pg and pg[1]), None)
     if first and first.get("type") in ("Polygon", "MultiPolygon"):
         return prepare_areas(geojson, out)
@@ -649,21 +643,18 @@ def _add(grid, key, v):
 
 
 def open_index(path):
-    """Index, AreaIndex or gov_signs.SignSet, by the prepared file's type."""
+    """Index or AreaIndex, by the prepared file's type."""
     with open(path, "rb") as fh:
         magic = fh.read(8)
     if magic == MAGIC_AREAS:
         return AreaIndex(path)
-    from openlion import gov_signs
-    if magic == gov_signs.MAGIC_SIGNS:
-        return gov_signs.SignSet(path)
     return Index(path)
 
 
 def load(path, work):
     """An Index from a prepared .bin, or from a .geojson (prepared into work/ once,
     keyed on the file's name, size and time)."""
-    if not path.lower().endswith((".geojson", ".json", ".csv")):
+    if not path.lower().endswith((".geojson", ".json")):
         return open_index(path)
     stat = os.stat(path)
     base = os.path.splitext(os.path.basename(path))[0]
@@ -674,8 +665,7 @@ def load(path, work):
 
 
 def first_of(indexes):
-    """One speed_fill callable over several indexes: the first that answers. (A SignSet never
-    answers here: it fills the finished graph, see sign_fill.)"""
+    """One speed_fill callable over several indexes: the first that answers."""
     def fill(xy, highway=None):
         for ix in indexes:
             if ix.covers(xy):
@@ -686,25 +676,12 @@ def first_of(indexes):
     return fill
 
 
-def sign_fill(sign_sets):
-    """build_graph's sign_fill over several SignSets: fills pieces still without a limit."""
-    def fill(g, highway, stats):
-        for ss in sign_sets:
-            for s, v in ss.speeds_for(g, highway, stats).items():
-                if g.seg_adas[s] is None:
-                    yield s, v
-    return fill
-
-
 VIC_PACKAGE = "https://discover.data.vic.gov.au/api/3/action/package_show?id=speed-zones"
 
 
 def latest_vic():
     """(name, url) of the newest monthly GeoJSON in the Victorian Speed Zones dataset."""
-    import urllib.request
-    req = urllib.request.Request(VIC_PACKAGE, headers={"User-Agent": "OpenLion"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        res = json.load(r)["result"]["resources"]
+    res = download.fetch_json(VIC_PACKAGE)["result"]["resources"]
     geo = [x for x in res if (x.get("format") or "").lower() == "geojson" and x.get("url")]
     if not geo:
         raise RuntimeError("no GeoJSON resource in the Victorian Speed Zones dataset")
@@ -726,21 +703,11 @@ def _vic_allowed(url):
 
 def fetch_vic(folder):
     """Download the newest Victorian file into folder (skipped if already there)."""
-    import urllib.request
     name, url = latest_vic()
     dest = os.path.join(folder, os.path.basename(url.split("?")[0]))
     if not os.path.exists(dest):
         os.makedirs(folder, exist_ok=True)
-        req = urllib.request.Request(url, headers={"User-Agent": "OpenLion"})
-        with urllib.request.urlopen(req, timeout=120) as r, open(dest + ".part", "wb") as fh:
-            if not _vic_allowed(r.geturl()):
-                raise RuntimeError(f"the Victorian download was redirected to {r.geturl()}")
-            while True:
-                b = r.read(1 << 20)
-                if not b:
-                    break
-                fh.write(b)
-        os.replace(dest + ".part", dest)
+        download.save(url, dest, hosts=VIC_HOSTS)
     return name, dest
 
 
@@ -750,18 +717,11 @@ WA_LAYER = ("https://gisservices.mainroads.wa.gov.au/arcgis/rest/services/OpenDa
 WA_PAGE = 2000      # the server's maxRecordCount
 
 
-def _get_json(url, timeout=120):
-    import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "OpenLion"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)
-
-
 def latest_wa():
     """(name, file name) of the current WA data. The catalogue's last-updated date names
     it, since the map server itself gives no date."""
     import datetime
-    meta = _get_json(WA_PACKAGE, 60)["result"]
+    meta = download.fetch_json(WA_PACKAGE)["result"]
     day = (meta.get("metadata_modified") or "")[:10]
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
         raise RuntimeError("the WA data catalogue gave no date for Legal Speed Limits")
@@ -784,7 +744,7 @@ def fetch_wa(folder, progress=None):
             "where": "SPEED_LIMIT NOT LIKE '%built up%'", "outFields": "SPEED_LIMIT,CWY,ROAD_NAME",
             "outSR": "4326", "orderByFields": "OBJECTID", "resultOffset": offset,
             "resultRecordCount": WA_PAGE, "f": "geojson"})
-        page = _get_json(WA_LAYER + "?" + q)
+        page = download.fetch_json(WA_LAYER + "?" + q)
         if "error" in page:
             raise RuntimeError(f"WA map server: {page['error'].get('message', page['error'])}")
         got = page.get("features") or []
@@ -815,7 +775,7 @@ NZ_WHERE = ("speedCategoryName = 'Permanent' AND (whenIneffective IS NULL OR whe
 def latest_nz():
     """(name, file name) of the register as it is now, named by its last edit date."""
     import datetime
-    info = _get_json(NZ_LAYER + "?f=json", 60)
+    info = download.fetch_json(NZ_LAYER + "?f=json")
     ms = ((info.get("editingInfo") or {}).get("dataLastEditDate")
           or (info.get("editingInfo") or {}).get("lastEditDate"))
     if not ms:
@@ -832,7 +792,7 @@ def _fetch_pages(url, where, fields, dest, progress=None, page_size=2000):
         q = urllib.parse.urlencode({
             "where": where, "outFields": fields, "outSR": "4326", "orderByFields": "OBJECTID",
             "resultOffset": offset, "resultRecordCount": page_size, "f": "geojson"})
-        page = _get_json(url + "?" + q)
+        page = download.fetch_json(url + "?" + q)
         if "error" in page:
             raise RuntimeError(f"map server: {page['error'].get('message', page['error'])}")
         got = page.get("features") or []
@@ -861,7 +821,7 @@ def latest_tas():
     import urllib.parse
     q = urllib.parse.urlencode({"where": "1=1", "f": "json", "outStatistics": json.dumps(
         [{"statisticType": "max", "onStatisticField": "LAST_UPDATED", "outStatisticFieldName": "newest"}])})
-    reply = _get_json(TAS_LAYER + "/query?" + q, 60)
+    reply = download.fetch_json(TAS_LAYER + "/query?" + q)
     ms = None
     for f in reply.get("features") or []:
         ms = next((v for v in (f.get("attributes") or {}).values() if isinstance(v, (int, float))), None)
@@ -903,7 +863,7 @@ def latest_act():
     import time
     years = []
     for attempt in range(3):    # the service list now and then comes back empty for a moment
-        services = _get_json(ACT_SERVICES + "?f=json", 60).get("services") or []
+        services = download.fetch_json(ACT_SERVICES + "?f=json").get("services") or []
         years = sorted(int(m.group(1)) for s in services if (m := ACT_SERVICE.match(s.get("name") or "")))
         if years:
             break
@@ -935,9 +895,6 @@ if __name__ == "__main__":
         print(*fetch_act(sys.argv[2], lambda n: print(f"progress {n}", flush=True)), sep=chr(10))
     elif len(sys.argv) == 3 and sys.argv[1] == "fetch-tas":
         print(*fetch_tas(sys.argv[2], lambda n: print(f"progress {n}", flush=True)), sep=chr(10))
-    elif len(sys.argv) == 3 and sys.argv[1] == "fetch-qld":
-        from openlion import gov_signs
-        print(*gov_signs.fetch_qld(sys.argv[2], lambda n: print(f"progress {n}", flush=True)), sep=chr(10))
     elif len(sys.argv) == 3 and sys.argv[1] == "fetch-nz":
         print(*fetch_nz(sys.argv[2], lambda n: print(f"progress {n}", flush=True)), sep=chr(10))
     elif len(sys.argv) == 4 and sys.argv[1] == "prepare":
@@ -946,5 +903,5 @@ if __name__ == "__main__":
         except (ValueError, UnicodeDecodeError) as e:
             sys.exit(f"This isn't the speed zone file OpenLion expected: {e}")
     else:
-        sys.exit("usage: python -m openlion.gov_speed fetch-vic | fetch-wa | fetch-act | fetch-qld | fetch-tas | fetch-nz <folder> | "
-                 "prepare <in.geojson|in.csv> <out.bin>")
+        sys.exit("usage: python -m openlion.gov_speed fetch-vic | fetch-wa | fetch-act | fetch-tas | fetch-nz <folder> | "
+                 "prepare <in.geojson> <out.bin>")

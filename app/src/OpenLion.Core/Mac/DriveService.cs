@@ -38,7 +38,7 @@ public static class DriveService
                 continue;
             try
             {
-                list.Add(FromInfo(info, mount, systemDisks, CountRootEntries(mount), NavigationCard.HasMarkers(mount)));
+                list.Add(Read(info, mount, systemDisks));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -46,6 +46,23 @@ public static class DriveService
             }
         }
         return list;
+    }
+
+    /// <summary>Until the user allows it, macOS refuses to list a removable drive's files. Such a card is
+    /// still returned, marked, so the app can say why it can't be used.</summary>
+    internal static DriveSnapshot Read(IReadOnlyDictionary<string, object> info, string mount, IReadOnlySet<int> systemDisks)
+    {
+        try
+        {
+            return FromInfo(info, mount, systemDisks, CountRootEntries(mount), NavigationCard.HasMarkers(mount));
+        }
+        catch (UnauthorizedAccessException)
+        {
+            var drive = FromInfo(info, mount, systemDisks, 0, false) with { AccessDenied = true };
+            if (!drive.IsRemovable)
+                throw;
+            return drive;
+        }
     }
 
     /// <summary>The device a volume is mounted from ("/dev/disk4s1"), or null.</summary>

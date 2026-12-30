@@ -1,7 +1,7 @@
 """Compare mg1-mg4 derived from the mp0 graph with the factory layers.
 Usage: python tests/derive_layers.py <path to navigation/db_aunz/db>
 """
-import sys,struct,collections,time
+import sys,struct,time
 import os; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from openlion import graph, layers, flat
 DB=(sys.argv[1] if len(sys.argv)>1 else '../navigation/db_aunz/db').rstrip('/')+'/'

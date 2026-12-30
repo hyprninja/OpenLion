@@ -1,0 +1,15 @@
+# Checked in CI: dotnet format whitespace app --folder --verify-no-changes
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,py,ps1,sh}]
+indent_style = space
+indent_size = 4
+
+[*.{csproj,slnx,props,xaml,axaml,wxs,yml,yaml,json}]
+indent_style = space
+indent_size = 2

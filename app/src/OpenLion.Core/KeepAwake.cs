@@ -16,15 +16,24 @@ public sealed partial class KeepAwake : IDisposable
     readonly SynchronizationContext? _context = SynchronizationContext.Current;
     bool _disposed;
 
-    public KeepAwake() => SetThreadExecutionState(EsContinuous | EsSystemRequired);
+    public KeepAwake() => Set(EsContinuous | EsSystemRequired, "keep the PC awake");
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        if (Environment.CurrentManagedThreadId == _thread || _context is null)
-            SetThreadExecutionState(EsContinuous);
-        else
-            _context.Post(_ => SetThreadExecutionState(EsContinuous), null);
+        if (Environment.CurrentManagedThreadId == _thread)
+            Set(EsContinuous, "allow sleep again");
+        else if (_context is not null)
+            _context.Post(_ => Set(EsContinuous, "allow sleep again"), null);
+        else // no way back to the creating thread: its request stays until that thread or the app ends
+            AppLog.Write("keep awake: disposed on another thread with no context; sleep is allowed again when OpenLion closes");
+    }
+
+    /// <summary>SetThreadExecutionState returns 0 when it fails; the job carries on either way.</summary>
+    static void Set(uint flags, string what)
+    {
+        if (SetThreadExecutionState(flags) == 0)
+            AppLog.Write($"keep awake: Windows refused to {what}");
     }
 }
