@@ -67,6 +67,9 @@ minute with no disc in, then insert the new disc. The same when going back, and 
 - **Every request the map reader answers** (`dbq`, about 100 kinds), with inputs taken from the disc itself: a real street's names,
   a real road, a map rectangle, a kind of place, a traffic place. Genuine and ours give the same kinds of answer. What differs is
   what is on the map, like whether a suburb has a pub.
+- **Trips that never finish.** Random trips across six cities on ours left a few unfinished, and all of them started in open water.
+  Started more than about 2 km from the nearest road, the planner (`rpmod`) looks for one again and again without end. VDO's 2004 disc and V19 do the
+  same: spots up to about 1.9 km from a road plan, and those further out don't. Driving *to* such a spot plans normally.
 - **Finding an address again by its names**, which a saved destination needs when the disc changes: no problem on the original, V14 and
   two of ours. A street is found for 81 to 90 of 100 spots on ours, 37 to 54 on the genuine discs. The rest are streets that the
   search doesn't list, mostly route numbers, and the answer is "not found".
