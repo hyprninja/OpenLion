@@ -118,7 +118,11 @@ class FinishedDisc(unittest.TestCase):
             for name in self.CHECKS:
                 stack.enter_context(mock.patch(name, side_effect=RuntimeError(name) if name == failing else None))
             stack.enter_context(mock.patch.object(carin_iso, "replace_db", return_value=b"the disc"))
-            return cb.finished_disc(b"", mock.Mock(), carin_kept.Kept(), b"")
+            unlink = stack.enter_context(mock.patch.object(cb, "unlink_traffic"))
+            kept = carin_kept.Kept()
+            disc = cb.finished_disc(b"", mock.Mock(), kept, b"")
+            self.assertIs(unlink.call_args[0][2], kept.units)       # New Zealand's traffic places keep their street tiles
+            return disc
 
     def test_each_check_can_stop_it(self):
         self.assertEqual(self.finish(), b"the disc")
@@ -131,14 +135,14 @@ class Lists(unittest.TestCase):
     """Two first letters of the place index at 0x1000 and one list of airports at 0x1200, as the country record would say."""
     DEMANDS = carin_country.Demands(carin_country.Slice(0x1000, 1, 12, 2), ((AIRPORT, carin_country.Slice(0x1200, 1, 24, 1)),))
 
-    def disc(self, places=((b"a", 1, 0x1400), (b"b", 0, 0x1000)), airports=((b"s", 1, 0x1600),), at=24, places_table=0x0D):
+    def disc(self, places=((b"a", 1, 0x1400), (b"b", 0, 0x1000)), airports=((b"s", 1, 0x1600),), at=24, places_table=0x0D, pages=1):
         def index(entries, offset):
             raw = bytearray(PAGE)
             for k, (letter, leaf, target) in enumerate(entries):
                 struct.pack_into(">IBBHH", raw, offset + 12 * k, target | 1, letter[0], leaf, 0x20, 1)
             return bytes(raw)
         raws = {0x1000: index(places, 12), 0x1200: index(airports, at)}
-        by = {k: types.SimpleNamespace(table=t, pages=1) for k, t in ((0x1000, places_table), (0x1200, 0x11), (0x1400, 0x0C), (0x1600, 0x10))}
+        by = {k: types.SimpleNamespace(table=t, pages=pages) for k, t in ((0x1000, places_table), (0x1200, 0x11), (0x1400, 0x0C), (0x1600, 0x10))}
         return types.SimpleNamespace(by=by, raw=lambda unit: raws[unit >> 8 << 8])
 
     def test_lists_where_the_signed_record_says(self):
@@ -146,7 +150,7 @@ class Lists(unittest.TestCase):
 
     def test_a_list_anywhere_else_stops_the_build(self):
         a, b = (b"a", 1, 0x1400), (b"b", 0, 0x1000)
-        for wrong in (dict(places=(a,)), dict(places=(b, a)), dict(places=(a, (b"b", 1, 0x1600))), dict(places_table=0x11), dict(at=12),
+        for wrong in (dict(places=(a,)), dict(places=(b, a)), dict(places=(a, (b"b", 1, 0x1600))), dict(places_table=0x11), dict(pages=2), dict(at=12),
                       dict(airports=((b"s", 1, 0x1400),))):
             with self.subTest(wrong), self.assertRaisesRegex(RuntimeError, "country record"):
                 carin_country.check_lists(self.DEMANDS, self.disc(**wrong))

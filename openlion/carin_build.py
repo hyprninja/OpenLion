@@ -6,7 +6,7 @@
 Kept byte for byte from the user's disc: every file except carindb; in carindb the
 volume header, metadata, the C-IQ licensing tables and the whole background block
 (sea, land, water at six scales, with its grids). Rebuilt: road tiles at four levels,
-house-number units, the road and POI grids, the root's layer pointers and the search
+house-number units, the road and POI grids and the search
 tables, and the points of interest. On V19 New Zealand stays VDO's (docs/44).
 See docs/29_vz_map_disc.md.
 """
@@ -1084,6 +1084,7 @@ def unlink_traffic(db, place_size, kept=frozenset()):
 def finished_disc(img, factory, kept, new):
     """The disc image with the new map in it. Raises where the map isn't what the disc's signature allows (docs/43), or
     another country's part of it has changed (docs/44)."""
+    new = unlink_traffic(new, factory.layout.traffic_size, kept.units)
     carin_country.check_signed(factory.db, new)
     built = Factory(new)
     carin_country.check_lists(factory.demands, built)
@@ -1467,7 +1468,7 @@ def main(argv=None):
     grid_addr = {e: [(place[g.key][0] >> 8) << 8 | place[g.key][1] for g in gs] for e, gs in grids.items()}
     new = bytearray(new)
     new[slice(factory.layout.root, factory.layout.country_index)] = patch_root(factory, new, grid_addr)
-    new = unlink_traffic(bytes(new), factory.layout.traffic_size, kept.units)
+    new = bytes(new)
     over = sum(1 for pos, _p in place.values() if pos >= len(db))
     log(f"carindb: {len(new):,} bytes ({len(db):,} before); {over:,} units past the licensing block")
     if over and not a.allow_overflow:

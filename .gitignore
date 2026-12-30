@@ -26,3 +26,6 @@ dist/
 # voice pack work (tools/voice): never commit an API key
 elevenlabs_key.txt
 voice.json
+
+# macOS folder settings
+.DS_Store

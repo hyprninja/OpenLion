@@ -123,6 +123,14 @@ class TrieWriter:
                 u.entries[start + k] = (sk, ch, 0, soff, scnt)
         return u.key, 0x0C + 12 * start, len(trie)
 
+    def add_at(self, place, trie, leaf_target):
+        """add, for an index the signed country record speaks of (docs/43): raises unless it is at that place, with as many entries."""
+        where = self.add(trie, leaf_target)
+        first = self.units[0]
+        if where != (first.key, place.offset, place.count) or first.pin != place.pin:
+            raise RuntimeError(f"an index has {where[2]} entries at {where[1]:#x} of {where[0]}; the country record says {place}")
+        return where
+
 
 # ---- record units ---------------------------------------------------------------
 
@@ -436,8 +444,6 @@ def build(factory, net, tiles, labels, kept, poi_links=None, progress=None):
     packed_room = wanted.pages * carin.PAGE - (len(zlib.compress(under, 9)) if under else 0)
     room = min(packed_room // PLACE_ENTRY_PACKED, kept.room(wanted.address) or packed_room)
     trie_d = TrieWriter(0x0D, "t0d", wanted.pin, room, under)
-    top = trie_d.add(p_trie, p_leaf)
-    if top[1:] != (wanted.offset, wanted.count):
-        raise RuntimeError(f"the place index has {top[2]} entries at {top[1]:#x}; the country record says {wanted}")
+    trie_d.add_at(wanted, p_trie, p_leaf)
     units = trie_d.units + p_units + trie_f.units + units
     return units

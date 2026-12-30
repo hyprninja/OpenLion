@@ -2,8 +2,9 @@
 
 V19 covers New Zealand as well as Australia. Its country record is signed and speaks of both, so the new map
 needs both. New Zealand's streets, places, search and house numbers stay the disc's own blocks at their own
-addresses. Three kinds of block hold both countries' entries: the index of places, the index of points of
-interest and the grids. In those, New Zealand's entries are put back where they were.
+addresses. Four kinds of block hold both countries' entries. In the index of places, the index of points of interest
+and the grids, New Zealand's are put back where they were. The fourth is the places traffic messages speak of, where
+only Australia's are changed (carin_build.unlink_traffic).
 """
 import struct
 
@@ -110,12 +111,17 @@ class Kept:
 
     def check(self, old, new):
         """Raise unless the finished map has everything of the other country's as it was. old, new: Factory of each."""
+        demands = old.demands
+        shared = {demands.places.address, *(where.address for _kind, where in demands.lists)}
+
         def stays(at):
-            if at not in new.by or new.by[at].size != old.by[at].size:
+            if at not in new.by:
                 return False
+            if at not in shared:
+                end = at + old.by[at].size
+                return old.db[at:end] == new.db[at:end]
             before, after = old.raw(at), new.raw(at)
-            return before == after or at in self.slices and all(
-                before[offset:offset + 12 * count] == after[offset:offset + 12 * count] for offset, count in self.slices[at])
+            return all(before[offset:offset + 12 * count] == after[offset:offset + 12 * count] for offset, count in self.slices[at])
 
         changed = [f"{at:#x}" for at in sorted(self.units) if not stays(at)]
         for layer, squares in self.squares.items():

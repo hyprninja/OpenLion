@@ -17,12 +17,14 @@ Four kinds of block have entries for both countries: the place index, the index 
 speak of. In the first three, New
 Zealand's entries stay at their offsets and ours go in the room before them (789 and 35 entries).
 
-`Kept.check` compares all of it in the finished map with VDO's, and stops the build if anything differs.
+`Kept.check` compares every block and entry that stays with VDO's, byte for byte, and stops the build if one differs. Traffic places are left to
+`unlink_traffic`, which every finished disc goes through.
 
 Checked by following every link inside what is kept: 5,581,815 runs of house numbers and about 95,000 links between tiles, streets, turns
 and numbers. None leads outside it. Blocks of places, streets and points of interest
 are also chained to the next and the one before: three runs of points of
-interest, and one each of places and streets. Each is whole, and only its ends lead out, as on V19.
+interest, and one each of places and streets. Each is whole. Its ends lead out, as on V19, to
+addresses that now hold something of ours. The ends of a list come from its index, never from the end of a run.
 
 On the finished disc, against VDO's V19, in the unit's own V9.80 code: seven trips are the same road for road, and 18,423 searches for towns, streets
 and nationwide places give the same answers.

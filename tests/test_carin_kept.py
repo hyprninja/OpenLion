@@ -66,6 +66,11 @@ class TwoCountries:
             struct.pack_into(ENTRY, raw, offset, target | 1, ord("a"), leaf, 0x20 if leaf else onward, 1)
         self.put(at, table, raw)
 
+    @property
+    def db(self):
+        """The disc from its start, blocks that aren't there left blank."""
+        return b"".join(self.raws.get(at, bytes(PAGE)) for at in range(0, max(self.raws) + PAGE, PAGE))
+
     def raw(self, unit_id):
         return self.raws[unit_id >> 8 << 8]
 
@@ -124,6 +129,17 @@ class Kept(unittest.TestCase):
                          [(0x3001, ord("a"), 1, 40, 1), (0x3001, ord("b"), 1, 48, 1)])
         self.assertEqual((block[0x24:], trie.units[0].pin), (under[0x24:], (0x1000, 1)))
 
+    def test_an_index_that_isnt_where_the_signed_record_says(self):
+        def add(place, entries):
+            trie = cs.TrieWriter(0x0D, "t0d", (0x1000, 1))
+            return trie.add_at(place, [(k, 1, k) for k in range(entries)], lambda leaf: ("places", leaf, 1))
+        self.assertEqual(add(carin_country.Slice(0x1000, 1, 12, 5), 5), (("t0d", 0), 12, 5))
+        for place, entries in ((carin_country.Slice(0x1000, 1, 12, 5), 6), (carin_country.Slice(0x1000, 1, 12, 5), 4),
+                               (carin_country.Slice(0x1000, 1, 24, 5), 5), (carin_country.Slice(0x1000, 2, 12, 5), 5),
+                               (carin_country.Slice(0x2000, 1, 12, 5), 5)):
+            with self.subTest(place=place, entries=entries), self.assertRaisesRegex(RuntimeError, "country record"):
+                add(place, entries)
+
     def test_entries_that_would_reach_theirs_go_in_another_block(self):
         trie = cs.TrieWriter(0x0D, "t0d", (0x1000, 1), self.kept.room(0x1000), self.kept.without_ours(self.disc, 0x1000))
         for _slice in range(3):
@@ -134,15 +150,16 @@ class Kept(unittest.TestCase):
         new = TwoCountries()
         shared = bytearray(self.kept.without_ours(self.disc, 0x1000))
         struct.pack_into(ENTRY, shared, 0x0C, 0x3401, ord("z"), 1, 0, 1)        # our own entry, before theirs
-        new.raws[0x1000], new.raws[0x3600], new.cells[2] = bytes(shared), b"our streets", 0x3800
+        new.raws[0x1000], new.raws[0x3600], new.cells[2] = bytes(shared), b"our streets".ljust(PAGE), 0x3800
         self.kept.check(self.disc, new)
 
     def test_a_finished_map_without_all_of_new_zealand_stops_the_build(self):
         def other_streets(new): new.raws[0xA200] = b"x" + bytes(PAGE - 1)
         def an_entry_in_a_shared_block(new): new.raws[0x1000] = new.raws[0x1000].replace(b"\x00\x00\x90", b"\x00\x00\x92")
+        def the_heading_of_an_index_of_theirs(new): new.raws[0x9400] = b"Heading" + new.raws[0x9400][7:]
         def a_block_gone(new): del new.by[0x9400]
         def a_square_of_a_grid(new): new.cells[13] = 0x3400
-        for damage in (other_streets, an_entry_in_a_shared_block, a_block_gone, a_square_of_a_grid):
+        for damage in (other_streets, an_entry_in_a_shared_block, the_heading_of_an_index_of_theirs, a_block_gone, a_square_of_a_grid):
             new = TwoCountries()
             damage(new)
             with self.subTest(damage.__name__), self.assertRaisesRegex(RuntimeError, "another country"):

@@ -49,11 +49,11 @@ What the unit's own unpacker settled about the format is in [doc 33](33_codec_0x
 
 | Difference | Why it is harmless |
 |---|---|
-| Up to 1,183 filler blocks of 255 pages; the original has 4 of up to 5 | discs 5, 6 and 7 had 428 to 642 like that and loaded |
+| Up to 1,183 filler blocks of 255 pages; the original has 4 of up to 5 | disc 6 had them, and worked in the car |
 | ~~The place index is 7 pages, 3 on the original~~ | now where and as big as the signed country record says |
 | Zip on every street-search block; the original has VDO's packing on 742 of 2,555 | the other 1,812 are zipped on the original |
 | Brand lists point at 2 or 3 blocks, always 1 on the original | the original has 1,793 brand lists, which fit in one. Its category lists, with the same kind of address, point at many |
-| Tiles in one grid square | the first Fresh Start had no more than the original on any level (264, 34, 21 and 60 against 267, 34, 35 and 61) and was refused all the same |
+| Tiles in one grid square | VDO's later discs go past the 2004 one too (V14: 276 street tiles, V19: 66 on level 1), in lists of the same size in bytes. Ours have at most 283 |
 | A big answer when zoomed out: 784 KB at the car, 284 KB on the original | the original gives up to 1,354 KB in the middle of Melbourne and 1,267 KB in Sydney |
 | Never used by ours: street group 6, bridge and tunnel marks, second names, postcodes, two-way divided marks | each is left out in places on the original too. With its bridge and tunnel marks blanked, V9.80 guides the same |
 | Forks other than slip roads aren't marked | the original marks about 1 in 50, by a rule not found. With them blanked, 3 of 237 instructions from Parramatta to Sydney become another kind |

@@ -380,10 +380,9 @@ def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airp
     in_order = of_country + lists + [b for cat_list in lists for b in branded[cat_list]]
     units = pack_units([leaf for listing in in_order for leaf in listing.leaves()], header)
     trie = carin_search.TrieWriter(0x11, "t11", wanted[0][1].pin if wanted else None, room, under)
-    where = {listing: trie.add(listing.trie, listing.target) for listing in in_order}
     for listing, (_kind, place) in zip(of_country, wanted):
-        if where[listing] != (trie.units[0].key, place.offset, place.count) or place.pin != trie.units[0].pin:
-            raise RuntimeError(f"nationwide list {listing.key}: at {where[listing]}, the country record says {place}")
+        trie.add_at(place, listing.trie, listing.target)
+    where = {listing: trie.add(listing.trie, listing.target) for listing in in_order[len(of_country):]}
     links = collections.defaultdict(list)
     for cat_list in lists:
         cat, place, state = cat_list.key

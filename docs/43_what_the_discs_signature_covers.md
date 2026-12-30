@@ -71,7 +71,7 @@ place index and the nationwide lists are and how many entries each has, so the n
 - A place whose first letter would be one too many is left out of the list of places. It is still found by street and place.
 - Where a list needs a letter we don't have, the place's other name serves ("1770" for Seventeen Seventy).
 - V19's record speaks of lists of three kinds none of our places has: concert halls, cultural centres and natural attractions (0x21, 0x22, 0x27). They
-  are filled with Sydney Opera House, cultural centres and zoos (`carin_poi.CHOSEN_FROM`).
+  are filled from theatres and sights, with Sydney Opera House, cultural centres and zoos first (`carin_poi.CHOSEN_FROM`).
 - The second place index block that a whole country can need goes elsewhere, and the first leads to it.
 
 Every other file also stays at its place on the disc, unless the map no longer fits in its room. Where our map packs smaller than VDO's (V19: 194 MB against 223), the rest of its room is left
