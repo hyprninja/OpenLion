@@ -27,10 +27,10 @@ Date: 2026-11-04. Code: `openlion/osm_import.py`. Test: `tests/osm_region.py`. N
    | residential, unclassified, living_street, service, road | 0 | 3 |
    | track | 0 | 7 |
    | busway | 0 | 8 |
-   | *_link | one below the road it serves | 6 ramp |
+   | *_link | one below the road it serves | 6 ramp off a motorway, otherwise 2, or 3 for tertiary_link ([report 47](47_guidance_and_places.md)) |
    | car ferry | the lower of the roads it joins | 9 |
 
-   Ranks are calibrated against the factory data over inner Melbourne. Factory km per rank 4/3/2/1 = 19/49/196/68; OSM motorway/trunk/primary+secondary/tertiary = 35/41/210/145. Also: `restclass = 3` for unsealed surfaces and tracks; `toll_road` from `toll=yes` on toll roads, not park roads ([report 45](45_route_planning.md)); `urban`/`detailedcity` for residential/service roads and roads ≤ 60 km/h; `dbldig` for one-way motorway/trunk/primary carriageways; `landmark = 2` for `junction=roundabout` (see below).
+   Ranks are calibrated against the factory data over inner Melbourne. Factory km per rank 4/3/2/1 = 19/49/196/68; OSM motorway/trunk/primary+secondary/tertiary = 35/41/210/145. Also: `restclass = 3` for unsealed surfaces and tracks; `toll_road` from `toll=yes` on toll roads, not park roads ([report 45](45_route_planning.md)); `urban`/`detailedcity` by the number of junctions around, and marks for junctions, tunnels and long bridges ([report 47](47_guidance_and_places.md)); `dbldig` for one-way motorway/trunk/primary carriageways; `landmark = 2` for `junction=roundabout` (see below).
 
    **Roundabouts.** The factory data marks roundabout segments with `landmark = 2`. Checked over Canberra: of 1,780 factory segments lying along OSM `junction=roundabout` ways, 77% have `landmark = 2`, against 0% of the other 25,112 segments (the rest of the 1,780 are approach roads caught by the loose position match). Before this was set, OpenLion cards had no roundabouts as far as the unit could tell: going straight through one was announced as "turn left, then turn left".
 5. **Length** in feet along the polyline (haversine).

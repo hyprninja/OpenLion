@@ -12,7 +12,7 @@ import collections
 import math
 import sys
 
-from . import road_choice, street_names, turn_bans
+from . import exit_signs, guidance, road_choice, street_names, turn_bans
 from .graph import Graph, Shape, shared
 from .mapfile import SEGINFO_FIELDS, seginfo_fields as unpack_fields
 
@@ -24,15 +24,16 @@ FT = 0.3048
 
 # highway=* -> (base rank, class). road_rank() refines rank by speed (urban vs rural);
 # class follows the factory meaning (0 freeway, 1 highway, 2 arterial, 3 street,
-# 6 ramp, 7 track, 8 busway, 9 ferry). Base ranks calibrated on inner Melbourne: factory km per
-# rank 4/3/2/1 = 19/49/196/68; OSM motorway/trunk/primary+secondary/tertiary = 35/41/210/145.
+# 6 ramp, 7 track, 8 busway, 9 ferry); links off other roads than motorways
+# are streets there (report 47). Base ranks calibrated on inner Melbourne: factory km per rank
+# 4/3/2/1 = 19/49/196/68; OSM motorway/trunk/primary+secondary/tertiary = 35/41/210/145.
 HIGHWAY = {
     "motorway": (4, 0), "trunk": (3, 1), "primary": (2, 1), "secondary": (2, 2),
     "tertiary": (1, 2), "unclassified": (0, 3), "residential": (0, 3),
     "living_street": (0, 3), "service": (0, 3), "road": (0, 3), "track": (0, 7),
     "busway": (0, 8), FERRY: (0, 9),
-    "motorway_link": (None, 6), "trunk_link": (None, 6), "primary_link": (None, 6),
-    "secondary_link": (None, 6), "tertiary_link": (None, 6),
+    "motorway_link": (None, 6), "trunk_link": (None, 2), "primary_link": (None, 2),
+    "secondary_link": (None, 2), "tertiary_link": (None, 3),
 }
 LINK_RANK = {"motorway_link": 3, "trunk_link": 2, "primary_link": 1, "secondary_link": 1,
              "tertiary_link": 0}
@@ -130,10 +131,6 @@ def seginfo_fields(tags):
         f["restclass"] = 3
     if tags.get("toll") == "yes":
         f["toll_road"] = 1
-    sp = parse_speed(tags.get("maxspeed"))
-    if hw in ("residential", "living_street", "service") or (sp is not None and sp <= 60):
-        f["urban"] = 1
-        f["detailedcity"] = 1
     if hw in ("motorway", "trunk", "primary") and oneway_dir(tags) != 0:
         f["dbldig"] = 1
     # The factory data marks roundabout segments with landmark = 2. Without it the
@@ -168,7 +165,8 @@ def bearing(p, q):
 
 
 # tags the build reads after way_ok() has passed; the rest are dropped at read time
-KEEP_TAGS = ("highway", "oneway", "junction", "maxspeed", "surface", "toll", "name", "ref", "alt_name")
+KEEP_TAGS = ("highway", "oneway", "junction", "maxspeed", "surface", "toll", "name", "ref", "alt_name", "bridge", "tunnel",
+             "destination", "destination:ref", "destination:street", "junction:ref")
 
 
 class WayPoints:
@@ -216,6 +214,7 @@ class _Collector:
         self.ways = []          # (way_id, tags dict (KEEP_TAGS), WayPoints)
         self.ferries, self.lanes = [], []       # the same for road_choice.finish, which empties them
         self.restrictions = []  # (type, from way, via, to way); see turn_bans.read
+        self.exits = {}         # node id of a motorway exit -> its number
 
     def inside(self, x, y):
         b = self.bbox
@@ -251,11 +250,11 @@ def read(pbf_path, bbox=None, progress=None, node_index="flex_mem"):
     import osmium
     c = _Collector(bbox)
     import osmium.filter
-    # nodes are read (in C++) only to fill the location cache; the filters keep them,
-    # and untagged / non-road objects, away from Python
+    # nodes are read (in C++) to fill the location cache; the filters keep all but the motorway
+    # exits, and untagged / non-road objects, away from Python
     fp = (osmium.FileProcessor(pbf_path, osmium.osm.NODE | osmium.osm.WAY | osmium.osm.RELATION)
           .with_locations(node_index)
-          .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY | osmium.osm.RELATION))
+          .with_filter(osmium.filter.TagFilter(("highway", "motorway_junction")).enable_for(osmium.osm.NODE))
           .with_filter(osmium.filter.KeyFilter("highway", "route", "type")))
     n = 0
     for obj in fp:
@@ -272,6 +271,9 @@ def read(pbf_path, bbox=None, progress=None, node_index="flex_mem"):
             points = _points(obj, c)
             if points:
                 kind.append((obj.id, compact_tags(tags), points))
+        elif obj.is_node():
+            if "ref" in tags:
+                c.exits[obj.id] = tags["ref"]
         elif obj.is_relation():
             c.restrictions += turn_bans.read(tags, [(m.role, m.type, m.ref) for m in obj.members])
         n += 1
@@ -293,6 +295,7 @@ def merge(collected):
             tags[COUNTRY_TAG] = catalog
             out.ways.append((wid, tags, pts))
         out.restrictions += c.restrictions
+        out.exits.update(c.exits)
     return out
 
 
@@ -370,6 +373,36 @@ def bends(xy):
     return shape
 
 
+def label_of(tags):
+    """(name, ref, alt_name) without the names OSM gives ramps, "Pacific Motorway Onramp": no factory card
+    lists those among the streets."""
+    names = tags.get("name"), tags.get("alt_name")
+    if tags["highway"].endswith("_link"):
+        names = (";".join(n for n in (text or "").split(";") if not street_names.is_ramp_name(n)) or None for text in names)
+    name, second = names
+    return name, tags.get("ref"), second
+
+
+def _drawn_already(g, a, b, shape):
+    """The road piece between these junctions along the very same line, or None."""
+    return next((s for s in g.node_arms[a] if g.seg_a[s] == a and g.seg_b[s] == b and list(g.seg_shape[s] or ()) == shape), None)
+
+
+def _in_one(first, second):
+    """The record of one road drawn twice: the more important one's, open to every direction either is."""
+    chosen = max(first, second, key=lambda v: (v & 7, -(v >> 3 & 15)))
+    return chosen | (first | second) & 3 << 8
+
+
+def _names_in_one(first, second):
+    """The label of one road drawn twice: every name and number of either."""
+    def joined(*texts):
+        return ";".join(dict.fromkeys(n for text in texts if text for n in text.split(";") if n != name)) or None
+
+    name = first[0] or second[0]
+    return name, joined(first[1], second[1]), joined(first[2], second[0], second[2])
+
+
 def roundabouts(g, seginfo):
     """The segments on a roundabout. seginfo: build_graph()'s record list."""
     records = {k for k, v in enumerate(seginfo) if unpack_fields(v)["landmark"] == LANDMARK_ROUNDABOUT}
@@ -393,6 +426,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
     si_index, si_records = {}, []
     stats = collections.Counter({"junctions in one spot joined": len(junction & set(joined.values()))})
     segments_of = collections.defaultdict(list)     # osm way id in a turn ban -> its segments
+    links, signed = set(), {}       # segments of link roads; segment -> what the sign into it says
 
     def node(nid, x, y):
         if nid not in nodes:
@@ -403,10 +437,14 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
         wid, tags, pts = c.ways[i]
         if consume:
             c.ways[i] = None
-        rec = pack_fields(seginfo_fields(tags))
+        fields = seginfo_fields(tags)
+        if "bridge" in tags or "tunnel" in tags:
+            fields["landmark"] = fields["landmark"] or guidance.tunnel_or_bridge(tags, length_ft([p[1:] for p in pts]) * FT)
+        rec = pack_fields(fields)
         ow = oneway_dir(tags)
         speed = parse_speed(tags.get("maxspeed"))
-        label = shared((tags.get("name"), tags.get("ref"), tags.get("alt_name")))
+        label = shared(label_of(tags))
+        drawn = []              # this way's pieces, in order
         # split points: junctions, plus extra cuts to bound shape length / avoid self-loops
         cuts = [0]
         ids = pts.ids
@@ -438,6 +476,9 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             lower = ow == 0 or (ow == 1) == fwd     # drivable left -> right
             upper = ow == 0 or (ow == -1) == fwd    # drivable right -> left
             v = rec | (int(lower) << 8) | (int(upper) << 9)
+            twin = _drawn_already(g, a, b, shape)
+            if twin is not None:
+                v = _in_one(si_records[g.seg_info[twin]], v)
             if v not in si_index:
                 si_index[v] = len(si_records)
                 si_records.append(v)
@@ -447,29 +488,31 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
                 piece_speed = speed_fill(xy, hw)
                 stats["speed limit from government data"] += bool(piece_speed)
             adas = shared({"content": 2, "speed_kmh": piece_speed, "lanes": None, "n_limits": 0}) if piece_speed else None
+            if twin is not None:
+                g.seg_info[twin] = si_index[v]
+                g.seg_label[twin] = shared(_names_in_one(g.seg_label[twin], label))
+                g.seg_adas[twin] = adas if speed or not g.seg_adas[twin] else g.seg_adas[twin]
+                drawn.append(twin)
+                stats["roads drawn twice"] += 1
+                continue
             s = g.add_segment(a, b, length_ft(xy), si_index[v], None, Shape(shape) if shape else None, [], adas)
             g.seg_label.append(label)
             g.seg_country.append(tags.get(COUNTRY_TAG, 0))
-            if wid in in_restriction:
-                segments_of[wid].append(s)
+            g.node_arms[a].append(s)
+            g.node_arms[b].append(s)
+            drawn.append(s)
             stats["segments"] += 1
             stats["with speed limit"] += bool(piece_speed)
-
-    # arms: clockwise from north by the bearing of the first step away from the node
-    for s in range(g.n_segs):
-        g.node_arms[g.seg_a[s]].append(s)
-        g.node_arms[g.seg_b[s]].append(s)
-
-    def first_step(n, s):
-        sh = g.seg_shape[s] or []
-        if g.seg_a[s] == n:
-            q = sh[0] if sh else g.node_xy[g.seg_b[s]]
-        else:
-            q = sh[-1] if sh else g.node_xy[g.seg_a[s]]
-        return bearing(g.node_xy[n], q)
+        if wid in in_restriction:
+            segments_of[wid] += drawn
+        if tags["highway"].endswith("_link"):
+            links.update(drawn)
+        sign = exit_signs.wording(tags) if drawn else None
+        if sign:
+            signed[drawn[0] if ow == 1 else drawn[-1]] = sign
 
     for n in range(g.n_nodes):
-        g.node_arms[n].sort(key=lambda s: (first_step(n, s), s))
+        guidance.sort_arms(g, n)
 
     # The format allows at most 8 arms per node. Split bigger junctions: move arms
     # beyond 7 to a twin node beside it, joined by a short two-way connector.
@@ -501,9 +544,11 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             g.node_arms[n] = keep + [con]
             g.node_arms[twin] = move + [con]
             for m in (n, twin):
-                g.node_arms[m].sort(key=lambda s, m=m: (first_step(m, s) if g.seg_a[s] != g.seg_b[s] else 0, s))
+                guidance.sort_arms(g, m)
             stats["junctions split (>8 arms)"] += 1
         n += 1
+    guidance.part_same_angles(g, stats)
+    guidance.mark(g, si_records, links, stats)
 
     # wrong-way exit masks at each end; a U-turn is one only on a one-way road, as on the factory
     # cards (report 30)
@@ -523,7 +568,11 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             masks.append(m)
         g.seg_restr[s] = shared(tuple(masks)) if any(masks) else None
 
-    turn_bans.apply(g, si_records, c.restrictions, segments_of, lambda nid: nodes.get(joined.get(nid, nid)), stats)
+    def node_of(nid):
+        return nodes.get(joined.get(nid, nid))
+
+    turn_bans.apply(g, si_records, c.restrictions, segments_of, node_of, stats)
+    exit_signs.place(g, si_records, signed, links, {node_of(nid): ref for nid, ref in c.exits.items()}, stats)
     if consume:
         c.ways = []
     stats["nodes"] = g.n_nodes

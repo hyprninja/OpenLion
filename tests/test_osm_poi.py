@@ -132,6 +132,19 @@ class Database(unittest.TestCase):
             osm_poi.build([], self.factory, self.out)
         self.assertFalse(os.path.exists(self.out))
 
+    def street(self, tags, streets):
+        self.build([(FUEL, X, Y, {"name": "Servo", **tags})], streets=streets)
+        with contextlib.closing(sqlite3.connect(self.out)) as con:
+            return con.execute("select (select Value from String_BaseAttributes where String_ID = Street_String_ID) "
+                               "from Poi_AddressAttributes").fetchone()[0]
+
+    def test_a_place_without_a_street_gets_the_one_found(self):
+        self.assertEqual(self.street({}, {0: "HIGH STREET"}), "HIGH STREET")
+        self.assertIsNone(self.street({}, {}))
+
+    def test_a_mapped_street_is_never_replaced(self):
+        self.assertEqual(self.street({"addr:street": "Low Street"}, {0: "HIGH STREET"}), "LOW STREET")
+
 
 class Choice(unittest.TestCase):
     def test_categories(self):
@@ -155,6 +168,64 @@ class Choice(unittest.TestCase):
         self.assertEqual(osm_poi.text("  Zoë’s\tPlace "), "ZOE'S PLACE")
         self.assertEqual(len(osm_poi.text("x" * 500)), osm_poi.MAXLEN)
         self.assertIsNone(osm_poi.text("東京"))
+
+
+
+def square(east, north, size):
+    """An outline around a place, as osm_poi.read() passes it on."""
+    x, y = X + east, Y + north
+    return [([(x - size, y - size), (x + size, y - size), (x + size, y + size), (x - size, y + size), (x - size, y - size)], [])]
+
+
+def terminal(east, north, size, **tags):
+    return X + east, Y + north, size, tags
+
+
+class Airports(unittest.TestCase):
+    CITY = (X, Y, {"name": "Smithville International Airport", "phone": "0312345678"}, square(0, 0, 2000))
+
+    def settled(self, *terminals, airport=CITY):
+        return [((x - X, y - Y), tags["name"]) for _, x, y, tags in osm_poi.settle_airports([airport], list(terminals))]
+
+    def test_at_the_biggest_passenger_terminal(self):
+        self.assertEqual(self.settled(terminal(900, 100, 50), terminal(-900, 0, 400)), [((-900, 0), "Smithville International Airport")])
+
+    def test_the_airport_keeps_everything_else(self):
+        (category, _, _, tags), = osm_poi.settle_airports([self.CITY], [terminal(900, 100, 50)])
+        self.assertEqual((category, tags), (osm_poi.AIRPORT, self.CITY[2]))
+
+    def test_unchanged_without_a_terminal_of_its_own(self):
+        where_it_was = [((0, 0), "Smithville International Airport")]
+        self.assertEqual(self.settled(), where_it_was)
+        self.assertEqual(self.settled(terminal(2500, 0, 400)), where_it_was)        # at another airport
+        node = (*self.CITY[:3], None)                                               # drawn as a point: no outline
+        self.assertEqual(self.settled(terminal(900, 100, 50), airport=node), where_it_was)
+
+    def test_an_airport_mapped_as_a_point_and_an_area_is_one(self):
+        """The point is within the area; the same name elsewhere is another airport."""
+        point, elsewhere = (X + 900, Y + 900, {"name": self.CITY[2]["name"]}, None), (X + 9000, Y, {"name": self.CITY[2]["name"]}, None)
+        found = osm_poi.settle_airports([point, self.CITY, elsewhere], [])
+        self.assertEqual([(x - X, y - Y) for _, x, y, _ in found], [(0, 0), (9000, 0)])
+
+    def test_hangars_and_charter_sheds_are_no_passenger_terminals(self):
+        for tags in ({"name": "RFDS Hangar"}, {"name": "Qantas Freight Terminal"}, {"name": "General Aviation Terminal"},
+                     {"name": "Skippers Aviation Terminal"}, {"name": "Warnervale Aero Club"}, {"building": "hangar"},
+                     {"name": "Terminal", "operator": "RAAF"}, {"name": "Melbourne Jet Base"}, {"access": "private"}):
+            self.assertEqual(self.settled(terminal(900, 100, 50, **tags)), [((0, 0), "Smithville International Airport")], tags)
+
+    def test_each_named_terminal_is_a_place_of_its_own(self):
+        found = self.settled(terminal(900, 0, 300, name="Terminal 1 - International"), terminal(-900, 0, 200, name="T2 Domestic"),
+                             terminal(0, 900, 100, name="Smithville Budget Terminal"), terminal(0, -900, 50))
+        self.assertEqual(found, [((900, 0), "Smithville International Airport"), ((900, 0), "Smithville Terminal 1 - International"),
+                                 ((-900, 0), "Smithville T2 Domestic"), ((0, 900), "Smithville Budget Terminal")])
+
+    def test_a_single_terminal_is_the_airport(self):
+        self.assertEqual(len(self.settled(terminal(900, 0, 300, name="Terminal 1"), terminal(0, 0, 10), terminal(0, 9, 10, name="Lounge"))), 1)
+
+    def test_a_terminal_mapped_twice_is_one(self):
+        found = self.settled(terminal(900, 0, 300, name="Terminal 1 - International"), terminal(905, 0, 0, name="International Terminal", ref="T1"),
+                             terminal(-900, 0, 200, name="Terminal 2"))
+        self.assertEqual([name for _, name in found[1:]], ["Smithville Terminal 1 - International", "Smithville Terminal 2"])
 
 
 if __name__ == "__main__":

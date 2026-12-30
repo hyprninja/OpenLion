@@ -25,8 +25,8 @@ import time
 
 if not __package__:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import (alerts, cameras, countries, flat, gov_addr, gov_nz, gov_speed, graph, layers,  # noqa: E402
-                      main_roads, mapfile, memory, osm_addr, osm_fea, osm_import, osm_names, osm_poi, resources,
+from openlion import (alerts, cameras, countries, exit_signs, flat, gov_addr, gov_nz, gov_speed, graph, layers,  # noqa: E402
+                      main_roads, mapfile, memory, osm_addr, osm_fea, osm_import, osm_names, osm_poi, place_streets, resources,
                       road_choice, schema, search, tiler, traffic)
 from openlion.common import DamagedTable, build_header  # noqa: E402
 
@@ -162,14 +162,14 @@ def run(pbf, db, out, bbox=None, lookups=(), stage=None, memory_mode=None, speed
 # gained `town` in 1.5 without a bump, so 1.4 crashed on 1.5/1.6 caches). An installed
 # engine also keys the cache on its release (make_card.reset_cache), so a missed bump
 # only bites developer runs.
-READS = ("roads4", "boundaries4", "places3", "fea2", "pois2", "cams1", "addr1", "alerts2")
+READS = ("roads5", "boundaries4", "places3", "fea2", "pois3", "cams1", "addr1", "alerts2")
 GNAF = "gnaf1"                       # the G-NAF read (Australia only), when asked for
-CACHES = READS + ("overview3", GNAF)  # overview3: written alongside roads4
+CACHES = READS + ("overview4", GNAF)  # overview4: written alongside roads5
 
 
 def _read(name, code, path, region, node_index):
     cn = countries.BY_CODE[code]
-    if name == "roads4":
+    if name == "roads5":
         # only what lies on the map (the AU extract has Heard Island, NZ's the Chathams)
         return road_choice.finish(osm_import.read(path, region, node_index=node_index))
     if name == "boundaries4":
@@ -180,7 +180,7 @@ def _read(name, code, path, region, node_index):
         return osm_names.read_places(path, region, cn.catalog, node_index=node_index)
     if name == "fea2":
         return osm_fea.read(path, region, node_index=node_index)
-    if name == "pois2":
+    if name == "pois3":
         return osm_poi.read(path, region, node_index=node_index)
     if name == "cams1":
         return cameras.read_osm(path, region)
@@ -206,7 +206,7 @@ def _read_job(job):
     name, code, path, region, cache, node_index = job
     t = time.time()
     res = cached(cache, lambda: _read(name, code, path, region, node_index))
-    if name == "roads4":     # the background map's share, so it needn't load every road
+    if name == "roads5":     # the background map's share, so it needn't load every road
         cached(_overview_cache(cache), lambda: _road_lines(res, with_ids=True))
     res = None
     gc.collect()
@@ -235,7 +235,7 @@ def _remove(path, tries=20):
 # while it runs), so the build's peak is the biggest single stage, not the sum. The
 # main process only coordinates. Stages talk to it through a queue:
 #   ("stage", name)        progress, a name from STAGES
-#   ("poi_box", box)       the road map's extent, for the POI stage
+#   ("poi_box", box)       the road map's extent, for the POI stage; its streets are on disk by then
 #   ("peaks", label, {})   the stage's memory profile, at its end
 #   ("done", label)        the stage finished; ("error", label, text) it failed
 
@@ -342,14 +342,14 @@ def _road_lines(c, with_ids=False):
 
 
 def _overview_cache(roads_cache):
-    return roads_cache.replace("roads4_", "overview3_")
+    return roads_cache.replace("roads5_", "overview4_")
 
 
 def _roads_stage(ctx, stage, q):
     """Road network -> names and search tables, seginfo, routing layers mp0, mg1-4."""
     stage("roads")
     ctx.write("auz.tmc", traffic.clear(ctx.raw("auz.tmc")))
-    c = osm_import.merge([(cn.catalog, col) for cn, col in ctx.per_country("roads4")])
+    c = osm_import.merge([(cn.catalog, col) for cn, col in ctx.per_country("roads5")])
     log(f"roads: {len(c.ways):,} ways, {len(c.restrictions):,} restriction relations")
     fill = None
     if ctx.speed_zones:
@@ -369,14 +369,8 @@ def _roads_stage(ctx, stage, q):
     del c
     gc.collect()
     main_roads.join(g, si, log=log)
-    # POIs only need the road map's extent: within 10 km of it (card_check's rule), so
-    # tramping huts deep in Fiordland, beyond every map parcel, stay out
-    m, region = 10000, ctx.region
-    xs = [p[0] for p in g.node_xy]
-    ys = [p[1] for p in g.node_xy]
-    q.put(("poi_box", (max(region[0], min(xs) - m), max(region[1], min(ys) - m),
-                       min(region[2], max(xs) + m), min(region[3], max(ys) + m))))
-    del xs, ys
+    english = search.name_language(ctx.raw("auz.stt"))
+    g.seg_signs = {s: exit_signs.encode(sign, english) for s, sign in g.seg_signs.items()}
     stage("ranks")
     rank = layers.node_ranks(g, si)
     for n in range(g.n_nodes):
@@ -410,6 +404,15 @@ def _roads_stage(ctx, stage, q):
         log(f"LINZ: {len(ln):,} house numbers; {cst['g-naf: added']:,} added, "
             f"{cst['g-naf: already in OSM']:,} already in OSM")
         del ln
+    save_cache(os.path.join(ctx.out, POI_STREETS_FILE), _poi_streets(ctx, g, si, addr))
+    # POIs only need the road map's extent: within 10 km of it (card_check's rule), so
+    # tramping huts deep in Fiordland, beyond every map parcel, stay out
+    m, region = 10000, ctx.region
+    xs = [p[0] for p in g.node_xy]
+    ys = [p[1] for p in g.node_xy]
+    q.put(("poi_box", (max(region[0], min(xs) - m), max(region[1], min(ys) - m),
+                       min(region[2], max(xs) + m), min(region[3], max(ys) + m))))
+    del xs, ys
     stage("names")
     tables, nst = osm_names.build(g, g.seg_label, areas, factory, places=places, addresses=addr,
                                   roundabouts=osm_import.roundabouts(g, si))
@@ -449,6 +452,27 @@ def _roads_stage(ctx, stage, q):
 
 CAMERAS_FILE = "cameras.pickle"
 CAMERAS_REPORT = "cameras_report.json"
+
+
+POI_STREETS_FILE = "poi_streets.pickle"
+
+
+def _read_pois(ctx):
+    """Every country's points of interest, always in the same order: _poi_streets goes by it."""
+    pois = []
+    for cn, part in ctx.per_country("pois3"):
+        for cat, x, y, tags in part:
+            tags[osm_poi.COUNTRY_TAG] = cn.catalog
+            pois.append((cat, x, y, tags))
+    return pois
+
+
+def _poi_streets(ctx, g, si, addr):
+    """{number of a point of interest: street} for those OSM has no street for (place_streets.py)."""
+    places = {i: (x, y) for i, (cat, x, y, tags) in enumerate(_read_pois(ctx)) if "addr:street" not in tags and cat != osm_poi.CITY_CENTRE}
+    found = place_streets.find(places, osm_names.streets(g, si), addr)
+    log(f"points of interest: a street found for {len(found):,} of the {len(places):,} without one")
+    return found
 
 
 def _place_cameras(ctx, c):
@@ -503,8 +527,8 @@ def _fea_stage(ctx, stage, q):
     stage("fea_read")
     road_lines, seen = [], set()
     for cn, _ in ctx.countries():      # catalog order, first extract wins: as osm_import.merge
-        oc = _overview_cache(ctx.cache("roads4", cn))
-        roads_cache = ctx.cache("roads4", cn)
+        oc = _overview_cache(ctx.cache("roads5", cn))
+        roads_cache = ctx.cache("roads5", cn)
         lines = cached(oc, lambda p=roads_cache: _road_lines(load_cache(p), with_ids=True))
         for item in lines:
             if item[0] not in seen:
@@ -535,19 +559,16 @@ def _fea_stage(ctx, stage, q):
 def _pois_stage(ctx, stage, q):
     """Points of interest database (edb/POI/aunz_sql.db3)."""
     stage("pois_read")
-    pois = []
-    for cn, part in ctx.per_country("pois2"):
-        for cat, x, y, tags in part:
-            tags[osm_poi.COUNTRY_TAG] = cn.catalog
-            pois.append((cat, x, y, tags))
+    pois = _read_pois(ctx)
     areas, places = ctx.localities()
     stage("pois")
     db = ctx.db
     poi_path = os.path.join(ctx.out, "edb", "POI", "aunz_sql.db3")
     cams = load_cache(os.path.join(ctx.out, CAMERAS_FILE))
     al = load_cache(os.path.join(ctx.out, ALERTS_FILE))
+    streets = load_cache(os.path.join(ctx.out, POI_STREETS_FILE))
     pst = osm_poi.build(pois, os.path.join(db, "..", "edb", "POI", "aunz_sql.db3"), poi_path, areas,
-                        ctx.poi_box, places=places, cameras=cams, alerts=al)
+                        ctx.poi_box, places=places, cameras=cams, alerts=al, streets=streets)
     log(f"POIs: {pst['pois']:,} written ({len(pois):,} read from OSM), {pst.get('cameras', 0):,} camera POIs, "
         f"{pst.get('school_zone', 0):,} school zones, {pst.get('school_point', 0):,} school zone entries, "
         f"{pst.get('railway', 0):,} level crossing approaches")
@@ -584,7 +605,7 @@ def _run(pbf, db, out, bbox, lookups, stage, region, plan, speed_zones=(), gov_c
     if jobs:
         import concurrent.futures as cf
         # biggest first: Australia before New Zealand, roads and background before the rest
-        jobs.sort(key=lambda j: (j[1] != "AU", j[0] not in ("roads4", "fea2")))
+        jobs.sort(key=lambda j: (j[1] != "AU", j[0] not in ("roads5", "fea2")))
         n = min(plan.read_workers, len(jobs))
         log(f"reading OSM: {len(jobs)} reads, {n} at a time")
         try:

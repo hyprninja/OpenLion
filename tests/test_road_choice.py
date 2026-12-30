@@ -189,7 +189,7 @@ class FromAnExtract(unittest.TestCase):
             path = os.path.join(d, "small.osm")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(OSM_FILE)
-            c = pipeline._read("roads4", "AU", path, None, "flex_mem")
+            c = pipeline._read("roads5", "AU", path, None, "flex_mem")
         self.assertEqual({wid: tags["highway"] for wid, tags, _ in c.ways},
                          {10: "primary", 11: "residential", 12: osm_import.FERRY, 13: "residential"})
         tags = {wid: tags for wid, tags, _ in c.ways}

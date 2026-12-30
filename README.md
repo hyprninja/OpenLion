@@ -195,7 +195,7 @@ The datamodel is detected from `au.mod` and `auz.mp0`. For every card, every rep
 3. **Add official data**: speed limits where OSM has none, G-NAF and LINZ house numbers, LINZ suburbs, government camera, school zone and level crossing lists.
 4. **Write the tables**: the road graph is tiled into `mp0` with a kd-tree, its main roads are joined into one network per level, `mg1`–`mg4` are derived from it, and the road records, names, search tables, background features and POI database are written in the card's own datamodel. Australia and New Zealand each get their own search catalog.
 5. **Assemble** a complete `navigation/` folder: only map tables (and voice files, with a voice pack, and the map program, with the MY13 repair) are replaced, and every other file is copied and hash-verified against the factory copy.
-6. **Check** the result (`tests/card_check.py`): every parcel frames, the kd-tree reaches each parcel once, no road piece is without length, each wider road level is one network, no turn ban leaves a road without a way on, every name link lands on a road record, no street list is empty, no two suburbs of a state look the same, no street has lost its house numbers, no traffic location points at the factory's roads, every feature parses, POIs keep the factory structure, and sample address lookups in each capital succeed.
+6. **Check** the result (`tests/card_check.py`): every parcel frames, the kd-tree reaches each parcel once, no road piece is without length, each wider road level is one network, no turn ban leaves a road without a way on, no two roads leave a junction at the same angle, the pieces inside junctions are marked, every exit sign is on a road open in its direction, every name link lands on a road record, no street list is empty, no two suburbs of a state look the same, no street has lost its house numbers, no traffic location points at the factory's roads, every feature parses, POIs keep the factory structure, and sample address lookups in each capital succeed.
 7. **Write** it to the blank card (app only), reading every file back before the folder is put in place.
 
 The build picks a memory plan from the PC's free RAM: about 3.6 GB peak on an 8 GB PC, or in parallel on a big one (Australia and New Zealand in about 25 minutes on 44 threads). The maps are identical either way.
@@ -233,6 +233,7 @@ The reports in [`docs/`](docs) describe the format and each part of the build in
 | What differs between card years, and the live-traffic table | [30](docs/30_card_years.md) |
 | Main roads, ferries, tolls and turn bans for route planning | [45](docs/45_route_planning.md) |
 | Route numbers, second names, border streets and spellings in the address search | [46](docs/46_search_and_names.md) |
+| Junction, ramp and town marks, exit signs, streets of places and airports | [47](docs/47_guidance_and_places.md) |
 | The app's state machines: every step's states and moves, as logged in `app.log` | [28](docs/28_app_states.md) |
 
 Not done yet: making the `.fea` smaller, and the other road-sense alerts (blackspots, "check speed").

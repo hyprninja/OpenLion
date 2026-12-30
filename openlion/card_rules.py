@@ -1,11 +1,12 @@
 """What tests/card_check.py demands of a finished card beyond reading it back: the right set
 of files, no map block bigger than the biggest one on a factory card, and roads a route can
 run on: each wider level one network but for a few roads, no loose ferries, no turn bans that leave a driver no way on;
+junctions whose roads can be told apart by their angles, and signs in the card's own form;
 suburbs that can be told apart, and house numbers that are really on the roads."""
 import array
 import collections
 
-from . import connectivity, main_roads, mapfile
+from . import connectivity, exit_signs, main_roads, mapfile
 
 # The biggest blocks measured on the MY12, MY13 and MY17 factory cards: (unpacked, stored) bytes.
 # The builder aims well below (tiler.DEFAULT_LIMITS, osm_fea.MAX_PARCEL and MAX_ZIPPED).
@@ -126,3 +127,17 @@ def closed_in(exits, banned):
     """Is every way out of a junction banned? exits: whether a car can drive out on each arm, the
     one it came on included; banned: its road's mask of forbidden exits."""
     return any(exits) and banned & (1 << len(exits)) - 1 == (1 << len(exits)) - 1
+
+
+def at_one_angle(here, first_points):
+    """Do two of a junction's roads leave it in exactly the same direction, or in none? first_points: where each heads for."""
+    ways = [(x - here[0], y - here[1]) for x, y in first_points]
+    return len(ways) > 1 and (0, 0) in ways or any(dx * ey == dy * ex and dx * ex + dy * ey > 0 for k, (dx, dy) in enumerate(ways) for ex, ey in ways[:k])
+
+
+def sound_sign(sign, road, english):
+    """sign: from mapfile.signposts(). It has to be on a road open in the direction it is read in, and say
+    something, each name marked as English by the card's own number."""
+    is_open = road["drivable_upper" if sign["signLevel"] else "drivable_lower"]
+    return bool(sign["attrID"] == exit_signs.SIGN and sign["signType"] in (exit_signs.ROADS, exit_signs.PLACES) and is_open
+                and all(sign["text"]) and all(name.startswith(f"{english}^") for name in sign["raw_msg"].split("/")))

@@ -138,5 +138,25 @@ class Searching(unittest.TestCase):
                          ["street 2 has house numbers under one suburb only"])
 
 
+class Guidance(unittest.TestCase):
+    def test_two_roads_at_one_angle(self):
+        here = (100, 100)
+        for points, wanted in (([(110, 100), (120, 100)], True), ([(103, 104), (106, 108), (0, 0)], True),
+                               ([(110, 100), (90, 100)], False), ([(110, 100), (120, 101)], False), ([(110, 100)], False), ([], False),
+                               ([(100, 100), (90, 100)], True)):
+            self.assertEqual(card_rules.at_one_angle(here, points), wanted, points)
+
+    def test_signs(self):
+        good = {"attrID": 1, "signLevel": 0, "signType": 4, "exit": "W5", "raw_msg": "10^CITY/10^AIRPORT", "text": ["CITY", "AIRPORT"]}
+        east_only = {"drivable_lower": 1, "drivable_upper": 0}
+        self.assertTrue(card_rules.sound_sign(good, east_only, 10))
+        self.assertTrue(card_rules.sound_sign({**good, "signLevel": 1}, {"drivable_lower": 1, "drivable_upper": 1}, 10))
+        spoken = {**good, "raw_msg": '4^CITY$5^*"sI|ti', "text": ["CITY"]}      # with its pronunciation, as on MY12
+        self.assertTrue(card_rules.sound_sign(spoken, east_only, 4))
+        for change in ({"signLevel": 1}, {"signType": 2}, {"attrID": 2}, {"raw_msg": "4^CITY/10^AIRPORT"}, {"raw_msg": "", "text": [""]},
+                       {"raw_msg": "10^CITY/10^", "text": ["CITY", ""]}):
+            self.assertFalse(card_rules.sound_sign({**good, **change}, east_only, 10), change)
+
+
 if __name__ == "__main__":
     unittest.main()

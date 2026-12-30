@@ -6,8 +6,8 @@ import re
 # ---- route numbers -----------------------------------------------------------
 
 _SEPARATORS = re.compile(r"[;,:]")
-_STATE_HIGHWAY = re.compile(r"(?:SH|STATE HIGHWAY) ?(\d{1,3}[A-Z]?)")       # New Zealand
-_SIGNPOSTED = re.compile(r"(SH |[ABCDMR]?)\d{1,3}[A-Z]?")       # M1, B100, 40, 6A; not UR15, MR 507, SR1029
+_STATE_HIGHWAY = re.compile(r"(?:SH|STATE HIGHWAY) ?(\d{1,3}[A-Z]?)", re.ASCII)       # New Zealand
+_SIGNPOSTED = re.compile(r"(SH |[ABCDMR]?)\d{1,3}[A-Z]?", re.ASCII)       # M1, B100, 40, 6A; not UR15, MR 507, SR1029
 _NOT_NUMBERS = {"2WD", "4WD"}
 
 
@@ -39,6 +39,15 @@ def sign_kind(name):
     if not match:
         return None
     return match.group(1).strip() or ("1" if name == "1" else "#")
+
+
+# What OSM calls ramps, exits and U-turn bays: ON RAMP, ONRAMP, ON-RAMP, "KINGS RAMP OF", U TURN BAY, SLIP LANE. Not BOAT RAMP ROAD
+_RAMP_WORDS = re.compile(r"\b(?:O[NF]+RAMP|(?:RAMP|EXIT|ENTRY)\b(?! (?:ROAD|STREET|DRIVE|AVENUE|LANE|WAY|TRACK|COURT|PLACE)\b)"
+                         r"|U[ -]?TURN|TURNOFF|TURNING LANE|SLIP (?:ROAD|LANE))\b", re.IGNORECASE)
+
+
+def is_ramp_name(name):
+    return bool(name and _RAMP_WORDS.search(name))
 
 
 # ---- spellings of one street -------------------------------------------------

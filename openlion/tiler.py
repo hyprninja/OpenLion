@@ -12,13 +12,16 @@ Factory rules this follows (report 11):
 - Segment ends that are not nodes of this layer (mg stubs) are always border points.
 - A turn restriction is stored in every parcel holding a copy of its start segment.
 """
-from . import mapwrite, schema
+import struct
+
+from . import exit_signs, mapwrite, schema
 
 # Factory id order of the stats table in the mp0 parcel trailer: schema.STATS_IDS
 
 # Factory envelope: largest parcel 38,880 B raw, 854 segments, 588 node records.
 DEFAULT_LIMITS = {"max_nodes": 450, "max_segs": 650, "max_bytes": 32000}
 LANES_PRESENT = 3 << 2      # speed record: a lane byte follows
+SIGN_START = struct.Struct("<HHH")      # record length, segment, kind of record
 
 
 # ---- kd-tree ---------------------------------------------------------------
@@ -48,6 +51,7 @@ def build_kd(g, node_ids, limits=None):
             if sh is not None:
                 b += 2 + 4 * len(sh)
             b += 13 * len(g.seg_names[s]) + (6 if g.seg_adas[s] else 0)
+            b += sum(SIGN_START.size + len(record) for record in g.seg_signs.get(s, ()))
         return b
 
     def small(ids):
@@ -217,6 +221,8 @@ def build_parcel(g, cell_nodes, layer, is_node):
     pc.set("exc_pos_list", mapwrite.encode_positions(mapwrite.blocks_from_points(exc)), len(exc))
     pc.set("node_list", mapwrite.encode_nodes(node_recs), len(positions))
     pc.set("seg_list", mapwrite.encode_segments(seg_recs), len(segs))
+    signs = [(lseg[s], record) for s in segs for record in g.seg_signs.get(s, ())]
+    pc.set("attr_list", b"".join(SIGN_START.pack(SIGN_START.size + len(record), k, exit_signs.SIGN) + record for k, record in signs), len(signs))
     for kind, recs in names.items():
         pc.set(kind + "_list", b"" if sch.compact else b"".join(recs), len(recs))
     pc.set("adas_list", mapwrite.encode_adas(adas), len(adas))

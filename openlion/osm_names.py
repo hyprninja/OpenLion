@@ -22,9 +22,10 @@ import math
 import struct
 import unicodedata
 
-from . import countries, osm_addr, roads, search, street_names, suburb_borders
+from . import countries, guidance, osm_addr, roads, search, street_names, suburb_borders
 from .common import HDR
 from .graph import Shape, shared
+from .mapfile import seginfo_fields
 
 ALLOWED = set(search.ABC_ORDER)
 TYPE_WORDS = {
@@ -498,6 +499,18 @@ def segment_point(g, s):
         return sh[len(sh) // 2]
     (x1, y1), (x2, y2) = g.node_xy[g.seg_a[s]], g.node_xy[g.seg_b[s]]
     return ((x1 + x2) // 2, (y1 + y2) // 2)
+
+
+def streets(g, si_records):
+    """(first name, its points) of every road piece a place can have its address on."""
+    on_a_street = [seginfo_fields(v)["class"] not in guidance.NO_ADDRESSES for v in si_records]
+    first_name = {}
+    for s, label in enumerate(g.seg_label):
+        if label not in first_name:
+            name = names_of(*label)[0]
+            first_name[label] = "" if street_names.sign_kind(name) or street_names.is_road_code(name) else name
+        if first_name[label] and on_a_street[g.seg_info[s]]:
+            yield first_name[label], osm_addr.polyline(g, s)
 
 
 def road_groups(g, city_of_seg, names, more=()):
