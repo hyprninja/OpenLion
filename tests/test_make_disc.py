@@ -251,29 +251,46 @@ class FailedHalfway(Build):
 
 
     def test_a_killed_build_does_not_claim_to_know_its_stage(self):
-        with mock.patch.object(make_disc, "_in_own_process", side_effect=BrokenProcessPool("gone")):
-            result = self.refused()
-        self.assertIsNone(result["stage"])
-        self.assertIn("ran out of memory", result["error"])
+        for trouble in (BrokenProcessPool("gone"), MemoryError()):
+            with mock.patch.object(make_disc, "_in_own_process", side_effect=trouble):
+                result = self.refused()
+            self.assertIsNone(result["stage"])
+            self.assertIn("ran out of memory", result["error"])
 
 
-class BadDownloads(Build):
-    def test_a_download_that_cannot_be_read(self):
-        plan = make_disc.resources.make_plan("low")
-        for trouble, bad in (((RuntimeError("PBF error: truncated data"), None), self.pbf), ((None, zipfile.BadZipFile("not a zip")), self.gnaf)):
-            def read(_job, jobs, trouble=trouble):
-                for job in jobs:
-                    problem = trouble[job[0] == pipeline.GNAF]
-                    if problem:
-                        raise problem
-                    yield job[0], "AU", 1.0, 1
-            pool = mock.MagicMock()
-            pool.return_value.__enter__.return_value.map = read
-            with self.subTest(bad), mock.patch.object(make_disc.futures, "ProcessPoolExecutor", pool), \
-                 mock.patch.object(make_disc, "_read_maps", lambda *args: READ_MAPS(*args[:3], plan)):
-                result = self.refused("--addresses", self.gnaf)
-                self.assertEqual((result["error"], result["stage"]), (f"{os.path.basename(bad)} can't be read. Download it again.", "read"))
-                self.assertTrue(result["detail"])
+class ReadingGoesWrong(Build):
+    def failed_read(self, trouble, of_gnaf=False):
+        """What the app is told when the read of one download raises this."""
+        def read(_job, jobs):
+            for job in jobs:
+                if (job[0] == pipeline.GNAF) == of_gnaf:
+                    raise trouble
+                yield job[0], "AU", 1.0, 1
+        pool, plan = mock.MagicMock(), make_disc.resources.make_plan("low")
+        pool.return_value.__enter__.return_value.map = read
+        with mock.patch.object(make_disc.futures, "ProcessPoolExecutor", pool), \
+             mock.patch.object(make_disc, "_read_maps", lambda *args: READ_MAPS(*args[:3], plan)):
+            result = self.refused("--addresses", self.gnaf)
+        self.assertEqual(result["stage"], "read")
+        self.assertTrue(result["detail"])
+        return result
+
+    def test_a_damaged_download_is_named(self):
+        for trouble, of_gnaf in ((RuntimeError("PBF error: unexpected EOF"), False),
+                                 (RuntimeError("failed to uncompress data: data error"), False),
+                                 (zipfile.BadZipFile("File is not a zip file"), True), (ValueError("x: no G-NAF ADDRESS_DETAIL tables"), True)):
+            with self.subTest(trouble):
+                bad = os.path.basename(self.gnaf if of_gnaf else self.pbf)
+                self.assertEqual(self.failed_read(trouble, of_gnaf)["error"], f"{bad} can't be read. Download it again.")
+
+    def test_a_good_download_is_not_blamed(self):
+        for trouble, said in ((RuntimeError("Could not resize file: No space left"), "disk is full"),
+                              (BrokenProcessPool("gone"), "ran out of memory"),
+                              (MemoryError("std::bad_alloc"), "ran out of memory"), (ValueError("a fault of ours"), "Please report this")):
+            with self.subTest(trouble):
+                result = self.failed_read(trouble)
+                self.assertIn(said, result["error"])
+                self.assertTrue(result["traceback"])
 
     def test_a_state_there_is_none_of(self):
         with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):

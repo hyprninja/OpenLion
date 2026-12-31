@@ -1,5 +1,6 @@
-"""Every name the engine uses exists. Python only finds out when it gets there: a disc build once needed 15 minutes to
-reach a module that was no longer imported, and tests with stand-ins never did."""
+"""Every name an engine module uses is defined or imported in it. Python only finds out when it gets there: a disc build once needed 15 minutes to
+reach a module that was no longer imported, and tests with stand-ins never did. What a module takes from another isn't
+looked at."""
 import builtins
 import glob
 import os

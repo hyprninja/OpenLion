@@ -302,24 +302,49 @@ The app talks to the engine in commands that print one JSON object per line. Fol
 |---|---|
 | `carin_image.py` | Open an image of any kind: ISO, BIN/CUE, IMG/CCD. Raw 2,352-byte sectors are converted to plain ones, with sync, address and mode checked. From `unraw.py` |
 | `carin_signature.py` | Check a disc's signature. From `puresig.py` and `sig160.py` |
-| `carin_disc.py` | `check IMAGE --json`: what it is, which year and number, whether OpenLion made it, whether the signature fits, whether every block reads |
+| `carin_disc.py` | `check IMAGE --json`: what it is, which year and number, whether OpenLion made it, whether it's an exact copy |
 | `make_disc.py` | `make_disc PBF FACTORY.iso WORK OUT.iso --json [--addresses GNAF]`: the whole build, with stages and a result |
-| `carin_build.py` | Loses its command line and globals (`STORED_TILES`, `DETAIL_SHAPE_TOL`). Gains stage reports. Split it as it's touched: it's too long |
-| `pipeline.py` | Offers the cached reads the disc needs without building the iQ tables. Adds airports |
+| `carin_build.py` | Loses its command line and globals. Gains stage reports |
+| `carin_airports.py` | Airports and their terminals, from the OpenStreetMap download |
 
 **Fix first: a gap in the builder's own check** (found 31 December, measured). `carin_country.signed_blocks` looks up the address of the edition block in the root (table 0x07) at 0x30. It is in the superblock (table 0x12) at 0x30. On the 2004 and V12 discs the check therefore misses that block, and on V14 and V19 it guards an unrelated one. Every disc sent out so far keeps the block, because their signatures fit. Start with a test that changes the block and expects a refusal. Correct doc 43 too, and the test fixture in `test_carin_country.py`, which has the address in the wrong place as well. Show the owner that change to the test.
 
 **How a build runs**
 
-1. Check the factory image. Stop on an unknown layout, our own disc, or a signature that doesn't fit.
-2. Read OpenStreetMap and G-NAF, or use the cached reads. `make_card.reset_cache` throws them away when the downloads change, so the disc and card builds share one cache safely.
-3. Build to a temporary file beside the output.
-4. Check it: signature, `check_signed`, `check_lists`, `check_files`, `carin_kept`, then the rules in `carin_check` and `carin_envelope` that need only the factory image.
-5. Rename it to its final name. Nothing else ever has that name.
+1. Check what's needed is there and the disk has room (about 5.5 GB). Check the factory image: stop on an unknown disc, our own disc, or a copy that isn't exact.
+2. Read OpenStreetMap and G-NAF with the iQ build's own readers, or use what an earlier build read.
+3. Make the map in a process of its own, so its memory is handed back.
+4. Put the disc together and check it: the signature, everything it covers, the lists in the country record, every other file, New Zealand on V19, and `carin_check`.
+5. Write it as `….partial`, read it back, and give it its name. Nothing else ever has that name.
 
-**Settings the app uses:** whole country, and `--allow-overflow` on 2004, V12 and V14, where the streets don't all fit before the licensing block. Units past it (measured): 21,267 on 2004, 3,982 on V14's latest build, about 5,500 on V12's (from before the signature work). V19 has none. `--first` isn't shown to owners. It's kept in case Fresh Start 11 shows that blocks past the licence are a problem on some units.
+`carin_envelope` isn't one of the checks. Each of our V19 discs has four block sizes over the genuine disc's, and the V19 tester's does too, so it can't be a pass or fail.
+
+**What the app gets:** the whole country. On 2004, V12 and V14 the streets don't all fit before the licensing block. Those nearest Melbourne go before it and the rest past it, as on Fresh Start 11, which worked in a car. V19 has room for everything. `--states VIC,TAS` still makes a smaller disc, in case blocks past the licence are a problem on some units.
 
 **Tests:** each image kind, a cut-short image, a scrambled sector, a missing `carindb`, a disc with one signed byte changed, an unknown layout, our own disc, stopping halfway, a full disk, the same build twice giving the same bytes, Unicode in folder names. Use made-up discs from factories in the tests, as `test_carin.py` does. No VDO data goes in the repo.
+
+**Done 31 December.** `make_disc` builds a disc from the raw downloads and a factory image (measured, on the app's Python 3.12, two builds at a time):
+
+| | 2004 | V19 |
+|---|---|---|
+| Against a disc built from the same data by the code from before Phase 2 | the same, byte for byte | the same, byte for byte |
+| Time, with the downloads already read | 20 min | 22 min |
+| Reading the downloads | 4 to 5 min | |
+| Peak memory of all its processes together | 6.1 GB | 6.0 GB |
+
+The memory is what `ps` counts, which leaves out what macOS has compressed. The figures under "Time and memory" count that too, so the two can't be compared exactly. Nobody has tried it on an 8 GB computer.
+
+Full check on software 9.80, 2004 disc: 32 of 32 named trips, 22 followed (7,745 roads, none wrong), 177 of 180 random trips, 1,342 of 1,342 house numbers, all 81,657 names typed. The three trips that run out of time, the rules and the sizes are as on the disc before. Neither disc has been in a car. V12 and V14 weren't built whole (Phase 5).
+
+*Stopping it halfway* leaves no disc, no temporary file and no process running. 27 rules broken on purpose, each caught by a test.
+
+*What counts as an exact copy.* Everything from the start of the disc to the end of its last file has to be what we know that disc to have. Nothing less finds every scratch: over half of the 2004 map has no check of its own, and 25 of 40 copies with one blanked sector passed the signature and every other test. The catch: if VDO made another version of one of these four discs, it would be refused as a bad copy. We know of none. The result's `detail` says whether the signature fits, so a report would show it.
+
+*What the independent reviews found.* The first: every V19 build would have failed at its last step, because the finished disc was read in the 2004 disc's map area. The second: `carin_build` had lost the import of its search module, so every build failed halfway. The tests used stand-ins for exactly those parts. Both are fixed and have a test now. The third found nothing that touches a disc, only that a full disk or a fault of ours was blamed on a good download. **Before any long build, do a short real one:** `--states TAS` on the 2004 image takes 7 minutes and goes through every step.
+
+*Reads kept from an earlier build:* the first reference discs listed 62 airports twice, because they were made from a read of 31 December's early code. `make_disc` reads for itself and was right.
+
+**For Phase 4:** give the disc build a work folder of its own. If it shared the iQ card's, each would throw away the other's reads whenever the countries or downloads differ.
 
 **Check:** `make_disc` on the 2004 image gives a disc that passes the in-repo and emulator checks. Building twice gives the same file. Killing it halfway leaves no output.
 

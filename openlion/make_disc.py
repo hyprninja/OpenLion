@@ -15,7 +15,7 @@ The factory image can be of any kind carin_image reads. It is never written to, 
    other file is as it was, New Zealand is as it was on V19, everything in the map leads where it should.
 5. It is written as <out.iso>.partial, read back, and renamed to <out.iso>. Nothing else ever has that name.
 
-The same disc and downloads always give the same image, byte for byte.
+The same factory image and downloads always give the same image, byte for byte.
 
 With --json, prints one JSON object per line, mixed with plain log lines:
   {"event": "start", "stages": [{"id": ..., "label": ..., "weight": seconds}, ...]}
@@ -27,6 +27,7 @@ With --json, prints one JSON object per line, mixed with plain log lines:
 """
 import argparse
 import contextlib
+import errno
 import multiprocessing
 import os
 import shutil
@@ -47,15 +48,16 @@ from openlion.make_card import Failed  # noqa: E402
 # (stage, label, seconds for all of Australia on a fast computer with nothing read yet)
 STAGES = [
     ("check", "Checking your factory disc", 2),
-    ("read", "Reading roads, suburbs and places", 300),
-    ("network", "Joining up the roads", 250),
-    ("streets", "Fitting the streets onto the disc", 540),
-    ("numbers", "Adding house numbers", 170),
-    ("pois", "Adding points of interest", 40),
-    ("layout", "Laying out the disc", 220),
-    ("finish", "Writing and checking the new disc", 20),
+    ("read", "Reading roads, suburbs and places", 270),
+    ("network", "Joining up the roads", 200),
+    ("streets", "Fitting the streets onto the disc", 520),
+    ("numbers", "Adding house numbers", 195),
+    ("pois", "Adding points of interest", 50),
+    ("layout", "Laying out the disc", 280),
+    ("finish", "Writing and checking the new disc", 10),
 ]
 READS = ("roads6", "boundaries4", "pois3", "addr1")
+BAD_DOWNLOAD = ("PBF error", "failed to uncompress", "no G-NAF ADDRESS_DETAIL")      # osmium's words, and gov_addr's
 LARGEST_NEW_MAP = 200_000_000           # bytes a new image can be longer than the factory's (measured: 63 million)
 READS_ROOM = 5_000_000_000              # the reads, and on a small computer the file of where every point is
 
@@ -175,12 +177,14 @@ def _read_maps(pbf, addresses, work, plan):
 
 @contextlib.contextmanager
 def _readable(download):
-    """osmium says RuntimeError of an extract it can't read, zipfile and gov_addr these of G-NAF's zip."""
+    """Name a download that's damaged. Any other trouble while reading it, a full disk or a fault of ours, isn't its doing."""
     try:
         yield
-    except BrokenProcessPool:               # a RuntimeError too
-        raise
     except (RuntimeError, ValueError, zipfile.BadZipFile, zlib.error) as e:
+        if "Could not resize file" in str(e):       # osmium's file of where every point is
+            raise OSError(errno.ENOSPC, str(e)) from e
+        if isinstance(e, (RuntimeError, ValueError)) and not any(words in str(e) for words in BAD_DOWNLOAD):
+            raise
         raise Failed(f"{os.path.basename(download)} can't be read. Download it again.") from e
 
 
