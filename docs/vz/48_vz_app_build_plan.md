@@ -168,7 +168,7 @@ They stay outside because they need VDO's firmware or genuine discs. Paths are r
 | Full emulator checks, software 9.80 | `analysis/vz_firmware/mine/all98.sh`, `mine/whole.sh ISO NAME GENUINE CITIES`, then `mine/verdict.py NAME` |
 | Map reads on software 9.41 | `analysis/vz_firmware/mine/all941.py` |
 
-In-repo checks: `tools/carin_check.py ISO`, `tools/carin_envelope.py GENUINE ISO`, `tools/carin_research/check_rules.py`.
+In-repo checks: `openlion/carin_check.py ISO`, `tools/carin_envelope.py GENUINE ISO`, `tools/carin_research/check_rules.py`.
 
 The emulator scripts run with `venv/bin/python` from `analysis/vz_firmware`.
 

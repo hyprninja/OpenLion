@@ -140,7 +140,7 @@ index**: `next road at A`, `first shape point`, `first road`, and the node field
 hold offsets, and a node record's own position is what the road's node field points at.
 Node references legitimately land in s5 (interior nodes) or s6 (edge nodes); shape
 references land in s7 and 8/16/6-byte alignment follows the record size. Reading these
-as section indices makes the whole factory disc look broken — `tools/carin_check.py`
+as section indices makes the whole factory disc look broken — `openlion/carin_check.py`
 validates them as offsets.
 
 

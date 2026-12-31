@@ -142,7 +142,7 @@ With in-tile references decoded correctly (every one is an **absolute byte offse
 
 The corruption is therefore not in the tile record graph. The remaining difference between disc 5 and the working disc 6 is the tables the build dropped — which is what disc 7 (`--keep-factory-poi`) tests.
 
-These audits are reproducible: `python tools/carin_check.py <image>` walks every tile, grid cell and search leaf of a disc image and reports section, reference, circular-list, partner-link and range violations (exit status 1 when it finds any). It knows the reference conventions in [29](29_vz_map_disc.md#map-tile-header-table-000x03): absolute byte offsets, node refs into s5 or s6.
+These audits are reproducible: `python openlion/carin_check.py <image>` walks every tile, grid cell and search leaf of a disc image and reports section, reference, circular-list, partner-link and range violations (exit status 1 when it finds any). It knows the reference conventions in [29](29_vz_map_disc.md#map-tile-header-table-000x03): absolute byte offsets, node refs into s5 or s6.
 
 
 ### The defect: self-loop roads left their node list unclosed
@@ -156,12 +156,12 @@ the disc 5 hard lock, which came on zoom.
 `carin_write` built the links as `lst[(j + 1) % len(lst)]`. When a road's two ends meet
 at one node it occupies two entries in that node's list, and "next" from the first is
 the same record. The fix skips further entries of the same road, so the chain always
-moves to a different road and closes. `tools/carin_check.py` (below) flags the old
+moves to a different road and closes. `openlion/carin_check.py` (below) flags the old
 behaviour as `node_list_no_close` and now reports 0 on the rebuilt disc.
 
 ## Full-Australia with the fix
 
-Disc 10 (`disc10_full_au_fixed.iso`): the Geofabrik Australia extract, 2,177,471 drivable OSM roads, 1,702,375 nodes, 35,464 tiles (largest 33,495 B), factory POI layer and routing block kept, `carindb` 191,195,136 bytes, `TPD/` flush after it. `tools/carin_check.py`: **0 problems** over 74,729 units; all 50,113 zlib units round-trip identically. The pre-fix full-AU build (disc 8) carried exactly 46 `node_list_no_close` — the same defect at scale, now gone. Both disc 8 and disc 10 keep the factory geometry rule, so the expected in-car outcome is disc 9's behaviour across the whole country.
+Disc 10 (`disc10_full_au_fixed.iso`): the Geofabrik Australia extract, 2,177,471 drivable OSM roads, 1,702,375 nodes, 35,464 tiles (largest 33,495 B), factory POI layer and routing block kept, `carindb` 191,195,136 bytes, `TPD/` flush after it. `openlion/carin_check.py`: **0 problems** over 74,729 units; all 50,113 zlib units round-trip identically. The pre-fix full-AU build (disc 8) carried exactly 46 `node_list_no_close` — the same defect at scale, now gone. Both disc 8 and disc 10 keep the factory geometry rule, so the expected in-car outcome is disc 9's behaviour across the whole country.
 
 ## Appendix: the screens, as photographed
 
@@ -178,7 +178,7 @@ Transcribed from the four photos of the Melbourne test (disc 5), via OCR — kep
 
 - The C-IQ licence layer is untouched by a rebuild. `carindb`'s size is free, and `TPD/` can move as long as its directory entries follow it (disc 6).
 - `carin_build --keep-factory-poi` keeps the factory POI layer byte for byte instead of dropping it. (Table 0x04 is house numbers for the factory's own tiles, not routing; rebuilt tiles don't reference it, so it is no longer reserved.)
-- The self-loop node-list fix is mandatory; `tools/carin_check.py` is the regression gate — factory image and every build must report 0 problems.
+- The self-loop node-list fix is mandatory; `openlion/carin_check.py` is the regression gate — factory image and every build must report 0 problems.
 - Melbourne-sized builds land on the exact factory `carindb` size, so the whole disc geometry is factory-identical.
 
 ## Review (2026-11-16, later)
@@ -187,7 +187,7 @@ A pass over every disc and every change since doc 29, before the next batch.
 
 **Disc 4 tested the wrong thing.** Its directory entries for `TPD/` still point at LBA 46,943, which on that image is now zeros; the real licence bytes sit 4,096 sectors further on, where nothing points. The unit read blank licence files and rejected the disc, as it would any corrupted licence. So disc 4 says nothing about *where* `TPD/` may sit, and "`TPD/` must sit immediately after `carindb`" doesn't follow. Disc 6 is the clean geometry result: `carindb` grown to 178 MB, `TPD/` moved with its directory updated, works perfectly.
 
-**The pattern behind disc 3's rejection.** `tools/carin_check.py`-clean images, grouped by whether the unit must follow a pointer past the licensing block (the factory end of `carindb`, 0x5AF9400):
+**The pattern behind disc 3's rejection.** `openlion/carin_check.py`-clean images, grouped by whether the unit must follow a pointer past the licensing block (the factory end of `carindb`, 0x5AF9400):
 
 | Disc | Root-referenced grids past the licensing block | Units past it | In the car |
 |---|---|---|---|

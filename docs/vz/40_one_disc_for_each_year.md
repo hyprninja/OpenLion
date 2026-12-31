@@ -87,7 +87,7 @@ All 96,329 read on V14 and V19 name a listed place. Ours have none, so a message
 
 ## Checking a disc
 
-`tools/carin_check.py` and `tools/carin_research/check_rules.py` read the layout from the disc too, so they check any year's. Two limits:
+`openlion/carin_check.py` and `tools/carin_research/check_rules.py` read the layout from the disc too, so they check any year's. Two limits:
 
 - The rules can't be measured on the genuine V14: 1 in 5 of its packed street tiles spells names with
   characters the original never uses, and the unpacker doesn't know their codes. The original stays the reference.
