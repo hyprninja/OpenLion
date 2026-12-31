@@ -70,9 +70,11 @@ class Signed(unittest.TestCase):
     """The disc's DAYTON file signs these blocks, so one changed byte is one too many."""
 
     def disc(self):
-        root = bytearray(0x40)
-        struct.pack_into(">I", root, carin_country.EDITION - 8, 5 * PAGE | 1)
-        blocks = [(0x12, b"first"), (0x07, bytes(root)), (0x0B, b"index"), (0x0A, b"country"), (0x00, b"streets"),
+        # the first block leads to the edition; the same word of the root is something else, here the streets
+        first, root = bytearray(0x40), bytearray(0x40)
+        struct.pack_into(">I", first, carin_country.EDITION - 8, 5 * PAGE | 1)
+        struct.pack_into(">I", root, carin_country.EDITION - 8, 4 * PAGE | 1)
+        blocks = [(0x12, bytes(first)), (0x07, bytes(root)), (0x0B, b"index"), (0x0A, b"country"), (0x00, b"streets"),
                   (0x05, b"edition"), (0x05, b"filler"), (0x24, b"licence")]
         return b"".join(unit(k * PAGE, 1, table, body) for k, (table, body) in enumerate(blocks))
 

@@ -16,7 +16,7 @@ PLACE_INDEX, PLACES, POI_INDEX, POIS = 0x0D, 0x0C, 0x11, 0x10
 SIGNED_TABLES = frozenset([0x07, 0x0A, 0x0B, 0x12, 0x13, *range(0x1F, 0x29), 0x2A, 0x2C])
 AUSTRALIA = b"australia"
 LISTS = 0x18                    # where a country's record has the address of its lists of places
-EDITION = 0x30                  # where the root has the address of the last signed block
+EDITION = 0x30                  # where the first block has the address of the last signed one
 
 
 @dataclass(frozen=True)
@@ -69,8 +69,8 @@ class Demands:
 def signed_blocks(db):
     """{address: bytes} of every signed block of the map database."""
     units = carin.units(db)
-    root = next(u for u in units if u.table == 0x07)
-    edition = struct.unpack_from(">I", carin.decode(db, root), EDITION)[0] >> 8 << 8
+    first = next(u for u in units if u.table == 0x12)
+    edition = struct.unpack_from(">I", carin.decode(db, first), EDITION)[0] >> 8 << 8
     return {u.off: db[u.off:u.off + u.size] for u in units if u.table in SIGNED_TABLES or u.off == edition}
 
 

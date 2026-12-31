@@ -14,7 +14,7 @@ one of them 550 km, and draws at every scale up to 1,000 km. House numbers and d
 only check. V9.80 checks it after the disc is opened, in `dbq`, `ca` and `tpd`. The hash runs over, in this order:
 
 1. The start-up blocks: superblock (table 0x12), 0x13, the root (0x07), the country index (0x0B), the country record (0x0A), the
-   licensing tables 0x24 and 0x27 and, on newer discs, 0x2A and 0x2C, then the edition block the root's word at 0x30 leads to (`dbq` 0x3E7F8).
+   licensing tables 0x24 and 0x27 and, on newer discs, 0x2A and 0x2C, then the edition block the first block's (table 0x12) word at 0x30 leads to (`dbq` 0x3E7F8).
    Each is unpacked by the unit's own unpacker, which clears the packing mark at bytes 6-7, and is then **cut to its packed page length**.
 2. The bibliography file the volume label names at 0x308 (`BIBLIOGR`), which has the disc's number.
 3. `TPD/TPD3.DIC`, then each product's `INFOnn.PSC` or, on newer discs, `TPD/META_DATA.CPR`. Every bit is flipped, and a byte
