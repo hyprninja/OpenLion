@@ -133,8 +133,8 @@ class Database(unittest.TestCase):
         self.assertFalse(os.path.exists(self.out))
 
     def street(self, tags, streets):
-        self.build([(FUEL, X, Y, {"name": "Servo", **tags})], streets=streets)
-        with contextlib.closing(sqlite3.connect(self.out)) as con:
+        _, con = self.build([(FUEL, X, Y, {"name": "Servo", **tags})], streets=streets)
+        with contextlib.closing(con):  # Windows can't replace a file that's still open
             return con.execute("select (select Value from String_BaseAttributes where String_ID = Street_String_ID) "
                                "from Poi_AddressAttributes").fetchone()[0]
 
