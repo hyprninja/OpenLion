@@ -71,7 +71,7 @@ The new session should ask these before the phase that needs them. My pick comes
 | 5 | What happens with a factory year we've never seen (V13, V15 to V18)? | The app says it can't use the disc yet and offers to save a report, as it does for unknown iQ cards | Phase 3 |
 | 6 | Wording for New Zealand | "New Zealand is planned" rather than "is coming", because the only factory disc whose signed country list has New Zealand is V19. Owners of older discs may never get it | Phase 4 |
 | 7 | Credit on the disc itself? | Yes, "Map data © OpenStreetMap contributors, ODbL" in the same line of text as 3, plus the credit in the app and README. No screen on the unit shows it | Phase 2 |
-| 8 | If the disc build can't fit in 8 GB of memory? | Get it as low as it will go first. If that is still over 8 GB, ask for the measured amount in the app and README, for VY/VZ discs only, and leave iQ at 8 GB. It peaks at 19.5 GB today, so 16 GB isn't a safe promise yet | Phase 1 |
+| 8 | If the disc build can't fit in 8 GB of memory? | Get it as low as it will go first. If that is still over 8 GB, ask for the measured amount in the app and README, for VY/VZ discs only, and leave iQ at 8 GB. It peaked at 20.3 GB, and since 31 December at 7.8 GB, most of the build at 6 GB or less. That should fit, but nobody has tried it on an 8 GB computer (see "Time and memory") | Phase 1 |
 | 9 | How the two testers want to be named in the README | Ask them. The agreed wording is in the project's memory notes, and you see the final text first | Phase 6 |
 
 ---
@@ -140,7 +140,7 @@ The iQ reports are in `docs/`, the disc's in `docs/vz/`. Both have a 29 and a 30
 
 ### Code the plan touches
 
-**Engine, disc side** (`openlion/`): `carin.py` (reads images and blocks), `carin_build.py` (1,505 lines, the build and its `main`), `carin_country.py` (signed blocks), `carin_iso.py`, `carin_kept.py`, `carin_layout.py` (differences between years), `carin_net.py`, `carin_turns.py`, `carin_connect.py`, `carin_search.py`, `carin_poi.py`, `carin_numbers.py`, `carin_tile.py`, `carin_write.py`, `carin_codec_e.py`. Standard library only.
+**Engine, disc side** (`openlion/`): `carin.py` (reads images and blocks), `carin_build.py` (1,505 lines, the build and its `main`), `carin_country.py` (signed blocks), `carin_iso.py`, `carin_kept.py`, `carin_layout.py` (differences between years), `carin_net.py`, `carin_lines.py`, `carin_turns.py`, `carin_connect.py`, `carin_search.py`, `carin_poi.py`, `carin_numbers.py`, `carin_tile.py`, `carin_write.py`, `carin_codec_e.py`. Standard library only.
 
 **Engine, iQ side, to copy the pattern from:** `make_card.py` (stages, `--json`, result), `compat.py` (`--json` check), `pipeline.py` (cached map reads, `READS`), `memory.py`.
 
@@ -173,18 +173,22 @@ The emulator scripts run with `venv/bin/python` from `analysis/vz_firmware`.
 
 ### Time and memory
 
-The README promises that OpenLion works with 8 GB of memory. **The disc builder doesn't meet that yet.** Measured on 31 December with Fresh Start 11's code, on a 12-core Mac with 24 GB:
+The README promises that OpenLion works with 8 GB of memory. **The disc builder probably does now, but nobody has tried it on an 8 GB computer.** Whole country, measured on 31 December on a 12-core Mac with 24 GB. Memory is the `peak memory footprint`, which counts what macOS compressed or moved to disk:
 
-- Memory: a peak of 19.5 GB, counting what macOS compressed or moved to disk (`peak memory footprint`). At most 10.9 GB of it was in memory at once.
-- Time: 43 minutes, with a second build running for about the last 12. An earlier run of the same build took 31, also with two running. The iQ build takes about half an hour on a fast computer.
+| Disc | Before | After, Python 3.9 | After, the app's Python 3.12 |
+|---|---|---|---|
+| V19 | 20.3 GB, 33 min | 7.1 GB, 28 min | 7.8 GB, 19 min |
+| 2004 | 19.5 GB, 31 to 43 min (another build was running) | 6.8 GB, 27 min (a few savings short of the final code) | 5.8 GB, 19 min |
 
 These don't include reading OpenStreetMap and G-NAF, which the iQ pipeline does in about 3.6 GB on an 8 GB computer (README).
 
-Where to look first (inferred from the code, not measured): `main` holds the factory image and its unpacked map for the whole build, the road network keeps every road as Python objects, and house numbers and places are loaded before the search lists need them. `memory.py` shows how the iQ build plans for a small computer.
+On V19 everything but the last few seconds stays at 6.1 GB or less. At the end about 2.7 GB is memory Python is done with and hasn't handed back, while the finished disc is copied. Running the build up to there in a process of its own, as the iQ stages do, would hand it back. Not done: it's the next thing to try if an 8 GB computer struggles.
 
-Fitting an 8 GB computer means about 6 GB for the build, under a third of today's peak, so this is one of the bigger jobs. Building the country in parts looks the likeliest way (inferred from the code). If it can't be done, tell the owner (decision 8). That today's build would struggle with 16 GB is inferred, not tried.
+What saved the most: road lines packed instead of a Python object per point (`carin_lines.py`), sets of tiles never held twice (banned turns tie tiles to each other, so a discarded set stayed until `let_go`), house numbers matched a sixteenth of the street names at a time, and places looking only at roads near them.
 
-The writer of this plan reports that the measured build came out byte for byte the same as Fresh Start 11. So a change that should only save memory can be checked by comparing the files.
+**The discs are the same byte for byte** on Python 3.9, both the 2004 disc (Fresh Start 11) and V19 (the V19 tester's). Any later change that should only save memory can be checked the same way.
+
+**Python 3.12 gives a slightly different disc from 3.9, and did before this work too** (measured on Melbourne with the older code). Python 3.12 adds up decimals more exactly. On both discs 10 blocks differ: eight roads whose house numbers have no clear direction, and two places as near to one road as to another. Every test disc so far was built with 3.9, and the app runs 3.12. Compare discs built with the same version.
 
 ---
 
@@ -246,7 +250,7 @@ Two more traps the Phase 0 review found (inferred from the code, no disc built):
 
 Build the whole country on the 2004 disc from the new data. Compare it with Fresh Start 11: roads per level, places, turn bans, ferries, banned turns, the Melbourne to Mildura and Phillip Island routes. Explain every difference.
 
-**1c. Memory.** Find what takes the most, and whether it can fit an 8 GB computer. See "Time and memory" above. Test on a real 8 GB computer if someone has one.
+**1c. Memory.** Done on 31 December but for a try on an 8 GB computer, or on this Mac held to 8 GB. See "Time and memory" above.
 
 **1d. The mark on our own discs** (decisions 3 and 7). The Application Use field of the disc label is bytes 883 to 1,394 of sector 16. It's empty on all four genuine discs. The firmware we've read uses only the volume name, `CARIN` at 0xBE and the file name at 0x308 (measured in 9.41 and 9.80; 0910 not seen). Build one disc with it, run the full checks, and keep it for the next car test.
 
@@ -424,5 +428,5 @@ Could get stuck: the burner is unplugged during Burning. The burn command needs 
 - Before each commit and push, do the identity and privacy checks in the owner's global instructions. This repo is public.
 - Nothing that identifies a tester or their car goes in the repo. That includes unit serial numbers, suburbs and saved destinations.
 - VDO's maps and firmware stay out of the repo and out of releases.
-- One whole-country build at a time on this Mac, until the builder uses less memory: two would need about 39 GB, and it has 24.
+- One whole-country build at a time on this Mac when measuring time or memory. Two need about 16 GB of its 24.
 - `docs/vz/36`, `39`, `41`, `42` and `43` say what the unit reads and what is signed. Read 43 and 40 before touching the builder.
