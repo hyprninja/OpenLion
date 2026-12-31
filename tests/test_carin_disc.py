@@ -29,13 +29,14 @@ def signed_disc(db=None, about=V2004):
 
 
 class SignedByUs(test_carin_image.Folder):
-    """With the tests' own key in the place of VDO's."""
+    """With the tests' own key in the place of VDO's, and the made-up disc in the place of the 2004 one."""
 
     def setUp(self):
         super().setUp()
-        key = mock.patch.object(carin_signature, "PUBLIC_KEY", test_carin_signature.KEY)
-        key.start()
-        self.addCleanup(key.stop)
+        for patch in (mock.patch.object(carin_signature, "PUBLIC_KEY", test_carin_signature.KEY),
+                      mock.patch.dict(carin_disc.KNOWN_DISCS, {11175: carin_disc.fingerprint(signed_disc())})):
+            patch.start()
+            self.addCleanup(patch.stop)
 
 
 class Check(SignedByUs):
@@ -49,9 +50,6 @@ class Check(SignedByUs):
         img = signed_disc()
         disc = carin_disc.look(self.file("NAV_DB.iso", img))
         self.assertEqual((disc.edition.disc_id, disc.edition.name, disc.img), (11175, "original (2004)", img))
-        self.assertFalse(disc.known_copy)
-        with mock.patch.dict(carin_disc.KNOWN_MAPS, {11175: hashlib.sha256(test_carin_signature.map_db()).hexdigest()}):
-            self.assertTrue(carin_disc.look(self.file("NAV_DB.iso", img)).known_copy)
 
     def test_a_raw_image_is_the_same_disc(self):
         disc = carin_disc.look(self.file("NAV_DB.BIN", test_carin_image.raw_image(signed_disc())))
@@ -77,18 +75,31 @@ class Check(SignedByUs):
 
     def test_damaged_copies(self):
         img = signed_disc()
-        packed = test_carin.unit(0, 0x01, bytes(range(256)) * 8, codec=carin.ZLIB)
         db = test_carin_signature.map_db()
-        whole = db + test_carin.unit(len(db), 0x01, bytes(range(256)) * 8, codec=carin.ZLIB)
-        scratched = bytearray(whole)
-        scratched[len(whole) - len(packed) + 40] ^= 0xFF
         cut = bytearray(img)
         struct.pack_into("<I", cut, 16 * 2048 + 80, len(img) // 2048 + 1)
-        for what, bad in (("signed block", test_carin_signature.changed(img, b"licence")), ("a block that won't unpack", signed_disc(bytes(scratched))),
+        for what, bad in (("signed block", test_carin_signature.changed(img, b"licence")), ("no longer VDO's", signed_disc(db + bytes(2048))),
                           ("cut short", bytes(cut)), ("no signature", test_carin.iso_with([(b"BIBLIOGR", V2004), (b"TPD3.DIC", b"x"), (b"carindb", db)])),
                           ("doesn't say what it is", test_carin.iso_with([(b"carindb", db)]))):
             with self.subTest(what):
                 self.assertEqual(self.reason(bad), carin_disc.DAMAGED)
+
+    def test_a_scratch_anywhere_in_any_file(self):
+        """Most of a map has no check of its own, and the software update beside it none at all."""
+        img = signed_disc()
+        for f in carin.iso_files(img):
+            for at in range(f.lba * carin.SECTOR, f.lba * carin.SECTOR + f.size, max(1, f.size // 50)):
+                bad = bytearray(img)
+                bad[at] ^= 1
+                self.assertIn(self.reason(bytes(bad)), (carin_disc.DAMAGED, carin_disc.UNKNOWN_YEAR), f"{f.path} at {at}")
+
+    def test_a_report_says_whether_the_signature_fits(self):
+        """It does on another version of a disc, if VDO made any, and that's how we'd find out."""
+        for img, said in ((signed_disc(test_carin_signature.map_db() + bytes(2048)), "The signature fits"),
+                          (test_carin_signature.changed(signed_disc(), b"licence"), "The signature does not fit")):
+            with self.assertRaises(carin_disc.NotUsable) as refused:
+                carin_disc.look(self.file("NAV_DB.iso", img))
+            self.assertIn(said, refused.exception.detail)
 
     def test_garbage_is_never_a_crash(self):
         """A crash would be shown as OpenLion's fault, not the disc's."""
@@ -138,6 +149,26 @@ class Command(SignedByUs):
         self.assertEqual((code, said["ok"]), (1, False))
         with open(saved, "rb") as f:
             self.assertEqual(f.read(), b"something of the owner's")
+
+    def test_a_copy_is_never_saved_over_the_image_it_comes_from(self):
+        saved = os.path.join(self.folder, "copy.iso")
+        image = self.file("copy.iso.partial", signed_disc())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(carin_disc.main([image, "--json", "--save", saved]), 1)
+        with open(image, "rb") as f:
+            self.assertEqual(f.read(), signed_disc())
+
+    def test_what_went_wrong_in_plain_words(self):
+        gone = FileNotFoundError(2, "No such file or directory", "/somewhere/a.iso")
+        for trouble, said in ((MemoryError(), "ran out of memory"), (gone, "isn't there any more (a.iso)"),
+                              (OSError(28, "No space left on device"), "disk is full"),
+                              (PermissionError(13, "Permission denied", "/somewhere/a.iso"), "Check the disk"),
+                              (KeyError("raw words"), "Please report this")):
+            with self.subTest(said), mock.patch.object(carin_disc, "look", side_effect=trouble):
+                code, result = self.run_it(signed_disc())
+                self.assertEqual((code, result["ok"], result["reason"]), (1, False, "failed"))
+                self.assertIn(said, result["error"])
+                self.assertNotIn("somewhere", str(result))
 
     def test_no_home_folder_in_what_is_said(self):
         with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):

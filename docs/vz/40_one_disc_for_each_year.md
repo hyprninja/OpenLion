@@ -4,7 +4,7 @@ The builder can put its map on any of the four genuine discs in [doc 39](39_pc54
 V12 (2005), V14 (2007) and V19 (2012). It takes the layout from the disc it is given.
 
 ```sh
-python3 -m openlion.carin_build GENUINE.iso OUT.iso --roads … [--states VIC,TAS] [--allow-overflow]
+python -m openlion.make_disc australia.osm.pbf GENUINE.iso WORK_FOLDER OUT.iso --addresses G-NAF.zip [--states VIC,TAS]
 ```
 
 ## A disc describes itself

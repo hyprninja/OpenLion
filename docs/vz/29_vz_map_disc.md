@@ -232,10 +232,11 @@ The licensing tables and files are never decoded or rewritten.
 ## The rebuild (`openlion/carin_build.py`)
 
 ```
-python -m openlion.carin_build NAV_DB.iso OUT.iso --roads roads2_AU.pickle --boundaries boundaries3_AU.pickle
+python -m openlion.make_disc australia.osm.pbf NAV_DB.iso WORK_FOLDER OUT.iso --addresses G-NAF.zip
 ```
 
-It takes the OSM caches an ordinary OpenLion build leaves in its work folder. All of Australia takes about 3 minutes and 9 GB of memory.
+`make_disc.py` checks the factory disc, reads the downloads, has `carin_build` make the map, then checks the finished disc before it
+gets its name. Time and memory are in [doc 48](48_vz_app_build_plan.md).
 
 | Step | Module | What it does |
 |---|---|---|

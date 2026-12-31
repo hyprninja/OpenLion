@@ -1,7 +1,6 @@
 """Rebuild a VY/VZ map disc's road data from OpenStreetMap (CARiN carindb).
 
-  python -m openlion.carin_build NAV_DB.iso OUT.iso [--roads roads6_AU.pickle]
-         [--boundaries boundaries3_AU.pickle] [--bbox lon0 lat0 lon1 lat1]
+make_disc.py runs it: new_map makes the map from an OpenLion build's reads, and finished_disc puts it in the disc's image.
 
 Kept byte for byte from the user's disc: every file except carindb; in carindb the
 volume header, metadata, the C-IQ licensing tables and the whole background block
@@ -10,14 +9,13 @@ house-number units, the road and POI grids and the search
 tables, and the points of interest. On V19 New Zealand stays VDO's (docs/vz/44).
 See docs/vz/29_vz_map_disc.md.
 """
-import argparse
 import collections
 import copy
+import dataclasses
 import math
 import pickle
 import re
 import struct
-import sys
 import time
 import zlib
 
@@ -33,7 +31,6 @@ from .graph import shared
 from . import carin_net as cn
 from . import carin_numbers
 from . import carin_poi
-from . import carin_tile as ct
 from . import carin_turns
 from . import carin_write as cw
 
@@ -41,8 +38,6 @@ PAGE = carin.PAGE
 # no unit on the factory disc unpacks to more than 32 KB (search units reach it exactly)
 MAX_LOGICAL = 32768
 MAX_STREET_TILE = 24576         # the factory's largest street-level tile
-# store street-level tiles unpacked; for tests, because it roughly triples their size
-STORED_TILES = False
 # detail-level shape tolerance in tile steps (1 step = 64 units, about 1.3 m)
 DETAIL_SHAPE_TOL = 1.5
 EMPTY = "empty"
@@ -104,19 +99,19 @@ class Factory:
             units.append(off)
             off += self.by[off].size
             n = int(round(len(cells) ** 0.5))
-            if cell and (carin_world() // cell) ** 2 == len(cells):
+            if cell and (self.layout.world[2] // cell) ** 2 == len(cells):
                 break
         return cell, cells, units
 
-    @staticmethod
-    def square_of(lon, size):
+    def square_of(self, lon, size):
         """How many squares of a grid from its western edge this longitude is."""
-        return (round((lon + 30) / 1.8e-7) - cn.OX) // size
+        return (round((lon + 30) / 1.8e-7) - self.layout.world[0]) // size
 
     def tile_at(self, layer, x, y):
         cell, cells, _u = self.grid_cached(layer)
-        n = carin_world() // cell
-        cx, cy = (x - cn.OX) // cell, (y - cn.OY) // cell
+        west, south, size = self.layout.world
+        n = size // cell
+        cx, cy = (x - west) // cell, (y - south) // cell
         if not (0 <= cx < n and 0 <= cy < n):
             return None
         if cells[cx * n + cy] == NO_CELL:
@@ -127,7 +122,7 @@ class Factory:
         if not k:
             return None
         sn = cell // sub
-        ix, iy = (x - cn.OX - cx * cell) // sub, (y - cn.OY - cy * cell) // sub
+        ix, iy = (x - west - cx * cell) // sub, (y - south - cy * cell) // sub
         e = struct.unpack_from(">H", b, o0 + 2 * (ix * sn + iy))[0]
         return struct.unpack_from(">I", b, e)[0] if e else None
 
@@ -140,7 +135,8 @@ class Factory:
         """deg*1e5 box around every street-level grid cell that holds tiles, but for other countries' (the factory's
         map area: no Christmas, Norfolk or Lord Howe Island)."""
         cell, cells, _u = self.grid_cached(0)
-        n = carin_world() // cell
+        west, south, size = self.layout.world
+        n = size // cell
         xs, ys = [], []
         others = kept.squares.get(0, ())
         for i, a in enumerate(cells):
@@ -151,8 +147,8 @@ class Factory:
                 xs.append(i // n)
                 ys.append(i % n)
         to5 = lambda x, y: (round((x * 1.8e-7 - 30) * 1e5), round(y * 1.8e-7 * 1e5))
-        lo = to5(cn.OX + min(xs) * cell, cn.OY + min(ys) * cell)
-        hi = to5(cn.OX + (max(xs) + 1) * cell, cn.OY + (max(ys) + 1) * cell)
+        lo = to5(west + min(xs) * cell, south + min(ys) * cell)
+        hi = to5(west + (max(xs) + 1) * cell, south + (max(ys) + 1) * cell)
         return lo + hi
 
     def background_start(self):
@@ -169,37 +165,6 @@ class Factory:
                     for t in struct.unpack_from(f">{k}I", b, o1):
                         lo = min(lo, (t >> 8) << 8)
         return lo
-
-    def span(self, tables, roots=()):
-        """(lo, hi) extent of every unit of the given tables, plus the 0x08/0x09
-        grid-and-cell chains reachable from the root entries in `roots`."""
-        lo = hi = None
-        def add(o, s):
-            nonlocal lo, hi
-            lo = o if lo is None else min(lo, o)
-            hi = s if hi is None else max(hi, s)
-        for u in self.units:
-            if u.table in tables:
-                add(u.off, u.off + u.size)
-        cells = []
-        for i in roots:
-            a = self.layer(i)[0]
-            off = (a >> 8) << 8
-            while off in self.by and self.by[off].table == 0x08:
-                add(off, off + self.by[off].size)
-                b = self.raw(off)
-                s, c = struct.unpack_from(">HH", b, 8)
-                cells += struct.unpack_from(f">{c}I", b, s)
-                off += self.by[off].size
-        for ca in set(cells):
-            u = self.by.get((ca >> 8) << 8)
-            if u and u.table == 0x09:
-                add(u.off, u.off + u.size)
-        return (lo, hi)
-
-
-def carin_world():
-    return cn.WORLD
 
 
 # ---- grids ------------------------------------------------------------------
@@ -1168,8 +1133,8 @@ class TileUnit:
         self.rec, self.net = rec, net
         self.key = rec.key
         self.table = rec.level.table
-        self.street = rec.level.detail and not STORED_TILES
-        self.compress = not (STORED_TILES and rec.level.detail)
+        self.street = rec.level.detail
+        self.compress = True
 
     def size_bytes(self):
         return self.rec.size_bytes
@@ -1309,9 +1274,8 @@ def street_junctions(net, tiles):
     return kinds
 
 
-def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=None, airports=(frozenset(), ()),
-             addresses=()):
-    """poi_cache, addresses: the files, read when they're needed and not kept."""
+def build_db(factory, net, labels, kept, sources, states, stage):
+    """-> (units, {root entry: its grid units}, tiles, poi_links for the search, what is on the disc)."""
     levels, tiles, node_levels = build_levels(net, labels, factory)
     excl = isolated_roads(tiles)
     for _pass in range(6):
@@ -1331,8 +1295,11 @@ def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=
             break
     for rec in tiles.values():
         rec.prepare(net, labels, node_levels)
-    if addresses:
-        found = carin_numbers.number(net, tiles, *addresses, read=read_cache)
+    contents = {"roads": len(levels[6].on_disc), "house_numbers": 0}
+    if sources.addresses:
+        stage("numbers")
+        found = carin_numbers.number(net, tiles, *sources.addresses, read=read_cache)
+        contents["house_numbers"] = found["addresses: matched"]
         log("house numbers: " + ", ".join(f"{k} {v:,}" for k, v in sorted(found.items())))
     # boundary node offsets, for the partner pointers
     boff = {}
@@ -1387,28 +1354,21 @@ def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=
         g, cells = factory.grid_of(num, lv.root_entry, lv.cell, [k for k in tiles if k[0] == num])
         grids[lv.root_entry] = g
         units += g + cells
-    # POI layer: every cell empty (or, with keep_poi, the factory's own POI layer
-    # is preserved byte for byte and root entry 1 keeps the factory address)
-    poi_links = {}
-    if poi_cache is not None:
-        lv = levels[6]
-        poi_cell = factory.grid_cached(1)[0]
-        pu, ptiles, poi_links, report = carin_poi.build(
-            net, tiles, lambda seg: seg in lv.on_disc, lambda seg: lv.chain_of[seg], labels.point,
-            states, read_cache(poi_cache), poi_cell, airports, progress=log,
-            header=factory.layout.header, kinds=factory.layout.kinds, wanted=factory.demands.lists,
-            room=kept.room(factory.demands.lists[0][1].address), under=kept.without_ours(factory, factory.demands.lists[0][1].address))
-        log("POIs: " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
-        g, cells = factory.grid_of("poi", 1, poi_cell, ptiles)
-        grids[1] = g
-        units += pu + g + cells
-    elif not keep_poi:
-        poi_cell = factory.grid_cached(1)[0]
-        g, cells = factory.grid_of("poi", 1, poi_cell, [])
-        grids[1] = g
-        units += g + cells
-    build_db.poi_links = poi_links
-    return units, grids, tiles
+    stage("pois")
+    poi_cell = factory.grid_cached(1)[0]
+    nationwide = factory.demands.lists[0][1].address
+    lv = levels[6]
+    pu, ptiles, poi_links, report = carin_poi.build(
+        net, tiles, lambda seg: seg in lv.on_disc, lambda seg: lv.chain_of[seg], labels.point,
+        states, read_cache(sources.pois), poi_cell, sources.airports, progress=log,
+        header=factory.layout.header, kinds=factory.layout.kinds, wanted=factory.demands.lists,
+        room=kept.room(nationwide), under=kept.without_ours(factory, nationwide))
+    log("POIs: " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
+    g, cells = factory.grid_of("poi", 1, poi_cell, ptiles)
+    grids[1] = g
+    units += pu + g + cells
+    contents["places"] = report["written"]
+    return units, grids, tiles, poi_links, contents
 
 
 def patch_root(factory, db, grids):
@@ -1449,85 +1409,43 @@ def nearest_first(spot):
     return order
 
 
-MAP_RELEASES = (27, 32, 34)     # the layouts of the 2004 disc, V12, and V14 and V19: those the builder knows
+@dataclasses.dataclass(frozen=True)
+class Sources:
+    """What a map is made from. All but the airports are files of an OpenLion build (pipeline.READS), read when they're
+    needed and not kept."""
+    roads: str
+    boundaries: str
+    pois: str
+    airports: tuple             # carin_airports.read's
+    addresses: tuple = ()       # OSM's house numbers and G-NAF's, for the streets OSM has none on
 
 
-def main(argv=None):
-    global STORED_TILES, DETAIL_SHAPE_TOL
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    ap.add_argument("iso")
-    ap.add_argument("out")
-    ap.add_argument("--roads", required=True, help="roads6_AU.pickle from an OpenLion build: roads, "
-                    "car ferries and banned turns")
-    ap.add_argument("--boundaries", help="boundaries3_AU.pickle (suburb and state names)")
-    ap.add_argument("--bbox", nargs=4, type=float, help="lon0 lat0 lon1 lat1 (test builds)")
-    ap.add_argument("--db-only", action="store_true", help="write carindb instead of an ISO")
-    ap.add_argument("--keep-factory-poi", action="store_true",
-                    help="keep the factory POI layer (0x06/0x10/0x11) byte for byte at its "
-                         "factory offset, instead of an empty POI layer")
-    ap.add_argument("--pois", help="pois3_AU.pickle from an OpenLion build: current OSM POIs "
-                    "replace the factory ones (each linked to the road it sits on)")
-    ap.add_argument("--addresses", nargs="+", default=(), help="house numbers from an OpenLion build: "
-                    "addr1_AU.pickle and, for the streets OSM has none on, gnaf1_AU.pickle")
-    ap.add_argument("--airports", help="major airports and their terminals from tools/carin_research/"
-                    "extract_airports.py; without them most are too far from a road to be kept")
-    ap.add_argument("--states", help="state disc: full street detail only for these states, "
-                    "e.g. VIC or VIC,TAS (needs --boundaries); major roads stay national")
-    ap.add_argument("--stored-tiles", action="store_true",
-                    help="store street-level tiles unpacked")
-    ap.add_argument("--detail-tol", type=float, default=DETAIL_SHAPE_TOL,
-                    help="detail shape tolerance in tile steps of about 1.3 m (default %(default)s)")
-    ap.add_argument("--allow-overflow", action="store_true",
-                    help="let units go past the licensing block when the map doesn't fit "
-                         "before it. V9.80 reads there; no disc that did this has had a good signature in the car")
-    ap.add_argument("--first", nargs=2, type=float, metavar=("LON", "LAT"),
-                    help="with --allow-overflow: the streets nearest here go before the licensing block")
-    a = ap.parse_args(argv)
-    if a.first and not a.allow_overflow:
-        ap.error("--first needs --allow-overflow")
-    STORED_TILES, DETAIL_SHAPE_TOL = a.stored_tiles, a.detail_tol
-    img = open(a.iso, "rb").read()
-    base = carin.edition(img)
-    if base.map_release not in MAP_RELEASES:
-        raise SystemExit(f"this disc ({base.name}) has map release {base.map_release}. "
-                         f"The builder knows {', '.join(map(str, MAP_RELEASES))}.")
-    factory = Factory(carin.read_db(img)[1])
-    if carin_poi.is_ours(factory.db):
-        raise SystemExit("OpenLion made this disc. Build from the original disc instead.")
-    del img                                 # not needed until the map is ready
+@dataclasses.dataclass(frozen=True)
+class NewMap:
+    db: bytes
+    contents: dict              # {"roads", "house_numbers", "places"}: how many, for the owner
+
+
+def new_map(factory, sources, states=None, first=None, stage=lambda name: None):
+    """A new map for a disc. states: full street detail only for these, e.g. {"victoria"}; major roads stay national.
+    first: (longitude, latitude), for a map too big for the room before the licensing block: the streets nearest here go
+    before it and the rest past it. Without it, everything has to fit. stage: called with "network", "streets", "numbers",
+    "pois" and "layout" as each starts."""
+    stage("network")
     cn.use_world(factory.layout.world, factory.street_cell())
-    log(f"base disc: {base.name}, map release {base.map_release}")
-    new, over, kept = new_map(a, factory)       # the roads and tiles are gone before the disc's copies are made
-    log(f"carindb: {len(new):,} bytes ({len(factory.db):,} before); {over:,} units past the licensing block")
-    if not carin_poi.is_ours(new):
-        log("OpenLion HQ isn't on this disc: OpenLion won't know it as its own")
-    if over and not a.allow_overflow:
-        raise SystemExit(f"{over:,} units don't fit before the licensing block. Shrink the build, or pass --allow-overflow.")
-    disc = finished_disc(open(a.iso, "rb").read(), factory, kept, new)
-    log("everything the disc's signature covers is unchanged")
-    open(a.out, "wb").write(new if a.db_only else disc)
-    log(f"wrote {a.out}")
-    return 0
-
-
-def new_map(a, factory):
-    """The carindb main's options ask for, how many of its units are past the licensing block, and what it keeps of the
-    original's (carin_kept.Kept)."""
     log("reading OSM roads")
-    c = pickle.load(open(a.roads, "rb"))
-    bbox = tuple(int(v * 1e5) for v in a.bbox) if a.bbox else None
+    c = read_cache(sources.roads)
     kept = carin_kept.Kept.of(factory)
     if kept.units:
         log(f"another country's map stays as it is: {len(kept.units):,} units")
     coverage = factory.coverage(kept)
     log(f"factory map area: {coverage[0] / 1e5:.2f}..{coverage[2] / 1e5:.2f} E, "
         f"{coverage[1] / 1e5:.2f}..{coverage[3] / 1e5:.2f}")
-    boundaries = pickle.load(open(a.boundaries, "rb")) if a.boundaries else None
-    states = {STATES[x.strip().upper()] for x in a.states.split(",")} if a.states else None
+    boundaries = read_cache(sources.boundaries)
     leave_out_driveways(c)
     lanes = lanes_near(c.ways, boundaries, states)
     restrictions = carin_turns.signs(c.restrictions)
-    net = cn.build_net(c.ways, bbox, progress=log, coverage=coverage, lanes=lanes,
+    net = cn.build_net(c.ways, None, progress=log, coverage=coverage, lanes=lanes,
                        via=carin_turns.via_nodes(restrictions), consume=True)
     del c, lanes
     net.bans = carin_turns.for_disc(net, restrictions, log)
@@ -1535,20 +1453,12 @@ def new_map(a, factory):
     labels = make_labels(net, boundaries)
     join_up(net, labels, states)
     forget_lanes(net)
-    if a.pois and a.keep_factory_poi:
-        raise SystemExit("--pois replaces the factory POIs; don't combine it with --keep-factory-poi")
-    if not (a.pois or a.keep_factory_poi):
-        raise SystemExit("--pois or --keep-factory-poi is needed: the disc's signed country record speaks of places")
-    units, grids, tiles = build_db(factory, net, labels, kept, keep_poi=a.keep_factory_poi, states=states,
-                                   poi_cache=a.pois,
-                                   airports=pickle.load(open(a.airports, "rb")) if a.airports else (frozenset(), ()),
-                                   addresses=a.addresses)
-    from . import carin_search
-    units += carin_search.build(factory, net, tiles, labels, kept, build_db.poi_links, log)
+    stage("streets")
+    units, grids, tiles, poi_links, contents = build_db(factory, net, labels, kept, sources, states, stage)
+    units += carin_search.build(factory, net, tiles, labels, kept, poi_links, log)
+    stage("layout")
     pinned = [g for gs in grids.values() for g in gs]
-    order = OVERFLOW_ORDER if a.allow_overflow else DISC_ORDER
-    units = pinned + sorted((u for u in units if u.table != 0x08),
-                            key=nearest_first(a.first) if a.first else lambda u: disc_order(u, order))
+    units = pinned + sorted((u for u in units if u.table != 0x08), key=nearest_first(first) if first else disc_order)
     # every grid at its factory address, in its factory slot sizes, stored like the
     # factory's: then the root is the factory's own, and the unit never has to find a
     # grid's later units anywhere a factory disc doesn't put them (docs/vz/30)
@@ -1562,20 +1472,14 @@ def new_map(a, factory):
             g.kept = kept.squares.get(entry, {})
     fixed = [(factory.background_start(), len(factory.db))]
     fixed += kept.spans(factory, {u.pin[0] for u in units if getattr(u, "pin", None)})
-    if a.keep_factory_poi:
-        poi = factory.span({0x06, 0x10, 0x11}, roots=(1,))
-        fixed += [poi]
-        # the factory 0x04 units are house numbers for the factory's own detail tiles;
-        # rebuilt tiles carry house-number address 0, so nothing reads them: not kept
-        log(f"keeping factory POI layer {poi[0]:#x}..{poi[1]:#x}")
     fixed.sort()
     log(f"laying out {len(units):,} units; fixed block from {fixed[0][0]:#x}")
     new, place = assemble(factory, units, fixed, factory.layout.start)
     grid_addr = {e: [(place[g.key][0] >> 8) << 8 | place[g.key][1] for g in gs] for e, gs in grids.items()}
     new[slice(factory.layout.root, factory.layout.country_index)] = patch_root(factory, new, grid_addr)
     let_go(tiles)
-    return new, sum(1 for pos, _p in place.values() if pos >= len(factory.db)), kept
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    past = sum(1 for pos, _p in place.values() if pos >= len(factory.db))
+    log(f"carindb: {len(new):,} bytes ({len(factory.db):,} before); {past:,} units past the licensing block")
+    if past and not first:
+        raise RuntimeError(f"{past:,} units don't fit before the licensing block")
+    return NewMap(bytes(new), contents)

@@ -10,7 +10,6 @@ disc.
 | `check_codec_e.py` | Runs `openlion/carin_codec_e.py` over every codec 0x0E street tile and checks the result (doc 33): 5,950 of 5,950 pass the structure, name-tail and string checks |
 | `check_rules.py` | Runs every rule the factory disc follows (docs 31-34) over any disc, factory or rebuilt, side by side: `python check_rules.py FACTORY.iso BUILT.iso` |
 | `check_plain.py` | Unpacks every codec 0x0E street tile to plain bytes (`carin_codec_e.to_plain`), checks the round trip through `carin_tile`, and runs the street rules of docs 31-32 on the town tiles |
-| `extract_airports.py` | Major airports and their terminals from an OSM extract, for `carin_build --airports` (doc 34) |
 | `codec_e_strings.py` | Prints a codec 0x0E tile's string block (fragment dictionary, coded bits, string offsets). Holds the tokenizer and prefix-code solver used while the string code was being worked out |
 
 ```

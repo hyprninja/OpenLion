@@ -107,7 +107,7 @@ Agree these with the owner before writing tests. Each needs a test that has been
 7. OpenLion never builds from a disc it made, when it can tell.
 8. An unknown layout stops the workflow before any download.
 9. The steps in the list always belong to the kind of source chosen. Nothing chosen for one kind carries into the other.
-10. An iQ build gives the same card as before this work, for the same inputs.
+10. Nothing done for the VY/VZ disc affects the iQ card.
 11. A `state.json` from an earlier OpenLion still loads, and its saved iQ copy and build are still offered.
 12. The app never writes to a disc that isn't blank.
 13. Errors say what failed and what to do next, and the log and report hold no user name or home folder path.
@@ -292,6 +292,8 @@ The three random trips that run out of time are the same on both, and are the th
 
 ### Phase 2. The engine
 
+The owner's limits for this phase (31 December): it's about the disc side only, and **the map is locked**. Any fix to the map that turns up is noted under "Fixes to come back to" and not made.
+
 The app talks to the engine in commands that print one JSON object per line. Follow `make_card.py` and `compat.py`.
 
 **New or changed**
@@ -320,6 +322,16 @@ The app talks to the engine in commands that print one JSON object per line. Fol
 **Tests:** each image kind, a cut-short image, a scrambled sector, a missing `carindb`, a disc with one signed byte changed, an unknown layout, our own disc, stopping halfway, a full disk, the same build twice giving the same bytes, Unicode in folder names. Use made-up discs from factories in the tests, as `test_carin.py` does. No VDO data goes in the repo.
 
 **Check:** `make_disc` on the 2004 image gives a disc that passes the in-repo and emulator checks. Building twice gives the same file. Killing it halfway leaves no output.
+
+#### Fixes to come back to
+
+Found in Phase 2, not made, because the map is locked.
+
+| What | Where | What it would change |
+|---|---|---|
+| 41 driveways with names like "… Access Road" are on the disc as streets | `is_street_name` in `carin_build.py` | They'd come off, or lose their names |
+| Three banned turns count as all day though they aren't. One is mapped twice, all day and with hours (20361069). Two give their hours only in a mapper's note | OpenStreetMap itself, or `restriction_hours` | Those turns would be allowed |
+| One ban that doesn't apply to some vehicles at some hours (`except:conditional`, 17811815) isn't read as such | `restriction_hours` | That turn |
 
 ### Phase 3. Factory Maps and the left-hand list
 

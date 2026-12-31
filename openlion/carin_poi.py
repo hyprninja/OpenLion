@@ -164,7 +164,7 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
            kinds=carin_layout.ORIGINAL.kinds):
     """pois: the read cache. on_disc(seg) -> True if the road is in the street level.
     point_labels(x5, y5) -> (suburb, state). airports: (names of the major ones, terminals as
-    (x5, y5, size)) from tools/carin_research/extract_airports.py. kinds: those the disc has. Returns [Poi]."""
+    (x5, y5, size)) from carin_airports.read. kinds: those the disc has. Returns [Poi]."""
     major, terminals = airports
     placed = set()                  # major airports already on the disc (some are mapped twice)
     brands = well_known(pois)

@@ -111,7 +111,7 @@ Presumably the unit uses it to announce one turn rather than two. That is a gues
 drop-off roads of Melbourne Airport and freeway service centres such as Peninsula Link southbound
 at Baxter. `join_streets` takes those it needs.
 
-`extract_airports.py` now reads terminals mapped as several outlines (Brisbane, Sydney T1,
+The airport reader (now `carin_airports.py`) reads terminals mapped as several outlines (Brisbane, Sydney T1,
 Cairns, Perth).
 
 ## Still different from the original
@@ -141,13 +141,11 @@ are the original's, byte for byte, except the disc's own ID, which builds no lon
 has been in a car. (The `fresh_start_2` discs are earlier builds with the original's disc ID: not for burning.)
 
 ```
-python -m openlion.carin_build ORIGINAL.iso OUT.iso --states VIC,TAS --roads roads6_AU.pickle \
-  --boundaries boundaries4_AU.pickle --pois pois3_AU.pickle --addresses addr1_AU.pickle gnaf1_AU.pickle \
-  --airports airports.pickle
+python -m openlion.make_disc australia.osm.pbf ORIGINAL.iso WORK_FOLDER OUT.iso --addresses G-NAF.zip --states VIC,TAS
 ```
 
-All but the airports come from an OpenLion build; those come from `extract_airports.py`. Until 31 December 2026
-ferries, turn restrictions and car park lanes had scripts of their own too ([doc 48](48_vz_app_build_plan.md), 1b).
+`make_disc.py` reads the downloads itself, and can use what an iQ card's build has read. Until 31 December 2026 ferries,
+turn restrictions, car park lanes and airports each had a script of their own ([doc 48](48_vz_app_build_plan.md)).
 
 **Streets left out.** Every tile of the original has a neighbour, so roads with nothing around
 them are left off: Rottnest Island, Bulwer and Cowan Cowan on Moreton Island, Tjirrkarli, Watarru

@@ -1673,6 +1673,13 @@ class LaterLayout(unittest.TestCase):
             factory.layer = lambda i: (address, 0, 0)
             self.assertEqual(factory.grid_pages(0), pages)
 
+    def test_a_disc_is_read_in_its_own_world(self):
+        """Not in the one a build has switched to: the finished disc is checked by a process that hasn't."""
+        factory = cb.Factory.__new__(cb.Factory)
+        for west in (0x23C31000, 0x2A518800):       # V19's and the 2004 disc's
+            factory.layout = types.SimpleNamespace(world=(west, 0, 0x28000000))
+            self.assertEqual(factory.square_of(160, 0x8000), (round(190 / 1.8e-7) - west) // 0x8000)
+
     def test_tiles_are_halves_of_the_grid_cell(self):
         self.assertEqual([cb.biggest_tile(cell, 0x300000) for cell in (0x140000, 0x300000, 0xA00000, 0x1800000)],
                          [0x140000, 0x300000, 0x280000, 0x300000])
