@@ -20,7 +20,7 @@ The same factory image and downloads always give the same image, byte for byte.
 With --json, prints one JSON object per line, mixed with plain log lines:
   {"event": "start", "stages": [{"id": ..., "label": ..., "weight": seconds}, ...]}
   {"event": "stage", "stage": id}
-  {"event": "result", "ok": true, "bytes": n, "sha256": ..., "name": ..., "disc_id": n,
+  {"event": "result", "ok": true, "bytes": n, "sha256": ..., "name": ..., "disc_id": n, "warning": carin_disc's or null,
    "contents": {"roads": n, "house_numbers": n, "places": n}}
   {"event": "result", "ok": false, "stage": failed stage, or null if it isn't known (then it's the last one said),
    "error": for the owner, "error_type": ..., "reason": carin_disc's or null, "detail": ..., "traceback": ... or null}
@@ -64,7 +64,7 @@ READS_ROOM = 5_000_000_000              # the reads, and on a small computer the
 # Where the streets don't all fit before the disc's licensing block, those nearest here go first and the rest go past it.
 # The disc that worked in a car was laid out this way.
 MELBOURNE = (144.963, -37.814)
-ALL_FITS = {21373}                      # disc numbers: V19 has room for everything
+ALL_FITS = {21373}                      # disc numbers: V19 has room for everything. Not known of a version we haven't seen
 
 
 class StageFailed(Exception):
@@ -103,6 +103,8 @@ def run(pbf, factory, work, out, addresses=None, as_json=False, memory_mode=None
         os.makedirs(work, exist_ok=True)
         _need_room(work, out, len(disc.img))
         print(f"factory disc: {disc.edition.name}, map release {disc.edition.map_release}", flush=True)
+        if disc.warning:
+            print(disc.warning, flush=True)
 
         o.start_stage("read")
         if make_card.reset_cache(pipeline.inputs_of(pbf), work, None, addresses):
@@ -122,7 +124,7 @@ def run(pbf, factory, work, out, addresses=None, as_json=False, memory_mode=None
         finished = _finished(disc.img, new.db)
         carin_disc.save_new(out, finished)
         o.emit("result", ok=True, bytes=len(finished), sha256=carin_disc.sha256(finished), name=disc.edition.name,
-               disc_id=disc.edition.disc_id, contents=new.contents)
+               disc_id=disc.edition.disc_id, warning=disc.warning, contents=new.contents)
         if not as_json:
             print(f"done: {len(finished) / 1e6:.0f} MB")
         return 0

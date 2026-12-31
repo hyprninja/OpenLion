@@ -20,14 +20,16 @@ import test_carin_disc  # noqa: E402
 import test_carin_signature  # noqa: E402
 
 READ_MAPS = make_disc._read_maps
+REAL_FACTORY, REAL_PROBLEMS = carin_build.Factory, carin_check.problems
 CONTENTS = {"roads": 3, "house_numbers": 2, "places": 1}
 
 
 def new_streets(db):
     """The map with other streets, longer than before."""
     out = bytearray(db)
-    at = db.index(b"streets")
-    out[at:at + 7] = b"avenues"
+    at = db.find(b"streets")
+    if at >= 0:
+        out[at:at + 7] = b"avenues"
     return bytes(out) + test_carin.unit(len(db), 0x00, b"more avenues")
 
 
@@ -105,7 +107,20 @@ class Finished(Build):
     def test_streets_go_past_the_licence_only_on_the_discs_they_do_not_fit_on(self):
         self.build()
         self.assertEqual(self.first, make_disc.MELBOURNE)
-        self.assertEqual({number for number in carin_disc.KNOWN_DISCS if make_disc.streets_first(number)}, {11175, 15210, 19408})
+        unseen = 17000
+        self.assertEqual({number for number in (*carin_disc.KNOWN_DISCS, unseen) if make_disc.streets_first(number)}, {11175, 15210, 19408, unseen})
+
+    def test_a_version_we_have_not_seen_is_built_with_its_warning(self):
+        self.assertIsNone(self.build()[1][-1]["warning"])
+        os.remove(self.out)
+        self.factory = test_carin_disc.signed_disc(test_carin_disc.whole_map(), test_carin_disc.UNSEEN)
+        self.image = self.file("NAV_DB.iso", self.factory)
+        same = carin_build.NewMap(test_carin_disc.whole_map(), CONTENTS)
+        with mock.patch.object(carin_build, "Factory", REAL_FACTORY), mock.patch.object(carin_check, "problems", REAL_PROBLEMS), \
+             mock.patch.object(carin_build, "new_map", return_value=same):
+            result = self.build()[1][-1]
+        self.assertTrue(result["ok"], result)
+        self.assertIn("nobody has tried it", result["warning"])
 
     def test_a_leftover_of_a_stopped_build_is_cleared(self):
         for trouble in (RuntimeError("this one fails too"), None):
@@ -139,7 +154,8 @@ class RefusedBeforeBuilding(Build):
     def test_discs_that_cannot_be_used(self):
         db = test_carin_signature.map_db()
         ours = db + test_carin.unit(len(db), 0x10, b"\0openlion hq\0")
-        for reason, img in ((carin_disc.UNKNOWN_YEAR, test_carin_disc.signed_disc(about=b"CD-ID  9\rDB-CA-REL  40\rBSW-CA-REL 1\r")),
+        bigger = {**test_carin_disc.ORDINARY, 0x03: 12}
+        for reason, img in ((carin_disc.UNKNOWN_LAYOUT, test_carin_disc.signed_disc(test_carin_disc.whole_map(bigger), test_carin_disc.UNSEEN)),
                             (carin_disc.OURS, test_carin_disc.signed_disc(ours)), (carin_disc.NOT_A_MAP_DISC, b"photos" * 9000),
                             (carin_disc.DAMAGED, test_carin_signature.changed(self.factory, b"licence"))):
             with self.subTest(reason):
@@ -170,13 +186,6 @@ class RefusedBeforeBuilding(Build):
     def test_a_factory_image_with_the_name_of_a_leftover(self):
         self.image = self.file("NAV_DB new.iso.partial", self.factory)
         self.assertIn("Choose another name", self.refused()["error"])
-
-    def test_a_disc_openlion_made_before_it_marked_them(self):
-        self.build()
-        with open(self.out, "rb") as f:
-            self.other_disc(f.read())
-        os.remove(self.out)
-        self.assertEqual(self.refused()["reason"], carin_disc.DAMAGED)
 
     def test_too_little_room_on_the_disk(self):
         with mock.patch.object(make_disc.shutil, "disk_usage", return_value=mock.Mock(free=50_000_000)):

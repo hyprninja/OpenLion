@@ -1,5 +1,6 @@
 """What OpenLion says of a disc image before it will build from it (carin_disc.py)."""
 import contextlib
+import dataclasses
 import hashlib
 import io
 import json
@@ -11,13 +12,44 @@ import unittest
 from unittest import mock
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-from openlion import carin, carin_disc, carin_signature  # noqa: E402
+from openlion import carin, carin_disc, carin_layout, carin_signature  # noqa: E402
 import test_carin  # noqa: E402
+import test_carin_check  # noqa: E402
+import test_carin_country  # noqa: E402
 import test_carin_image  # noqa: E402
 import test_carin_poi  # noqa: E402
 import test_carin_signature  # noqa: E402
 
 V2004 = b"CD-ID  11175\rDB-CA-REL  27\rBSW-CA-REL 10\r\n"
+UNSEEN = b"CD-ID  17000\rDB-CA-REL  33\rBSW-CA-REL 11\r\n"
+PAGE = carin.PAGE
+ORDINARY = {carin_layout.LAYER: 24, carin_layout.PLACE: 20, carin_layout.COUNTRY: 44, carin_layout.SEARCH_HEADER: 40,
+            carin_layout.STREET: 4, carin_layout.TRAFFIC_PLACE: 56, 0x03: 8, 0x17: 318}
+
+
+def whole_map(sizes=ORDINARY, country=b"australia", place_table=0x0C, dead_ends=0):
+    """A small map that is complete enough to be followed: it says how it's laid out, a country leads to its places, and
+    the root to a grid. dead_ends: entries of a street index that lead nowhere."""
+    def words(at, *values, form="H"):
+        return at, struct.pack(f">{len(values)}{form}", *values)
+
+    def body(*parts, size=PAGE - 8):
+        raw = bytearray(size)
+        for at, content in parts:
+            raw[at - 8:at - 8 + len(content)] = content
+        return bytes(raw)
+    at = {table: k * PAGE for k, table in enumerate((0x12, 0x13, 0x00, None, 0x07, 0x0B, 0x05, 0x0A, 0x24, 0x27, 0x0D, 0x0C, 0x08, 0x0F, 0x15))}
+    layout = dataclasses.replace(carin_layout.ORIGINAL, header=sizes[carin_layout.SEARCH_HEADER], country_size=sizes[carin_layout.COUNTRY])
+    first = body(words(0x24, 0x40, 1), words(0x28, 0x50, len(sizes)), words(0x30, at[0x05] | 1, form="I"),
+                 *(words(0x50 + 4 * k, *record) for k, record in enumerate(sizes.items())))
+    record = test_carin_country.country_record(layout, (at[0x0D] | 1, 12, 1), []).replace(b"australia", country)
+    blocks = {
+        0x12: first, 0x13: b"second", 0x00: bytes(test_carin_check.tile()), 0x05: b"edition", 0x0B: b"index", 0x0A: record[8:],
+        0x07: body(words(0x10, at[0x08] | 1, form="I"), words(0x14, 0, 0, 0x10000, 0x10000, form="i")), 0x24: b"licence", 0x27: b"more",
+        0x0D: body(words(12, at[place_table] | 1, form="I"), (16, b"a\1"), words(18, 0x40, 1)), 0x0C: b"\0", 0x08: body(words(8, 16, 0)),
+        0x0F: body(words(8, 12, dead_ends), *((12 + 12 * k, struct.pack(">IBBHH", 1, 65, 1, 0, 1)) for k in range(dead_ends))),
+        0x15: b"countryside" * 600}
+    return b"".join(test_carin.unit(at[table], table, content) for table, content in sorted(blocks.items(), key=lambda b: at[b[0]]))
 
 
 def signed_disc(db=None, about=V2004):
@@ -50,6 +82,7 @@ class Check(SignedByUs):
         img = signed_disc()
         disc = carin_disc.look(self.file("NAV_DB.iso", img))
         self.assertEqual((disc.edition.disc_id, disc.edition.name, disc.img), (11175, "original (2004)", img))
+        self.assertIsNone(disc.warning)
 
     def test_a_raw_image_is_the_same_disc(self):
         disc = carin_disc.look(self.file("NAV_DB.BIN", test_carin_image.raw_image(signed_disc())))
@@ -59,51 +92,44 @@ class Check(SignedByUs):
         self.assertEqual(self.reason(b"holiday snaps" * 9000), carin_disc.NOT_A_MAP_DISC)
         self.assertEqual(self.reason(test_carin.iso_with([(b"SONGS", b"la la")])), carin_disc.NOT_A_MAP_DISC)
 
-    def test_a_year_we_have_never_seen(self):
-        for about in (b"CD-ID  999\rDB-CA-REL  27\rBSW-CA-REL 10\r", b"CD-ID  11175\rDB-CA-REL  36\rBSW-CA-REL 10\r"):
-            self.assertEqual(self.reason(signed_disc(about=about)), carin_disc.UNKNOWN_YEAR)
-
-    def test_an_unknown_year_is_told_before_its_map_is_read(self):
-        with mock.patch.object(carin, "units", side_effect=AssertionError("read the map")):
-            self.assertEqual(self.reason(test_carin.iso_with([(b"BIBLIOGR", b"CD-ID  9\rDB-CA-REL  40\rBSW-CA-REL 1\r"),
-                                                              (b"carindb", b"another layout" * 100)])), carin_disc.UNKNOWN_YEAR)
-
     def test_a_disc_openlion_made(self):
         ours = test_carin_signature.map_db()
         place = test_carin.unit(len(ours), 0x10, b"\0" * 8 + test_carin_poi.carin_poi.HQ[3]["name"].lower().encode() + b"\0")
         self.assertEqual(self.reason(signed_disc(ours + place)), carin_disc.OURS)
+
+    def test_a_disc_openlion_made_before_it_marked_them(self):
+        img = signed_disc(whole_map())
+        with mock.patch.object(carin_disc, "OURS_WITHOUT_THE_MARK", {carin_disc.fingerprint(img)}):
+            self.assertEqual(self.reason(img), carin_disc.OURS)
 
     def test_damaged_copies(self):
         img = signed_disc()
         db = test_carin_signature.map_db()
         cut = bytearray(img)
         struct.pack_into("<I", cut, 16 * 2048 + 80, len(img) // 2048 + 1)
-        for what, bad in (("signed block", test_carin_signature.changed(img, b"licence")), ("no longer VDO's", signed_disc(db + bytes(2048))),
+        for what, bad in (("signed block", test_carin_signature.changed(img, b"licence")),
                           ("cut short", bytes(cut)), ("no signature", test_carin.iso_with([(b"BIBLIOGR", V2004), (b"TPD3.DIC", b"x"), (b"carindb", db)])),
                           ("doesn't say what it is", test_carin.iso_with([(b"carindb", db)]))):
             with self.subTest(what):
                 self.assertEqual(self.reason(bad), carin_disc.DAMAGED)
 
     def test_a_scratch_anywhere(self):
-        """Most of a map has no check of its own; the software update beside it and the disc's own lists of files none at all."""
-        img = signed_disc()
-        end = max(f.lba * carin.SECTOR + f.size for f in carin.iso_files(img))
-        for at in [*range(0, end, 61), end - 1]:
-            bad = bytearray(img)
-            bad[at] ^= 1
-            self.assertIn(self.reason(bytes(bad)), (carin_disc.DAMAGED, carin_disc.UNKNOWN_YEAR, carin_disc.NOT_A_MAP_DISC), at)
+        """Most of a map on a disc of 2004 has no check of its own; the software update beside it and the disc's own lists of
+        files none at all. So what can't be found has to be warned of."""
+        img = signed_disc(whole_map())
+        with mock.patch.dict(carin_disc.KNOWN_DISCS, {11175: carin_disc.fingerprint(img)}):
+            self.assertIsNone(carin_disc.look(self.file("NAV_DB.iso", img)).warning)
+            for at in range(0, max(f.lba * carin.SECTOR + f.size for f in carin.iso_files(img)), 61):
+                bad = bytearray(img)
+                bad[at] ^= 1
+                try:
+                    self.assertIn("scratches", carin_disc.look(self.file("NAV_DB.iso", bytes(bad))).warning or "", at)
+                except carin_disc.NotUsable:
+                    pass
 
     def test_the_blank_end_of_a_disc_can_be_any_length(self):
         img = signed_disc()
         self.assertEqual(carin_disc.look(self.file("NAV_DB.iso", img + bytes(150 * 2048))).edition.disc_id, 11175)
-
-    def test_a_report_says_whether_the_signature_fits(self):
-        """It does on another version of a disc, if VDO made any, and that's how we'd find out."""
-        for img, said in ((signed_disc(test_carin_signature.map_db() + bytes(2048)), "The signature fits"),
-                          (test_carin_signature.changed(signed_disc(), b"licence"), "The signature does not fit")):
-            with self.assertRaises(carin_disc.NotUsable) as refused:
-                carin_disc.look(self.file("NAV_DB.iso", img))
-            self.assertIn(said, refused.exception.detail)
 
     def test_garbage_is_never_a_crash(self):
         """A crash would be shown as OpenLion's fault, not the disc's."""
@@ -115,6 +141,69 @@ class Check(SignedByUs):
                 carin_disc.look(self.file("NAV_DB.iso", bytes(bad)))
             except carin_disc.NotUsable:
                 pass
+
+
+class NewVersion(SignedByUs):
+    """VDO put out many versions of the disc. One we haven't seen is used if the builder can follow it, with a warning."""
+
+    def warning(self, db=None, about=UNSEEN):
+        disc = carin_disc.look(self.file("NAV_DB.iso", signed_disc(db or whole_map(), about)))
+        self.assertIn("hasn't seen this version", disc.warning)
+        self.assertRegex(disc.warning, "raise an issue at https://github.com/hyprninja/OpenLion/issues and offer a copy of your disc")
+        return disc.warning
+
+    def refused(self, db):
+        """-> (reason, detail for a report)"""
+        with self.assertRaises(carin_disc.NotUsable) as refused:
+            carin_disc.look(self.file("NAV_DB.iso", signed_disc(db, UNSEEN)))
+        self.assertEqual(refused.exception.edition.disc_id, 17000)
+        return refused.exception.reason, refused.exception.detail
+
+    def test_another_number_or_another_map_under_a_number_we_know(self):
+        for about in (UNSEEN, V2004, b"CD-ID  11175\rDB-CA-REL  28\rBSW-CA-REL 10\r"):
+            with self.subTest(about):
+                self.warning(about=about)
+
+    def test_the_warning_speaks_of_scratches_only_where_they_can_hide(self):
+        self.assertIn("scratches", self.warning())
+        self.assertNotIn("scratches", self.warning(test_carin.packed(whole_map())))
+
+    def test_a_version_between_two_we_know(self):
+        """Each record grew at some time of its own."""
+        self.warning(whole_map({**ORDINARY, carin_layout.PLACE: 24, 0x17: 345}))
+        self.warning(whole_map({**ORDINARY, carin_layout.COUNTRY: 56, carin_layout.SEARCH_HEADER: 48}))
+
+    def test_records_of_a_size_the_builder_is_not_written_for(self):
+        for sizes in ({**ORDINARY, carin_layout.PLACE: 28}, {**ORDINARY, 0x03: 12}):
+            reason, detail = self.refused(whole_map(sizes))
+            self.assertEqual(reason, carin_disc.UNKNOWN_LAYOUT)
+            self.assertIn("sizes of records", detail)
+
+    def test_a_map_that_does_not_lead_where_it_should(self):
+        for db in (whole_map(country=b"austria\0\0"), whole_map(place_table=0x08)):
+            self.assertEqual(self.refused(db)[0], carin_disc.UNKNOWN_LAYOUT)
+
+    def test_a_signature_that_does_not_fit(self):
+        bad = test_carin_signature.changed(signed_disc(whole_map(), UNSEEN), b"licence")
+        with self.assertRaises(carin_disc.NotUsable) as refused:
+            carin_disc.look(self.file("NAV_DB.iso", bad))
+        self.assertEqual(refused.exception.reason, carin_disc.DAMAGED)
+
+    def test_a_blank_where_a_scratch_was(self):
+        db = bytearray(whole_map())
+        at = -(-db.index(b"countryside") // carin.SECTOR) * carin.SECTOR
+        db[at:at + carin.SECTOR] = bytes(carin.SECTOR)
+        self.assertEqual(self.refused(bytes(db))[0], carin_disc.DAMAGED)
+
+    def test_vdos_own_maps_have_a_fault_or_two_and_a_scratched_one_many(self):
+        self.warning(whole_map(dead_ends=2))
+        self.assertEqual(self.refused(whole_map(dead_ends=30))[0], carin_disc.DAMAGED)
+
+    def test_a_packed_block_that_will_not_unpack(self):
+        db = whole_map()
+        packed = bytearray(test_carin.unit(len(db), 0x04, bytes(range(256)) * 8, codec=carin.ZLIB))
+        packed[60] ^= 0xFF
+        self.assertEqual(self.refused(db + bytes(packed))[0], carin_disc.DAMAGED)
 
 
 class Command(SignedByUs):
@@ -133,9 +222,16 @@ class Command(SignedByUs):
         self.assertEqual((code, said["ok"], said["reason"]), (1, False, carin_disc.NOT_A_MAP_DISC))
         self.assertTrue(said["error"])
 
-    def test_an_unknown_year_says_which(self):
-        _code, said = self.run_it(signed_disc(about=b"CD-ID  999\rDB-CA-REL  27\rBSW-CA-REL 10\r"))
-        self.assertEqual((said["reason"], said["disc_id"], said["map_release"]), (carin_disc.UNKNOWN_YEAR, 999, 27))
+    def test_a_version_we_have_not_seen(self):
+        code, said = self.run_it(signed_disc(whole_map(), UNSEEN))
+        self.assertEqual((code, said["ok"], said["name"], said["disc_id"]), (0, True, "disc number 17000", 17000))
+        self.assertTrue(said["warning"])
+        self.assertIsNone(self.run_it(signed_disc())[1]["warning"])
+
+    def test_a_layout_we_cannot_follow_says_which_disc(self):
+        _code, said = self.run_it(signed_disc(whole_map({**ORDINARY, 0x03: 12}), UNSEEN))
+        self.assertEqual((said["reason"], said["disc_id"], said["map_release"]), (carin_disc.UNKNOWN_LAYOUT, 17000, 33))
+        self.assertIn("17000", said["error"])
 
     def test_the_plain_iso_can_be_saved(self):
         saved = os.path.join(self.folder, "copy.iso")

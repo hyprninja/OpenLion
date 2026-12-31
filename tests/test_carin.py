@@ -87,7 +87,7 @@ class WhichDisc(unittest.TestCase):
              ("V12 (2005)", b"CD-ID  15210\rDB-CA-REL  32\rBSW-CA-REL 11\r\n", (15210, 32, 11)),
              ("V14 (2007)", b"CD-ID  19408\rDB-CA-REL  34\rBSW-CA-REL 11\r", (19408, 34, 11)),
              ("V19 (2012)", b"CD-ID  21373\rDB-CA-REL  34\rBSW-CA-REL 11\r", (21373, 34, 11)),
-             ("not a disc we know", b"CD-ID  999\rDB-CA-REL  28\rBSW-CA-REL 10\r", (999, 28, 10)))
+             ("disc number 999", b"CD-ID  999\rDB-CA-REL  28\rBSW-CA-REL 10\r", (999, 28, 10)))
 
     def test_each_genuine_disc_is_told_apart(self):
         for name, text, numbers in self.TEXTS:

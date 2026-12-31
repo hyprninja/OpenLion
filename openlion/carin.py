@@ -270,7 +270,7 @@ class Edition:
 
     @property
     def name(self):
-        return KNOWN_DISCS.get(self.disc_id, "not a disc we know")
+        return KNOWN_DISCS.get(self.disc_id, f"disc number {self.disc_id}")
 
 
 KNOWN_DISCS = {11175: "original (2004)", 15210: "V12 (2005)", 19408: "V14 (2007)", 21373: "V19 (2012)"}

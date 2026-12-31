@@ -2,18 +2,18 @@
 
   python -m openlion.carin_disc IMAGE [--save COPY.iso] [--json]
 
-IMAGE is an ISO, or a BIN, IMG, CUE or CCD file (carin_image). It can be used if it is one of VDO's discs that the
-builder knows and the image is, bit for bit, what that disc has. Nothing less finds every scratch: over half of the 2004
-map has no check of its own, and VDO's signature covers only a few of its blocks. --save writes the image as
-a plain ISO, once it has passed; it never writes over a file.
+IMAGE is an ISO, or a BIN, IMG, CUE or CCD file (carin_image). --save writes it as a plain ISO, once it has passed; it
+never writes over a file.
+
+A disc we know passes if it is, bit for bit, what we know it to be. VDO put out a new version every six months or so, and
+we have seen four, so any other disc passes with a warning if the builder can follow it: VDO's signature fits, the records
+it lists have the sizes the builder is written for, and its index, lists and streets lead where they should.
 
 With --json, the last line printed is one JSON object:
   {"event": "result", "ok": true, "name": ..., "disc_id": n, "map_release": n, "software_release": n,
-   "sha256": of the plain ISO, "bytes": n}
-  {"event": "result", "ok": false, "reason": "not_a_map_disc" / "unknown_year" / "ours" / "damaged" / "failed",
+   "warning": for the owner to read, or null, "sha256": of the plain ISO, "bytes": n}
+  {"event": "result", "ok": false, "reason": "not_a_map_disc" / "unknown_layout" / "ours" / "damaged" / "failed",
    "error": for the owner to read, "detail": for a report, and disc_id etc. when the disc says them}
-The detail of a damaged disc says whether the signature fits. If it does, it can be a disc OpenLion made before it marked
-them, or another version by VDO: we know of none, but the same detail from more than one owner would show it.
 No map content is in either, so both are safe to attach to a public report.
 """
 import argparse
@@ -27,10 +27,10 @@ import sys
 
 if not __package__:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import carin, carin_image, carin_poi, carin_signature  # noqa: E402
+from openlion import carin, carin_build, carin_check, carin_country, carin_image, carin_layout, carin_poi, carin_signature  # noqa: E402
 from openlion.common import DamagedTable  # noqa: E402
 
-NOT_A_MAP_DISC, UNKNOWN_YEAR, OURS, DAMAGED = "not_a_map_disc", "unknown_year", "ours", "damaged"
+NOT_A_MAP_DISC, UNKNOWN_LAYOUT, OURS, DAMAGED = "not_a_map_disc", "unknown_layout", "ours", "damaged"
 MAP_FILE = "/" + carin.DB_NAME.decode()
 KNOWN_DISCS = {                 # {disc number: fingerprint}
     11175: "22c2da0002603b01ecdd308ba11ca63e92908e3db9ee47872d44774ad345b2ec",
@@ -38,7 +38,22 @@ KNOWN_DISCS = {                 # {disc number: fingerprint}
     19408: "34cd971b725c224e330d6b0060d3f3af2990fbbcb00558330f7f995fc4b27e7c",
     21373: "24b7b320ceeacdf93612506b2f581faa78989a2c523c7ad21ed56b4249f4a6e8",
 }
-MAP_RELEASES = {11175: 27, 15210: 32, 19408: 34, 21373: 34}     # {disc number: layout of its map}
+OURS_WITHOUT_THE_MARK = {       # those of our discs from before OpenLion HQ that have a signature that fits
+    "7c47fbeb0927e4bdb6e1e4aa6460453623dacf7388924ec6fa5df6a9fa05a73f",
+    "b69ad38f35fc7c77fe2802085b4e1474ef257bd1f3263944dd476e536bb17381",
+    "0fd1647dd37111e03b96f6e11e07766a9d213f78a0da4c21a7d4053f777f871f",
+    "96e358185e79dde3008b949745f608e557ce0d873b91e06e2fd85f5c6e41bde5",
+    "3d6a899b4fe97d27337bc5679d5452c8b42a33eed7cac69dc1e558956142fe79",
+    "7a722ce97ac799ea119ae5391affae81727b74d7115bed60b217ac64d9e6deeb",
+    "91eb552bd7405b1f0ad0e4b68ccf62b8182a28ef4efd4e836c2d423d6c26b467",
+}
+MOST_FAULTS = 10                # VDO's own maps have one at most (carin_check); one scratch can make over a hundred
+CAN_BE_BLANK = {0x05, 0x08, 0x16}   # tables with whole blank sectors on VDO's own discs
+NEW_VERSION = ("OpenLion hasn't seen this version of the disc before. VDO's signature and the layout check out, so it should "
+               "work, but nobody has tried it.")
+HELP_CHECK_IT = (" To have it fully checked for the next version of OpenLion, please raise an issue at "
+                 "https://github.com/hyprninja/OpenLion/issues and offer a copy of your disc. We'll arrange there how to send it.")
+NO_CHECKSUMS = " A disc of this age can't be fully checked for scratches. If yours is marked, clean it and copy it again first."
 UNREADABLE = (ValueError, IndexError, struct.error, RecursionError)     # what a scrambled file makes of reading it
 
 
@@ -54,6 +69,7 @@ class NotUsable(Exception):
 class Disc:
     img: bytes                  # as a plain ISO
     edition: carin.Edition
+    warning: str = None         # for the owner
 
     @property
     def sha256(self):
@@ -83,23 +99,60 @@ def look(path):
         raise _damaged(e) from e
 
 
-def _damaged(why):
-    return NotUsable(DAMAGED, "This isn't an exact copy of the original VDO disc. Clean the original and copy it again.", f"{type(why).__name__}: {why}")
+def _damaged(why, edition=None):
+    return NotUsable(DAMAGED, "This copy of the disc is damaged. Clean the original and copy it again. If that doesn't help, "
+                     "please report it.", f"{type(why).__name__}: {why}", edition)
 
 
 def _look_inside(img):
     if MAP_FILE not in {f.path for f in carin.iso_files(img)}:
         raise NotUsable(NOT_A_MAP_DISC, "This isn't a VY/VZ map disc.", "no carindb")
     edition = carin.edition(img)
-    if MAP_RELEASES.get(edition.disc_id) != edition.map_release:
-        raise NotUsable(UNKNOWN_YEAR, f"OpenLion can't use this map disc yet (disc number {edition.disc_id}).", edition=edition)
-    db = carin.read_db(img)[1]
-    if carin_poi.is_ours(db):
-        raise NotUsable(OURS, "OpenLion made this disc. Use the original VDO disc instead.", edition=edition)
-    if fingerprint(img) != KNOWN_DISCS[edition.disc_id]:
-        fits = carin_signature.fits(img, carin_signature.PUBLIC_KEY)
-        raise DamagedTable(f"not the disc we know as {edition.disc_id}. The signature {'fits' if fits else 'does not fit'}")
-    return Disc(img, edition)
+    known = fingerprint(img)
+    if known == KNOWN_DISCS.get(edition.disc_id):
+        return Disc(img, edition)
+    try:
+        map_file, db = carin.read_db(img)
+        if known in OURS_WITHOUT_THE_MARK or carin_poi.is_ours(db):
+            raise NotUsable(OURS, "OpenLion made this disc. Use the original VDO disc instead.", edition=edition)
+        if not carin_signature.fits(img, carin_signature.PUBLIC_KEY):
+            raise DamagedTable("the signature doesn't fit")
+        surprise = _cannot_be_followed(db)
+        if surprise:
+            raise NotUsable(UNKNOWN_LAYOUT, f"OpenLion can't use this version of the map disc yet (disc number {edition.disc_id}). "
+                            "Please report it.", surprise, edition)
+        has_checksums = map_file.size != len(db)            # each piece of a packed map has one, and they were right
+        _check_for_scratches(db, has_checksums)
+    except UNREADABLE as e:
+        raise _damaged(e, edition) from e
+    return Disc(img, edition, NEW_VERSION + ("" if has_checksums else NO_CHECKSUMS) + HELP_CHECK_IT)
+
+
+def _cannot_be_followed(db):
+    """What there is about a signed map that the builder isn't written for, or None."""
+    first = next(u for u in carin.units(db) if u.table == 0x12)
+    sizes = carin_layout.surprises(carin.decode(db, first))
+    if sizes:
+        return "sizes of records: " + ", ".join(f"{kind:#x} {size}" for kind, size in sizes)
+    try:
+        factory = carin_build.Factory(db)
+        carin_country.check_lists(factory.demands, factory)
+    except (*UNREADABLE, RuntimeError, KeyError, StopIteration) as e:
+        return f"{type(e).__name__}: {e}"
+    return None
+
+
+def _check_for_scratches(db, has_checksums):
+    faults = carin_check.problems(db)
+    if sum(faults.values()) > MOST_FAULTS:
+        raise DamagedTable(f"the map has faults: {dict(faults)}")
+    for unit in carin.units(db):
+        if unit.codec == carin.ZLIB:
+            carin.decode(db, unit)
+        if not has_checksums and unit.table not in CAN_BE_BLANK:
+            for at in range(-(-unit.off // carin.SECTOR) * carin.SECTOR, unit.off + unit.size - carin.SECTOR + 1, carin.SECTOR):
+                if not any(db[at:at + carin.SECTOR]):
+                    raise DamagedTable(f"nothing at {at:#x}, in a block of table {unit.table:#x}")
 
 
 def clear_the_way(path, source):
@@ -163,7 +216,7 @@ def main(argv=None):
         if a.save:
             clear_the_way(a.save, a.image)
             save_new(a.save, disc.img)
-        said = {"ok": True, **_about(disc.edition), "sha256": disc.sha256, "bytes": len(disc.img)}
+        said = {"ok": True, **_about(disc.edition), "warning": disc.warning, "sha256": disc.sha256, "bytes": len(disc.img)}
     except NotUsable as e:
         said = {"ok": False, "reason": e.reason, "error": str(e), "detail": e.detail, **(_about(e.edition) if e.edition else {})}
     except Exception as e:
