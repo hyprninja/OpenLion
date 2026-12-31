@@ -12,7 +12,7 @@ from .mapwrite import TURN_RES_MAX_ARMS
 
 CARS = {"motorcar", "motor_vehicle", "vehicle"}
 # older ways to give a ban's hours; the newer one is "no_left_turn @ (07:00-09:00)"
-HOURS = ("hour_on", "hour_off", "day_on", "day_off", "opening_hours")
+HOURS = ("hour_on", "hour_off", "day_on", "day_off", "opening_hours", "restriction_hours")
 
 
 def read(tags, members):
