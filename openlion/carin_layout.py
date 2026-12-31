@@ -16,6 +16,7 @@ from . import carin
 # record types in the first unit's list of sizes
 LAYER, PLACE, COUNTRY, SEARCH_HEADER, STREET, TRAFFIC_PLACE = 0x18, 0x1F, 0x20, 0x2B, 0x41, 0x46
 NUMBER_TABLE = 0x29
+HEADER_WITH_NUMBERS_APART = 48  # bytes before the first record of a search unit: it says where the numbers are
 SPLIT_STREET = 8                # bytes of a street record where the numbers have their own table
 
 
@@ -73,10 +74,14 @@ def table_list(unit):
 
 def surprises(first):
     """Sizes in a disc's first unit that the builder isn't written for: [(record type, bytes)]. The types it follows can
-    have any size one of the four known discs gives them, together or not: a version between two of them can have either.
-    Those that never changed must be the same still. The rest differ between known discs too, and it doesn't use them."""
-    return [(kind, size) for kind, size in record_sizes(first).items()
-            if size not in FOLLOWED.get(kind, (SAME_ON_ALL.get(kind, size),))]
+    have any size one of the four known discs gives them: a version between two of them can have either. Only the room
+    for house numbers in a table of their own needs the longer header. Those that never changed must be the same still.
+    The rest differ between known discs too, and it doesn't use them."""
+    sizes = record_sizes(first)
+    found = [(kind, size) for kind, size in sizes.items() if size not in FOLLOWED.get(kind, (SAME_ON_ALL.get(kind, size),))]
+    if NUMBER_TABLE in table_list(first) and sizes[SEARCH_HEADER] < HEADER_WITH_NUMBERS_APART:
+        found.append((SEARCH_HEADER, sizes[SEARCH_HEADER]))
+    return found
 
 
 FOLLOWED = {LAYER: (24, 28), PLACE: (20, 24), COUNTRY: (44, 56), SEARCH_HEADER: (40, 48), STREET: (4, 6), TRAFFIC_PLACE: (56, 84, 100)}

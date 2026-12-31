@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
-from openlion import carin, carin_disc, carin_layout, carin_signature  # noqa: E402
+from openlion import carin, carin_country, carin_disc, carin_layout, carin_poi, carin_signature  # noqa: E402
 import test_carin  # noqa: E402
 import test_carin_check  # noqa: E402
 import test_carin_country  # noqa: E402
@@ -25,11 +25,13 @@ UNSEEN = b"CD-ID  17000\rDB-CA-REL  33\rBSW-CA-REL 11\r\n"
 PAGE = carin.PAGE
 ORDINARY = {carin_layout.LAYER: 24, carin_layout.PLACE: 20, carin_layout.COUNTRY: 44, carin_layout.SEARCH_HEADER: 40,
             carin_layout.STREET: 4, carin_layout.TRAFFIC_PLACE: 56, 0x03: 8, 0x17: 318}
+KINDS = tuple(sorted(set(carin_poi.CATEGORY.values())))
 
 
-def whole_map(sizes=ORDINARY, country=b"australia", place_table=0x0C, dead_ends=0):
-    """A small map that is complete enough to be followed: it says how it's laid out, a country leads to its places, and
-    the root to a grid. dead_ends: entries of a street index that lead nowhere."""
+def whole_map(sizes=ORDINARY, country=b"australia", place_table=0x0C, dead_ends=0, numbers_apart=False, kinds=KINDS,
+              nationwide=carin_poi.AIRPORT, square=0x10000):
+    """A small map that is complete enough to be followed: it says how it's laid out, a country leads to its places and a
+    nationwide list, and the root to the kinds of place and a grid. dead_ends: entries of a street index that lead nowhere."""
     def words(at, *values, form="H"):
         return at, struct.pack(f">{len(values)}{form}", *values)
 
@@ -38,15 +40,24 @@ def whole_map(sizes=ORDINARY, country=b"australia", place_table=0x0C, dead_ends=
         for at, content in parts:
             raw[at - 8:at - 8 + len(content)] = content
         return bytes(raw)
-    at = {table: k * PAGE for k, table in enumerate((0x12, 0x13, 0x00, None, 0x07, 0x0B, 0x05, 0x0A, 0x24, 0x27, 0x0D, 0x0C, 0x08, 0x0F, 0x15))}
+    # None: the one before it takes two pages
+    tables = (0x12, 0x13, 0x00, None, 0x07, None, 0x0B, 0x05, 0x0A, 0x24, 0x27, 0x0D, 0x0C, 0x11, 0x10, 0x0F, 0x08, 0x15)
+    at = {table: k * PAGE for k, table in enumerate(tables)}
     layout = dataclasses.replace(carin_layout.ORIGINAL, header=sizes[carin_layout.SEARCH_HEADER], country_size=sizes[carin_layout.COUNTRY])
-    first = body(words(0x24, 0x40, 1), words(0x28, 0x50, len(sizes)), words(0x30, at[0x05] | 1, form="I"),
+    first = body(words(0x24, 0x40, 1), words(0x40, carin_layout.NUMBER_TABLE if numbers_apart else 0),
+                 words(0x28, 0x50, len(sizes)), words(0x30, at[0x05] | 1, form="I"),
                  *(words(0x50 + 4 * k, *record) for k, record in enumerate(sizes.items())))
-    record = test_carin_country.country_record(layout, (at[0x0D] | 1, 12, 1), []).replace(b"australia", country)
+    record = test_carin_country.country_record(layout, (at[0x0D] | 1, 12, 1), [(nationwide, at[0x11] | 1, 12, 1)])
+    record = record.replace(b"australia", country)
     blocks = {
         0x12: first, 0x13: b"second", 0x00: bytes(test_carin_check.tile()), 0x05: b"edition", 0x0B: b"index", 0x0A: record[8:],
-        0x07: body(words(0x10, at[0x08] | 1, form="I"), words(0x14, 0, 0, 0x10000, 0x10000, form="i")), 0x24: b"licence", 0x27: b"more",
-        0x0D: body(words(12, at[place_table] | 1, form="I"), (16, b"a\1"), words(18, 0x40, 1)), 0x0C: b"\0", 0x08: body(words(8, 16, 0)),
+        0x07: body(words(8, 0x180, len(kinds)), *(words(0x180 + 6 * k, kind) for k, kind in enumerate(kinds)),
+                   words(0x14, 0, 0, 0x10000, 0x10000, form="i"),
+                   *(words(0x10 + sizes[carin_layout.LAYER] * k, at[0x08] | 1, form="I") for k in range(12)), size=2 * PAGE - 8),
+        0x24: b"licence", 0x27: b"more",
+        0x0D: body(words(12, at[place_table] | 1, form="I"), (16, b"a\1"), words(18, 0x40, 1)), 0x0C: b"\0",
+        0x08: body(words(8, 16, 1), words(12, square, form="I")),
+        0x11: body(words(12, at[0x10] | 1, form="I"), (16, b"a\1"), words(18, 0x40, 1)), 0x10: b"\0",
         0x0F: body(words(8, 12, dead_ends), *((12 + 12 * k, struct.pack(">IBBHH", 1, 65, 1, 0, 1)) for k in range(dead_ends))),
         0x15: b"countryside" * 600}
     return b"".join(test_carin.unit(at[table], table, content) for table, content in sorted(blocks.items(), key=lambda b: at[b[0]]))
@@ -133,14 +144,29 @@ class Check(SignedByUs):
 
     def test_garbage_is_never_a_crash(self):
         """A crash would be shown as OpenLion's fault, not the disc's."""
-        img = signed_disc()
+        square = struct.pack(">4HIHHI", 0x14, 1, 0x18, 1, 0x10000, 0x18, 0, 0)
+        db = whole_map()
+        grid = next(u for u in carin.units(db) if u.table == 0x08)
+        db = bytearray(db + test_carin.unit(len(db), 0x09, square))
+        struct.pack_into(">I", db, grid.off + 16, len(db) - PAGE | 1)
+        img = signed_disc(bytes(db), UNSEEN)
+        carin_disc.look(self.file("NAV_DB.iso", img))
         for at in range(16 * 2048, len(img), 97):
-            bad = bytearray(img)
-            bad[at:at + 40] = b"\xa5" * 40
-            try:
-                carin_disc.look(self.file("NAV_DB.iso", bytes(bad)))
-            except carin_disc.NotUsable:
-                pass
+            self.try_it(img[:at] + b"\xa5" * 40 + img[at + 40:])
+        for end in range(16 * 2048, 17 * 2048, 40):
+            self.try_it(img[:end])
+        for unit in carin.units(bytes(db)):                 # the signature doesn't cover these, so they are read further
+            if unit.table not in carin_country.SIGNED_TABLES:
+                start = img.index(db) + unit.off
+                for at in range(start, start + 72, 4):
+                    for word in (0, 0x101, 0xFFFFFFFF):
+                        self.try_it(img[:at] + struct.pack(">I", word) + img[at + 4:])
+
+    def try_it(self, img):
+        try:
+            carin_disc.look(self.file("NAV_DB.iso", img))
+        except carin_disc.NotUsable:
+            pass
 
 
 class NewVersion(SignedByUs):
@@ -164,9 +190,9 @@ class NewVersion(SignedByUs):
             with self.subTest(about):
                 self.warning(about=about)
 
-    def test_the_warning_speaks_of_scratches_only_where_they_can_hide(self):
-        self.assertIn("scratches", self.warning())
-        self.assertNotIn("scratches", self.warning(test_carin.packed(whole_map())))
+    def test_a_packed_map(self):
+        """As on every disc since 2005."""
+        self.assertIn("scratches", self.warning(test_carin.packed(whole_map())))
 
     def test_a_version_between_two_we_know(self):
         """Each record grew at some time of its own."""
@@ -178,6 +204,50 @@ class NewVersion(SignedByUs):
             reason, detail = self.refused(whole_map(sizes))
             self.assertEqual(reason, carin_disc.UNKNOWN_LAYOUT)
             self.assertIn("sizes of records", detail)
+
+    def test_a_map_without_a_record_the_builder_needs(self):
+        db = bytearray(whole_map())
+        at = db.index(struct.pack(">HH", carin_layout.SEARCH_HEADER, 40))
+        db[at:at + 4] = struct.pack(">HH", 0x90, 40)
+        self.assertEqual(self.refused(bytes(db))[0], carin_disc.UNKNOWN_LAYOUT)
+
+    def test_house_numbers_in_a_table_the_search_has_no_room_to_name(self):
+        self.warning(whole_map({**ORDINARY, carin_layout.SEARCH_HEADER: 48}, numbers_apart=True))
+        self.assertEqual(self.refused(whole_map(numbers_apart=True))[0], carin_disc.UNKNOWN_LAYOUT)
+
+    def test_kinds_of_place_the_builder_has_none_of(self):
+        for changes in ({"kinds": KINDS[1:]}, {"kinds": ()}, {"nationwide": 0x36}):
+            with self.subTest(changes):
+                self.assertEqual(self.refused(whole_map(**changes))[0], carin_disc.UNKNOWN_LAYOUT)
+        self.warning(whole_map(kinds=(*(kind for kind in KINDS if kind != 0x17), 0x1E)))     # cash machines go with banks
+
+    def test_a_grid_the_builder_would_make_another_size(self):
+        reason, detail = self.refused(whole_map(square=0x8000))
+        self.assertEqual(reason, carin_disc.UNKNOWN_LAYOUT)
+        self.assertIn("map layer 0", detail)
+
+    def test_a_fault_in_what_a_new_map_keeps(self):
+        """It would only be found in the finished disc, after the whole build."""
+        db = whole_map()
+        square = struct.pack(">4HIHHI", 0x14, 1, 0x18, 1, 0x10000, 0xFFF0, 0, 0)
+        self.assertEqual(self.refused(db + test_carin.unit(len(db), 0x09, square))[0], carin_disc.DAMAGED)
+
+    def test_a_block_that_a_new_map_would_leave_out(self):
+        """The builder replaces the map from its place index to its background, and makes only the kinds of block it knows."""
+        for table in (0x2D, 0x23):
+            db = bytearray(whole_map())
+            lists = next(u for u in carin.units(bytes(db)) if u.table == 0x0F)
+            struct.pack_into(">H", db, lists.off + 4, table)
+            reason, detail = self.refused(bytes(db))
+            self.assertEqual(reason, carin_disc.UNKNOWN_LAYOUT)
+            self.assertIn(f"table {table:#x}", detail)
+
+    def test_a_map_with_no_background(self):
+        db = bytearray(whole_map())
+        root = next(u for u in carin.units(bytes(db)) if u.table == 0x07)
+        for layer in range(5, 12):
+            struct.pack_into(">I", db, root.off + 0x10 + 24 * layer, 0xFFFF00)
+        self.assertEqual(self.refused(bytes(db))[0], carin_disc.UNKNOWN_LAYOUT)
 
     def test_a_map_that_does_not_lead_where_it_should(self):
         for db in (whole_map(country=b"austria\0\0"), whole_map(place_table=0x08)):
@@ -194,6 +264,7 @@ class NewVersion(SignedByUs):
         at = -(-db.index(b"countryside") // carin.SECTOR) * carin.SECTOR
         db[at:at + carin.SECTOR] = bytes(carin.SECTOR)
         self.assertEqual(self.refused(bytes(db))[0], carin_disc.DAMAGED)
+        self.warning(test_carin.packed(bytes(db)))          # its checksums are right, so VDO left it blank
 
     def test_vdos_own_maps_have_a_fault_or_two_and_a_scratched_one_many(self):
         self.warning(whole_map(dead_ends=2))
@@ -204,6 +275,20 @@ class NewVersion(SignedByUs):
         packed = bytearray(test_carin.unit(len(db), 0x04, bytes(range(256)) * 8, codec=carin.ZLIB))
         packed[60] ^= 0xFF
         self.assertEqual(self.refused(db + bytes(packed))[0], carin_disc.DAMAGED)
+
+    def test_a_disc_whose_number_we_know_can_be_followed(self):
+        """So if it can't be, the copy is damaged."""
+        with self.assertRaises(carin_disc.NotUsable) as refused:
+            carin_disc.look(self.file("NAV_DB.iso", signed_disc(whole_map(place_table=0x08), V2004)))
+        self.assertEqual(refused.exception.reason, carin_disc.DAMAGED)
+
+    def test_a_scratched_index_is_not_taken_for_a_new_layout(self):
+        db = whole_map()
+        index = next(u for u in carin.units(db) if u.table == 0x0D)
+        packed = bytearray(test_carin.unit(index.off, 0x0D, db[index.off + 8:index.off + index.size], codec=carin.ZLIB))
+        self.warning(db[:index.off] + packed + db[index.off + index.size:])
+        packed[20] ^= 0xFF
+        self.assertEqual(self.refused(db[:index.off] + packed + db[index.off + index.size:])[0], carin_disc.DAMAGED)
 
 
 class Command(SignedByUs):

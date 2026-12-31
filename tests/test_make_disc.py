@@ -20,7 +20,7 @@ import test_carin_disc  # noqa: E402
 import test_carin_signature  # noqa: E402
 
 READ_MAPS = make_disc._read_maps
-REAL_FACTORY, REAL_PROBLEMS = carin_build.Factory, carin_check.problems
+REAL_FACTORY, REAL_PROBLEMS, REAL_KEPT = carin_build.Factory, carin_check.problems, carin_kept.Kept.of
 CONTENTS = {"roads": 3, "house_numbers": 2, "places": 1}
 
 
@@ -107,8 +107,9 @@ class Finished(Build):
     def test_streets_go_past_the_licence_only_on_the_discs_they_do_not_fit_on(self):
         self.build()
         self.assertEqual(self.first, make_disc.MELBOURNE)
-        unseen = 17000
-        self.assertEqual({number for number in (*carin_disc.KNOWN_DISCS, unseen) if make_disc.streets_first(number)}, {11175, 15210, 19408, unseen})
+        discs = [carin_disc.Disc(b"", carin.Edition(number, 34, 11), warning)
+                 for number, warning in ((11175, None), (15210, None), (19408, None), (21373, None), (17000, "new"), (21373, "new"))]
+        self.assertEqual([disc for disc in discs if not make_disc.streets_first(disc)], [discs[3]])
 
     def test_a_version_we_have_not_seen_is_built_with_its_warning(self):
         self.assertIsNone(self.build()[1][-1]["warning"])
@@ -117,7 +118,7 @@ class Finished(Build):
         self.image = self.file("NAV_DB.iso", self.factory)
         same = carin_build.NewMap(test_carin_disc.whole_map(), CONTENTS)
         with mock.patch.object(carin_build, "Factory", REAL_FACTORY), mock.patch.object(carin_check, "problems", REAL_PROBLEMS), \
-             mock.patch.object(carin_build, "new_map", return_value=same):
+             mock.patch.object(carin_kept.Kept, "of", REAL_KEPT), mock.patch.object(carin_build, "new_map", return_value=same):
             result = self.build()[1][-1]
         self.assertTrue(result["ok"], result)
         self.assertIn("nobody has tried it", result["warning"])

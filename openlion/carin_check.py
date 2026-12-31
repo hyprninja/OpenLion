@@ -39,9 +39,10 @@ STREET_SPAN, MAIN_SPAN = 0x6000, 0xC000     # a node's place in its tile is belo
 LAYERS = 12
 
 
-def problems(db, factory_db=None):
-    """Counter of what is wrong with a database, by kind. factory_db: the one it was built from."""
-    return _Database(db, factory_db).problems()
+def problems(db, factory_db=None, only=None):
+    """Counter of what is wrong with a database, by kind. factory_db: the one it was built from. only: the addresses of the
+    blocks to look at, if not all."""
+    return _Database(db, factory_db).problems(only)
 
 
 class _Database:
@@ -55,12 +56,12 @@ class _Database:
         """The block an address leads to, or None."""
         return self.by.get(unit_id >> 8 << 8)
 
-    def problems(self):
+    def problems(self, only):
         self._root()
         checks = {GRID: self._grid, CELL: self._cell, PLACES: self._places, STREET_INDEX: self._street_index,
                   TRAFFIC: self._traffic, **dict.fromkeys(TILES, self._tile), **dict.fromkeys(SEARCH, self._search)}
         for u in self.by.values():
-            if u.table in checks and u.codec != carin.CODEC_E:
+            if u.table in checks and u.codec != carin.CODEC_E and (only is None or u.off in only):
                 checks[u.table](u, carin.decode(self.db, u))
         return +self.out
 

@@ -80,8 +80,8 @@ class Out(make_card.Out):
             print(f"== {dict((s, label) for s, label, _ in STAGES)[name]}", flush=True)
 
 
-def streets_first(disc_id):
-    return None if disc_id in ALL_FITS else MELBOURNE
+def streets_first(disc):
+    return None if disc.edition.disc_id in ALL_FITS and not disc.warning else MELBOURNE
 
 
 def run(pbf, factory, work, out, addresses=None, as_json=False, memory_mode=None, states=None):
@@ -111,7 +111,7 @@ def run(pbf, factory, work, out, addresses=None, as_json=False, memory_mode=None
             print("reusing cached OSM reads from an earlier run", flush=True)
         sources = _read_maps(pbf, addresses, work, resources.make_plan(memory_mode))
 
-        first = None if states else streets_first(disc.edition.disc_id)
+        first = None if states else streets_first(disc)
         try:
             new = _in_own_process(_new_map, factory, sources, states, first, as_json)
         except StageFailed:

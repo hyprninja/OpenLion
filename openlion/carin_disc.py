@@ -7,7 +7,8 @@ never writes over a file.
 
 A disc we know passes if it is, bit for bit, what we know it to be. VDO put out a new version every six months or so, and
 we have seen four, so any other disc passes with a warning if the builder can follow it: VDO's signature fits, the records
-it lists have the sizes the builder is written for, and its index, lists and streets lead where they should.
+it lists have the sizes the builder is written for, its index, lists and streets lead where they should, and the part of
+the map that a build replaces holds nothing the builder doesn't make.
 
 With --json, the last line printed is one JSON object:
   {"event": "result", "ok": true, "name": ..., "disc_id": n, "map_release": n, "software_release": n,
@@ -21,13 +22,15 @@ import dataclasses
 import errno
 import hashlib
 import json
+import math
 import os
 import struct
 import sys
 
 if not __package__:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from openlion import carin, carin_build, carin_check, carin_country, carin_image, carin_layout, carin_poi, carin_signature  # noqa: E402
+from openlion import carin, carin_build, carin_check, carin_country, carin_image, carin_kept, carin_layout, carin_poi  # noqa: E402
+from openlion import carin_signature  # noqa: E402
 from openlion.common import DamagedTable  # noqa: E402
 
 NOT_A_MAP_DISC, UNKNOWN_LAYOUT, OURS, DAMAGED = "not_a_map_disc", "unknown_layout", "ours", "damaged"
@@ -49,12 +52,13 @@ OURS_WITHOUT_THE_MARK = {       # those of our discs from before OpenLion HQ tha
 }
 MOST_FAULTS = 10                # VDO's own maps have one at most (carin_check); one scratch can make over a hundred
 CAN_BE_BLANK = {0x05, 0x08, 0x16}   # tables with whole blank sectors on VDO's own discs
+REPLACED = {0x05, 0x08, 0x09, *(table for table in carin_build.DISC_ORDER if isinstance(table, int))}   # 0x05 is only filler
 NEW_VERSION = ("OpenLion hasn't seen this version of the disc before. VDO's signature and the layout check out, so it should "
-               "work, but nobody has tried it.")
-HELP_CHECK_IT = (" To have it fully checked for the next version of OpenLion, please raise an issue at "
-                 "https://github.com/hyprninja/OpenLion/issues and offer a copy of your disc. We'll arrange there how to send it.")
-NO_CHECKSUMS = " A disc of this age can't be fully checked for scratches. If yours is marked, clean it and copy it again first."
-UNREADABLE = (ValueError, IndexError, struct.error, RecursionError)     # what a scrambled file makes of reading it
+               "work, but nobody has tried it. Not every part of a disc can be checked for scratches, so if yours is marked, "
+               "clean it and copy it again first. To have it fully checked for the next version of OpenLion, please raise an "
+               "issue at https://github.com/hyprninja/OpenLion/issues and offer a copy of your disc. We'll arrange there how to send it.")
+# what a scrambled file makes of reading it
+UNREADABLE = (ValueError, LookupError, ArithmeticError, TypeError, struct.error, RecursionError)
 
 
 class NotUsable(Exception):
@@ -91,7 +95,7 @@ def look(path):
         img = carin_image.read(path)
     except carin_image.NotAnImage as e:
         raise NotUsable(NOT_A_MAP_DISC, "This isn't a VY/VZ map disc.", str(e)) from e
-    except DamagedTable as e:
+    except UNREADABLE as e:
         raise _damaged(e) from e
     try:
         return _look_inside(img)
@@ -117,35 +121,61 @@ def _look_inside(img):
             raise NotUsable(OURS, "OpenLion made this disc. Use the original VDO disc instead.", edition=edition)
         if not carin_signature.fits(img, carin_signature.PUBLIC_KEY):
             raise DamagedTable("the signature doesn't fit")
-        surprise = _cannot_be_followed(db)
-        if surprise:
-            raise NotUsable(UNKNOWN_LAYOUT, f"OpenLion can't use this version of the map disc yet (disc number {edition.disc_id}). "
-                            "Please report it.", surprise, edition)
         has_checksums = map_file.size != len(db)            # each piece of a packed map has one, and they were right
-        _check_for_scratches(db, has_checksums)
-    except UNREADABLE as e:
+        _check_for_scratches(db, has_checksums)             # first, so that a scratch isn't taken for a new layout
+        try:
+            kept = _follow(db)
+        except (*UNREADABLE, RuntimeError, StopIteration) as e:
+            if edition.disc_id in KNOWN_DISCS:
+                raise                                       # we can follow that one, so it's this copy
+            raise NotUsable(UNKNOWN_LAYOUT, f"OpenLion can't use this version of the map disc yet (disc number {edition.disc_id}). "
+                            "If your disc is marked, clean it and copy it again. If not, please report it.",
+                            f"{type(e).__name__}: {e}", edition) from e
+        faults = carin_check.problems(db)
+        if sum(faults.values()) > MOST_FAULTS or carin_check.problems(db, db, kept):    # none may be left in the new map
+            raise DamagedTable(f"the map has faults: {dict(faults)}")
+    except (*UNREADABLE, RuntimeError, StopIteration) as e:
         raise _damaged(e, edition) from e
-    return Disc(img, edition, NEW_VERSION + ("" if has_checksums else NO_CHECKSUMS) + HELP_CHECK_IT)
+    return Disc(img, edition, NEW_VERSION)
 
 
-def _cannot_be_followed(db):
-    """What there is about a signed map that the builder isn't written for, or None."""
-    first = next(u for u in carin.units(db) if u.table == 0x12)
-    sizes = carin_layout.surprises(carin.decode(db, first))
+def _follow(db):
+    """Find in a signed map all that the builder needs. -> the addresses of the blocks that a new map keeps.
+    Raises for a map the builder isn't written for."""
+    sizes = carin_layout.surprises(carin.decode(db, next(u for u in carin.units(db) if u.table == 0x12)))
     if sizes:
-        return "sizes of records: " + ", ".join(f"{kind:#x} {size}" for kind, size in sizes)
-    try:
-        factory = carin_build.Factory(db)
-        carin_country.check_lists(factory.demands, factory)
-    except (*UNREADABLE, RuntimeError, KeyError, StopIteration) as e:
-        return f"{type(e).__name__}: {e}"
-    return None
+        raise ValueError("sizes of records: " + ", ".join(f"{kind:#x} {size}" for kind, size in sizes))
+    factory = carin_build.Factory(db)
+    carin_country.check_lists(factory.demands, factory)
+    _check_kinds_of_place(factory.layout.kinds, [kind for kind, _where in factory.demands.lists])
+    for layer in carin_kept.MAP_LAYERS:
+        _check_grid(factory, layer)
+    kept = carin_kept.Kept.of(factory).units
+    replaced = range(factory.layout.start, factory.background_start())
+    lost = {unit.table for unit in factory.units if unit.off in replaced} - REPLACED
+    if lost:
+        raise ValueError("blocks a new map would leave out: " + ", ".join(f"table {table:#x}" for table in sorted(lost)))
+    return {unit.off for unit in factory.units if unit.off not in replaced or unit.off in kept}
+
+
+def _check_kinds_of_place(on_disc, nationwide):
+    """The builder puts each place under its own kind or a stand-in, and fills the country's lists from those."""
+    ours = {kind if kind in on_disc else carin_poi.STAND_IN.get(kind) for kind in carin_poi.CATEGORY.values()}
+    listed = {carin_poi.CHOSEN_FROM.get(kind, (kind,))[0] for kind in nationwide}
+    if not nationwide or not ours <= on_disc or not listed <= ours:
+        raise ValueError(f"kinds of place: {sorted(on_disc)}, nationwide {sorted(nationwide)}")
+
+
+def _check_grid(factory, layer):
+    """The builder makes each grid as many blocks long as this, and puts them where the disc has its own."""
+    size, squares, blocks = factory.grid_cached(layer)
+    across = factory.layout.world[2] // size
+    needed = math.ceil(across ** 2 / carin_build.GridUnit.per_unit(factory.grid_pages(layer)))
+    if (len(squares), len(blocks)) != (across ** 2, needed):
+        raise ValueError(f"map layer {layer}: {len(squares)} squares of {size:#x} in {len(blocks)} blocks")
 
 
 def _check_for_scratches(db, has_checksums):
-    faults = carin_check.problems(db)
-    if sum(faults.values()) > MOST_FAULTS:
-        raise DamagedTable(f"the map has faults: {dict(faults)}")
     for unit in carin.units(db):
         if unit.codec == carin.ZLIB:
             carin.decode(db, unit)
