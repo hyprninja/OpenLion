@@ -95,6 +95,8 @@ class CarParkLanes(unittest.TestCase):
     def test_a_lane_a_street_depends_on_goes_in(self):
         lanes = [self.lane(20, [(4, 0), (7, 0)]), self.lane(21, [(7, 0), (10, 0)])]
         self.assertLessEqual({20, 21}, chosen(ways=MAINLAND + [self.CUT_OFF], lanes=lanes))
+        spare = road_choice.finish(collected(ways=MAINLAND + [self.CUT_OFF], lanes=lanes), own_network=3).spare_lanes
+        self.assertEqual(spare, {20, 21})                       # told apart from the streets, for the VY/VZ disc
 
     def test_a_one_way_street_out_needs_the_lane_back(self):
         way_in = road(11, [(4, 0), (10, 0)], name="Terminal Entry", oneway="yes")
@@ -168,9 +170,10 @@ OSM_FILE = """<osm version="0.6">
  <way id="11"><nd ref="2"/><nd ref="3"/><tag k="highway" v="residential"/><tag k="name" v="Pier Street"/></way>
  <way id="12"><nd ref="3"/><nd ref="4"/><tag k="route" v="ferry"/><tag k="motor_vehicle" v="yes"/><tag k="name" v="Bay Ferry"/>
   <tag k="toll" v="yes"/><tag k="maxspeed" v="40"/><tag k="oneway" v="yes"/><tag k="surface" v="gravel"/></way>
- <way id="13"><nd ref="4"/><nd ref="5"/><tag k="highway" v="residential"/><tag k="name" v="Bay Road"/><tag k="toll" v="yes"/></way>
+ <way id="13"><nd ref="4"/><nd ref="5"/><tag k="highway" v="residential"/><tag k="name" v="Bay Road"/><tag k="toll" v="yes"/><tag k="service" v="driveway"/></way>
  <way id="14"><nd ref="3"/><nd ref="5"/><tag k="route" v="ferry"/><tag k="foot" v="yes"/></way>
  <way id="15"><nd ref="1"/><nd ref="3"/><tag k="highway" v="service"/><tag k="service" v="parking_aisle"/></way>
+ <way id="18"><nd ref="1"/><nd ref="3"/><tag k="highway" v="service"/><tag k="service" v="driveway"/><tag k="name" v="Bay Hotel"/></way>
  <way id="16"><nd ref="7"/><nd ref="8"/><tag k="highway" v="track"/></way>
  <way id="17"><nd ref="1"/><nd ref="3"/><tag k="route" v="hiking"/></way>
  <relation id="20"><member type="way" ref="10" role="from"/><member type="node" ref="2" role="via"/>
@@ -189,9 +192,10 @@ class FromAnExtract(unittest.TestCase):
             path = os.path.join(d, "small.osm")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(OSM_FILE)
-            c = pipeline._read("roads5", "AU", path, None, "flex_mem")
+            c = pipeline._read("roads6", "AU", path, None, "flex_mem")
         self.assertEqual({wid: tags["highway"] for wid, tags, _ in c.ways},
-                         {10: "primary", 11: "residential", 12: osm_import.FERRY, 13: "residential"})
+                         {10: "primary", 11: "residential", 12: osm_import.FERRY, 13: "residential", 18: "service"})
+        self.assertEqual(c.spare_lanes, {18})                   # not 13, a street with a stray tag
         tags = {wid: tags for wid, tags, _ in c.ways}
         self.assertNotIn("toll", tags[13])
         self.assertEqual(tags[12], {"highway": osm_import.FERRY, "name": "Bay Ferry"})
@@ -199,7 +203,7 @@ class FromAnExtract(unittest.TestCase):
         self.assertEqual((c.ferries, c.lanes), ([], []))        # not kept in the cache file
 
         g, _, _ = osm_import.build_graph(c)
-        self.assertEqual(g.n_segs, 4)
+        self.assertEqual(g.n_segs, 5)
 
 
 if __name__ == "__main__":

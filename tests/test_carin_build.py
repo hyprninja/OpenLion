@@ -798,7 +798,7 @@ class Network(unittest.TestCase):
             self.assertGreater(points, 0, f"level {level}")
 
     def ferry(self, *points):
-        return self.way(900, *points, highway=None, route="ferry")
+        return self.way(900, *points, highway=cn.FERRY, name="the ferry")
 
     def test_ferry_joins_two_shores(self):
         mainland = self.way(1, (1, -900, 0), (5, -600, 0), (6, -300, 0), (2, 0, 0), highway="primary")
@@ -806,7 +806,7 @@ class Network(unittest.TestCase):
         lanes = [self.way(k, (n, x, 0), (k * 10, x, 400)) for k, (n, x) in
                  enumerate([(5, -600), (6, -300), (3, 60000), (4, 60900)], 3)]
         # one end on a road's own point, the other at a jetty 300 m short of the road
-        net = cn.build_net([mainland, island] + lanes, ferries=[self.ferry((2, 0, 0), (7, 30000, 9000), (8, 59700, 0))])
+        net = cn.build_net([mainland, island] + lanes + [self.ferry((2, 0, 0), (7, 30000, 9000), (8, 59700, 0))])
         boats = [s for s in range(net.n_segs) if net.hw[s] == cn.FERRY]
         self.assertTrue(boats)
         self.assertEqual({net.cls[s] for s in boats}, {0x030E})
@@ -819,8 +819,8 @@ class Network(unittest.TestCase):
                  for k, (x, y, road) in enumerate([(-20000, 0, "primary"), (10000, 0, "primary"), (0, 60000, "residential")], 1)]
         towns += [self.way(k * 10 + j, (k * 10 + j, x + 4000 * j, y), (k * 100 + j, x + 4000 * j, y - 400), highway="residential")
                   for k, (x, y) in enumerate([(-20000, 0), (10000, 0), (0, 60000)], 1) for j in range(6)]
-        net = cn.build_net(towns, ferries=[self.ferry((15, 0, 0), (20, 10000, 0)),
-                                           self.way(901, (15, 0, 0), (30, 0, 60000), highway=None, route="ferry")])
+        net = cn.build_net(towns + [self.ferry((15, 0, 0), (20, 10000, 0)),
+                                    self.way(901, (15, 0, 0), (30, 0, 60000), highway=cn.FERRY)])
         net.bans = []
         cb.join_up(net, lambda s: ("", ""), None)
         groups = {"tasmania" if net.x[net.a[s]] - net.x[net.b[s]] else "island": net.group[s] for s in range(net.n_segs) if net.hw[s] == cn.FERRY}
@@ -831,13 +831,13 @@ class Network(unittest.TestCase):
         town = [self.way(k, (k, 60000 + 100 * k, 300), (k + 1, 60100 + 100 * k, 300)) for k in range(20, 25)]
         net = cn.build_net([self.way(1, (1, -900, 0), (2, 0, 0)), self.way(2, (2, 0, 0), (3, 0, 500)),
                             self.way(3, (3, 0, 500), (4, 0, 900)),
-                            self.way(9, (8, 60000, 0), (9, 60050, 0), name="boarding lane")] + town,
-                           ferries=[self.ferry((2, 0, 0), (8, 60000, 0))])
+                            self.way(9, (8, 60000, 0), (9, 60050, 0), name="boarding lane")] + town
+                           + [self.ferry((2, 0, 0), (8, 60000, 0))])
         self.assertEqual(len(self.pieces(net, 4)), 1)
 
     def test_ferry_to_nowhere_is_left_out(self):
         road = self.way(1, (1, -900, 0), (2, 0, 0))
-        net = cn.build_net([road], ferries=[self.ferry((2, 0, 0), (8, 60000, 0))])
+        net = cn.build_net([road, self.ferry((2, 0, 0), (8, 60000, 0))])
         self.assertNotIn(cn.FERRY, net.hw)
 
     @staticmethod
@@ -1103,6 +1103,22 @@ class Network(unittest.TestCase):
         self.assertEqual({k: list(v) for k, v in emptied.items() if isinstance(v, list)},
                          {k: list(v) for k, v in kept.items() if isinstance(v, list)})
         self.assertEqual((ways, lanes), ([], []))
+
+    def test_a_named_driveway_is_no_street_but_can_lead_to_one(self):
+        made = lambda *marked: types.SimpleNamespace(spare_lanes=set(marked), ways=self.town() + [
+            self.way(3, (1, 1000, 0), (50, 1000, 400), highway="service", name="hotel drive"),
+            self.way(4, (50, 1000, 400), (51, 1000, 900), name="back street"),
+            self.way(5, (2, 2000, 0), (60, 2000, 400), highway="service", name="nobody's drive"),
+            self.way(6, (2, 2000, 0), (61, 2300, 400), highway="service", name="laneway")])
+        for marked, found in (((3, 5), {"back street", "laneway", ""}), ((), {"back street", "laneway", "hotel drive", "nobody's drive"})):
+            c = made(*marked)
+            cb.leave_out_driveways(c)
+            net = cn.build_net(c.ways, lanes=cb.lanes_near(c.ways, None, None))
+            carin_connect.join_streets(net)
+            named = {name for name in found if name} | {"main street"}
+            on_disc = {net.name[s] for s in range(net.n_segs) if net.group[s] < cn.LANE_GROUP}
+            self.assertEqual(on_disc & {"back street", "laneway", "hotel drive", "nobody's drive", "main street"}, named, marked)
+            self.assertEqual("" in on_disc, "" in found, marked)            # the way to back street, without its name
 
     def test_lanes_off_the_disc_change_nothing_else(self):
         # 120 driveways along 2.4 km of country road don't make it a town

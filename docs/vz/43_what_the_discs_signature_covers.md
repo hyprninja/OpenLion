@@ -96,7 +96,7 @@ tester's software is 0910, which we don't have.
 
 - Doc 30: "no checksum over the map data" and "still not a protection question". There is no checksum over the streets, but there is a signature over the start-up blocks.
 - Docs 30 and 34: the theories about where the grids are, stored or zipped, and "nothing can be read past the licensing block". Disc 11, which was the case
-  for that, had changed the root. Nothing now says that a map may not go on past that block. V9.41's own code reads past it ([doc 39](39_pc5400_firmware_and_four_discs.md)); no valid disc has shown it in a car.
+  for that, had changed the root. Nothing now says that a map may not go on past that block. V9.41's own code reads past it ([doc 39](39_pc5400_firmware_and_four_discs.md)), and on 31 December 2026 an all-Australia disc showed it in a car, on software 0910.
 - Doc 37: the own number. `BIBLIOGR` is signed, so another number breaks the signature. Tried on V19 with one digit changed: it no longer fits. Builds keep the number of the disc they are made from.
 - Doc 39: "nothing about our streets can refuse a disc at load, so that leaves the drive".
 - Doc 42: "the pattern in the car". It put the refusals down to street tiles. Every one of those discs had a broken signature as well.

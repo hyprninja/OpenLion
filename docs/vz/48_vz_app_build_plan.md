@@ -47,11 +47,12 @@ There are no numbers in the list. A finished step gets a tick.
 
 ### What waits for a car
 
-- **The all-Australia 2004 disc (Fresh Start 11)** is with the PC5400 tester. No result yet. It's the first to put streets past the disc's licensing block, which the whole country needs on three of the four factory years (2004, V12, V14).
+- **Settled 31 December: the all-Australia 2004 disc (Fresh Start 11) works** in the PC5400 tester's unit, software 0910. Its small streets in Hobart, Sydney and Perth all sit past the disc's licensing block, so this unit reads our map there. House numbers and a drive with guidance haven't been reported yet.
+- **A note at start-up.** Fresh Start 10 and 11 make the unit say "The activation period for one or more products has expired". OK clears it and everything works. The tester says the original disc doesn't show it. Every licensing and start-up block is the original's, and software 9.80 answers licence questions the same for all three discs (measured), so the unit's own clock or memory after the power cut is suspected, not proven.
 - **The all-Australia V19 disc** is with the V19 tester. No result yet.
 - **A disc built by the app itself** has to work in a unit before release. It won't be the same disc as Fresh Start 11, because the road data under it is changing (Phase 0).
 
-Phases 0 to 4 can go ahead without those results. If Fresh Start 11 fails, the app offers three state groups instead of the whole country (see "If a car test fails").
+Phases 0 to 4 can go ahead without the rest. The state groups in "If a car test fails" aren't needed for the 2004 layout. V12 and V14 also go past the licensing block and haven't been in a unit.
 
 ### What it needs
 
@@ -65,7 +66,7 @@ The new session should ask these before the phase that needs them. My pick comes
 | # | Question | My pick, and why | Needed by |
 |---|---|---|---|
 | 1 | Merge the two open pull requests first? | **Settled 31 December:** [route planning](https://github.com/hyprninja/OpenLion/pull/51) is in `main`. [House-number matching](https://github.com/hyprninja/OpenLion/pull/50) was closed, because route planning does the same job | Done |
-| 2 | Who tests Windows burning? | You, or a tester with a burner. If nobody can, the Windows version only saves the image, and the Burn button comes later | Phase 1 |
+| 2 | Who tests Windows burning? | **Settled 31 December:** one of the testers. Until that's done, the Windows version only saves the image, and the Burn button comes later | Done |
 | 3 | How does OpenLion recognise its own discs? | A short line of text in a part of the disc label that is empty on all four genuine discs and isn't signed. It has to go on a test disc before release. Without it, OpenLion only recognises discs it built on the same computer | Phase 2 |
 | 4 | Put the unit's 40-byte public key in the public repo? | Yes. OpenLion needs it to check a disc before anyone burns it. It can only check a signature, not make one. It comes from VDO's firmware, so you should know it would be published | Phase 2 |
 | 5 | What happens with a factory year we've never seen (V13, V15 to V18)? | The app says it can't use the disc yet and offers to save a report, as it does for unknown iQ cards | Phase 3 |
@@ -117,13 +118,13 @@ Agree these with the owner before writing tests. Each needs a test that has been
 
 ### Known to work
 
-- **Measured, in a car:** Fresh Start 10 (Victoria and Tasmania, 2004 layout, software 0910) loads, draws at every scale to 1,000 km, and planned a 550 km route.
+- **Measured, in a car:** Fresh Start 10 (Victoria and Tasmania, 2004 layout, software 0910) loads, draws at every scale to 1,000 km, and planned a 550 km route. Fresh Start 11 (all of Australia, same layout and unit) works too, past the licensing block included.
 - **Measured, in emulators:** the whole-country discs for 2004 and V19 pass the checks on software 9.80. Software 9.41 reads all 21,267 blocks past the licensing block correctly. See docs 39, 41 and 43.
 - **Measured, 31 December: the signature can be checked in plain Python**, with no firmware except the 40-byte public key. The four genuine discs fit (2004, V12, V14, V19). So do Fresh Start 10, Fresh Start 11, the V19 whole-country disc, and discs 2, 6, A and C. Discs 3, 4, 10 and B and Fresh Starts 4 and 9 don't fit, which matches doc 43. Changing one bit was caught every time. It takes about a second or less for each disc.
 
 ### Not known
 
-- Whether 0910 draws past the licensing block (Fresh Start 11 answers this).
+- What makes the unit show the activation note at start-up (see "What waits for a car").
 - Whether any V12, V14 or V19 rebuild works in a unit.
 - House-number search, street search and a driven route with guidance on any rebuild.
 - Whether macOS lets an ordinary app read a CD drive block by block, and whether burning works from the app on either system.
@@ -215,7 +216,7 @@ Each phase ends with: all tests pass, a fresh reviewer has checked the change ag
 
 Small throwaway scripts, not app code. Write up each result in a doc.
 
-**1a. Discs in and out, on a real drive.** The biggest unknown.
+**1a. Discs in and out, on a real drive.** The biggest unknown. Waiting for a drive: on 31 December the owner chose not to buy a burner for the Mac yet. Saving a disc image doesn't need one and can go ahead.
 
 | Question | Mac | Windows |
 |---|---|---|
@@ -231,24 +232,32 @@ Watch for two traps. The 2004 image has 47,110 sectors but its label says 46,960
 
 *If burning fails from the app:* save the image and hand it to the system's own burner.
 
-**1b. New road data.** `route-planning` renames the cached reads and changes what's in them:
+**1b. New road data.** Done 31 December. The builder now reads the app's own cached reads, `roads6` and `pois3`, and takes ferries, banned turns and car park lanes from them. `extract_ferries.py`, `extract_lanes.py` and `extract_restrictions.py` are gone. Airports still have their own script, because the app has no read of them.
 
-| Builder expects | Now | Change |
-|---|---|---|
-| `roads2` | `roads5` | Ferries are in the road data as `highway=openlion:ferry`. Turn bans carry their type and the ways they join. Car-park lanes are chosen by `road_choice.finish` |
-| `pois2` | `pois3` | |
-| `boundaries4`, `addr1`, `gnaf1` | the same names | |
+`roads6` is `roads5` plus `spare_lanes`, the ids of the driveways and car park lanes, so the builder can tell them from streets. The iQ card doesn't use it: the roads, banned turns and exits are the same as in `roads5` (measured).
 
-The builder also needs ferries, lanes and turn bans from its own scripts (`tools/carin_research/extract_*.py`). Try to use the pipeline's own instead, and keep one way of reading each. Airports have no counterpart in the pipeline.
+*Named driveways* (owner's decision, 31 December): they stay off the disc unless one is the only way to a street, and then it has no name. There are 5,196. Measured after that decision: 4,050 have a street's name (Third Avenue, Quarter Circuit), and about 870 street names that aren't on the disc nearby have about 7,400 addresses between them. Many look like streets inside villages and caravan parks. The owner has yet to say whether that changes the answer.
 
-Named driveways open to the public, about 5,100 (report 45), are in `roads5` as plain service roads with a name: the cached read drops the `service` tag. The builder would take them for streets, and today it leaves driveways out (doc 39). Ask the owner which it should be.
+*Only `highway=service` can be a driveway.* Some ordinary streets carry a stray `service=driveway`. The first build took their names off 325 pieces of road, and comparing the two networks road by road showed it.
 
-Two more traps the Phase 0 review found (inferred from the code, no disc built):
+The whole country was built on the 2004 disc from the old and the new data, with the same Python and the same OSM extract, and compared (measured). The one from the old data stands for Fresh Start 11: same code family, built on Python 3.12.
 
-- Ferries are `openlion:ferry` in `roads5`, and the builder only knows `ferry`. Unchanged, it would build them as ordinary roads, and twice if `--ferries` is given too.
-- `extract_lanes.py` takes the service roads `way_ok` refuses. That rule changed, so run again it misses named driveways and offers some roads closed to cars. The saved `lanes_AU.pickle` is from before and is fine.
+| | Old data | New data | Why |
+|---|---|---|---|
+| Street level, roads | 2,003,668 | 2,004,919 | Lanes that join streets up. Roads are also cut in other places, where lanes used to meet them |
+| Levels 3, 2, 1, roads | 134,834, 131,729, 49,064 | 134,985, 131,873, 49,203 | Freeway service centres and airport ramps that a car park lane now joins up |
+| Streets nothing leads to | 7,052 | 5,129 | About 1,250 are joined up and 1,140, nearly all unnamed, are left out. The 449 new ones are on Hamilton Island and Groote Eylandt: see ferries |
+| Street and suburb pairs | 802,083 | 802,095 | 35 gained, 10 lost. A piece that crosses a suburb's edge now counts under the neighbour. The only name lost is Gardeners Link Trail, a track |
+| Suburbs and towns | 15,208 | 15,208 | |
+| Ferries | 63 | 60 | Hamilton Island's cargo boat, the 96-hour Darwin to Groote Eylandt barge, and a second line for Cleveland to North Stradbroke. That crossing is still there |
+| Banned turns | 52,097 | 51,943 | The 154 are about unnamed lanes that aren't on the disc any more |
+| House numbers matched | 10,172,140 | 10,172,142 | |
+| Place icons | 119,853 | 119,895 | Airports only: 46 gained, among them the terminals at Brisbane, Cairns and Perth. Kyneton is lost, because its icon now sits over 150 m from a road |
+| Memory, time | 5.8 GB, 19 min | 5.9 GB, 20 min | |
 
-Build the whole country on the 2004 disc from the new data. Compare it with Fresh Start 11: roads per level, places, turn bans, ferries, banned turns, the Melbourne to Mildura and Phillip Island routes. Explain every difference.
+43 trips in the PC5400's own planner (software 9.80), Melbourne to Mildura and to Phillip Island both ways among them: the same distances to within 10 m and times to within half a minute. Trips on Hamilton Island and Groote Eylandt still work. Airlie Beach to Hamilton Island, which used to take the cargo boat, now gives no route.
+
+The full check on software 9.80 (measured): 32 of 32 named trips planned, 22 followed road by road (7,743 roads, none wrong), 166 of 168 random trips, 1,311 of 1,311 house numbers and all 79,281 names typed. The two random trips that ran out of time are the same two as on the earlier 2004 disc. `carin_check` finds no problems, `check_rules` and `carin_envelope` give the same results as for the old data, and everything the signature covers is unchanged. **This disc hasn't been in a car.**
 
 **1c. Memory.** Done on 31 December but for a try on an 8 GB computer, or on this Mac held to 8 GB. See "Time and memory" above.
 
@@ -365,8 +374,8 @@ The owner's rule for years without a car test: if the oldest and newest both wor
 
 | Result | What we do |
 |---|---|
-| Fresh Start 11 loads, but goes blank or locks up away from Melbourne | The unit can't use blocks past the licence. That rules out one whole-country disc for 2004 on that software, and puts V12 and V14 in doubt. The Maps step offers three discs instead: Victoria and Tasmania; NSW, ACT and South Australia; Queensland, NT and WA. The builder already has this (`--states`) |
-| Fresh Start 11 won't load | Compare with Fresh Start 10, which did. Same code family, so the difference is size and the overflow. The app still ships with state discs |
+| Fresh Start 11 | It works (31 December) |
+| A V12 or V14 disc loads, but goes blank or locks up away from Melbourne | That software can't use blocks past the licence. The Maps step offers three discs for that year instead: Victoria and Tasmania; NSW, ACT and South Australia; Queensland, NT and WA. The builder already has this (`--states`) |
 | V19 doesn't work | Release for 2004 discs. Keep working on V19 with the bench unit |
 | The release candidate fails where Fresh Start 11 worked | The new road data or the mark is the cause. Build one disc without each |
 

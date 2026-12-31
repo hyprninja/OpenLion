@@ -21,7 +21,7 @@ next road's (the closing record has the end of the last).
   the main roads knows them too.
 - Doc 32 had the record right but not the way it is read, the repeats or the gaps.
 
-`extract_restrictions.py` reads OSM's turn restrictions, and `carin_turns` matches them to roads.
+The app's own road read has OSM's turn restrictions (`turn_bans.py`), and `carin_turns` matches them to roads.
 "Only straight on" becomes a ban on every other way. Two roads with a ban between them are kept
 from being merged into one: on every level where they meet, and on the street level also where
 they are apart.
@@ -107,10 +107,9 @@ Presumably the unit uses it to announce one turn rather than two. That is a gues
 
 ## Streets only a car park leads to
 
-`extract_lanes.py` finds the parking aisles and driveways that some streets depend on: 404 in
-Australia, among them the drop-off roads of Melbourne Airport and freeway service centres such as
-Peninsula Link southbound at Baxter. `carin_build --lanes` offers them to `join_streets`, which
-takes the few it needs.
+`road_choice.py` finds the parking aisles and driveways that some streets depend on, among them the
+drop-off roads of Melbourne Airport and freeway service centres such as Peninsula Link southbound
+at Baxter. `join_streets` takes those it needs.
 
 `extract_airports.py` now reads terminals mapped as several outlines (Brisbane, Sydney T1,
 Cairns, Perth).
@@ -142,12 +141,13 @@ are the original's, byte for byte, except the disc's own ID, which builds no lon
 has been in a car. (The `fresh_start_2` discs are earlier builds with the original's disc ID: not for burning.)
 
 ```
-python -m openlion.carin_build ORIGINAL.iso OUT.iso --states VIC,TAS --roads roads2_AU.pickle \
-  --boundaries boundaries4_AU.pickle --pois pois2_AU.pickle --addresses addr1_AU.pickle gnaf1_AU.pickle \
-  --ferries ferries.pickle --airports airports.pickle --restrictions restrictions.pickle --lanes lanes.pickle
+python -m openlion.carin_build ORIGINAL.iso OUT.iso --states VIC,TAS --roads roads6_AU.pickle \
+  --boundaries boundaries4_AU.pickle --pois pois3_AU.pickle --addresses addr1_AU.pickle gnaf1_AU.pickle \
+  --airports airports.pickle
 ```
 
-The first five come from an OpenLion build, the last four from the `extract_*` tools here.
+All but the airports come from an OpenLion build; those come from `extract_airports.py`. Until 31 December 2026
+ferries, turn restrictions and car park lanes had scripts of their own too ([doc 48](48_vz_app_build_plan.md), 1b).
 
 **Streets left out.** Every tile of the original has a neighbour, so roads with nothing around
 them are left off: Rottnest Island, Bulwer and Cowan Cowan on Moreton Island, Tjirrkarli, Watarru

@@ -215,6 +215,7 @@ class _Collector:
         self.ferries, self.lanes = [], []       # the same for road_choice.finish, which empties them
         self.restrictions = []  # (type, from way, via, to way); see turn_bans.read
         self.exits = {}         # node id of a motorway exit -> its number
+        self.spare_lanes = set()    # ids of the ways that are driveways or car park lanes, for the VY/VZ disc
 
     def inside(self, x, y):
         b = self.bbox
@@ -262,6 +263,8 @@ def read(pbf_path, bbox=None, progress=None, node_index="flex_mem"):
         if obj.is_way():
             if way_ok(tags):
                 kind = c.ways
+                if tags["highway"] == "service" and tags.get("service") in SPARE_LANES:
+                    c.spare_lanes.add(obj.id)
             elif road_choice.is_car_ferry(tags):
                 kind, tags = c.ferries, ferry_tags(tags)
             elif road_choice.is_spare_lane(tags):

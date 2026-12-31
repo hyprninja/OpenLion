@@ -18,14 +18,19 @@ SLIP_REACH = 100        # metres from the corner within which a slip lane leaves
 MOST_IN_SLIP = 3        # roads a slip lane is made of
 
 
+def signs(bans):
+    """turn_bans.read's bans [(kind, from way, via, to way)] as [(only, from way, via, to way)]: only is True for an
+    "only this way" sign, False for a "not this way" one."""
+    return [(kind.startswith("only_"), came, via, to) for kind, came, via, to in bans]
+
+
 def via_nodes(restrictions):
     return {via for _only, _came, via, _to in restrictions if not isinstance(via, tuple)}
 
 
 def resolve(net, restrictions):
     """OSM restrictions -> {(road, junction it is left by, banned road, junction that is
-    entered by)}. restrictions: [(only, from way, via, to way)] from tools/carin_research/
-    extract_restrictions.py, via being a node id or a tuple of way ids."""
+    entered by)}. restrictions: as signs() gives them, via being a node id or a tuple of way ids."""
     segs_of = collections.defaultdict(list)
     for s, way in enumerate(net.way):
         segs_of[way].append(s)

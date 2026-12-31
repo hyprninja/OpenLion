@@ -35,8 +35,7 @@ LANE_GROUP = 5          # off the disc, unless carin_connect needs the road to j
 
 def is_street(tags):
     """Tracks, busways and service roads aren't streets, except a service road with a name:
-    OSM tags many real streets and laneways so (doc 39). A driveway isn't one, named or not,
-    where the road data still marks it (roads2 has none, roads5 drops the mark)."""
+    OSM tags many real streets and laneways so (doc 39). A driveway isn't one, named or not."""
     highway = tags.get("highway")
     if highway != "service":
         return highway not in SKIP
@@ -99,7 +98,7 @@ def route_refs(ref):
     return tuple(out)
 
 
-FERRY = "ferry"         # stands in for the highway tag of a car ferry
+FERRY = osm_import.FERRY
 
 
 # A road's importance, matched to the kilometres of each group on the genuine discs (doc 39)
@@ -457,18 +456,17 @@ def stretches(pts):
     return runs
 
 
-def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(), via=(), consume=False):
+def build_net(ways, bbox=None, progress=None, coverage=None, lanes=(), via=(), consume=False):
     """ways: [(wid, tags, WayPoints)] from the roads cache. bbox in deg*1e5 (x0,y0,x1,y1).
     Ways reaching outside the database's world box are left out, and so are ways entirely
     outside `coverage` (deg*1e5 box: where the factory has street-level data; it has none
-    on Christmas, Norfolk or Lord Howe Island). ferries: car ferries, as ways
-    (tools/carin_research/extract_ferries.py). lanes: service lanes and tracks, kept off the
+    on Christmas, Norfolk or Lord Howe Island). lanes: service lanes and tracks, kept off the
     disc (LANE_GROUP) until carin_connect.join_streets takes the few it needs. via: the
     OSM nodes to remember the junction numbers of, in net.osm_node (for carin_turns). consume: empty ways and
     lanes, so that they and the finished network are never in memory together."""
     keep = []
-    boats = [(w[0], {"highway": FERRY}, w[2]) for w in ferries]
-    streets = [w for w in ways if is_street(w[1]) and osm_import.way_ok(w[1])]
+    boats = [(w[0], {"highway": FERRY}, w[2]) for w in ways if w[1]["highway"] == FERRY]
+    streets = [w for w in ways if w[1]["highway"] != FERRY and is_street(w[1]) and osm_import.way_ok(w[1])]
     street_ways = {w[0] for w in streets}       # lanes may list them again
     for w in itertools.chain(streets, (w for w in lanes if w[0] not in street_ways and osm_import.way_ok(w[1])), boats):
         tags, pts = w[1], w[2]

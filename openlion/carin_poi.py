@@ -1,7 +1,7 @@
 """OSM POIs for a CARiN disc: selection, road links, records (0x10), POI tiles (0x06),
 the POI index (0x11) and the per-place category lists. See docs/vz/29_vz_map_disc.md.
 
-Input is the POI read cache of an OpenLion build (pois2_<country>.pickle): a list of
+Input is the POI read cache of an OpenLion build (pois3_<country>.pickle): a list of
 (iQ category, lon * 1e5, lat * 1e5, tags), categories as in osm_poi.RULES.
 
 Every factory POI links to at least one street-level road (none has zero), so a POI is

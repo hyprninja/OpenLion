@@ -1,6 +1,6 @@
 """Rebuild a VY/VZ map disc's road data from OpenStreetMap (CARiN carindb).
 
-  python -m openlion.carin_build NAV_DB.iso OUT.iso [--roads roads2_AU.pickle]
+  python -m openlion.carin_build NAV_DB.iso OUT.iso [--roads roads6_AU.pickle]
          [--boundaries boundaries3_AU.pickle] [--bbox lon0 lat0 lon1 lat1]
 
 Kept byte for byte from the user's disc: every file except carindb; in carindb the
@@ -345,6 +345,14 @@ def simplify_to(pts, tol, limit):
         tol *= 2
         out = simplify(pts, tol)
     return out
+
+
+def leave_out_driveways(c):
+    """A driveway or car park lane isn't a street, named or not: without its name it stays off the disc, unless it's
+    the only way to a street (the owner's decision, 31 December 2026)."""
+    for way, tags, _points in c.ways:
+        if way in c.spare_lanes:
+            tags.pop("name", None)
 
 
 def lanes_near(ways, boundaries, states):
@@ -1433,20 +1441,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("iso")
     ap.add_argument("out")
-    ap.add_argument("--roads", required=True, help="roads2_AU.pickle from an OpenLion build")
+    ap.add_argument("--roads", required=True, help="roads6_AU.pickle from an OpenLion build: roads, "
+                    "car ferries and banned turns")
     ap.add_argument("--boundaries", help="boundaries3_AU.pickle (suburb and state names)")
     ap.add_argument("--bbox", nargs=4, type=float, help="lon0 lat0 lon1 lat1 (test builds)")
     ap.add_argument("--db-only", action="store_true", help="write carindb instead of an ISO")
     ap.add_argument("--keep-factory-poi", action="store_true",
                     help="keep the factory POI layer (0x06/0x10/0x11) byte for byte at its "
                          "factory offset, instead of an empty POI layer")
-    ap.add_argument("--pois", help="pois2_AU.pickle from an OpenLion build: current OSM POIs "
+    ap.add_argument("--pois", help="pois3_AU.pickle from an OpenLion build: current OSM POIs "
                     "replace the factory ones (each linked to the road it sits on)")
-    ap.add_argument("--ferries", help="car ferries from tools/carin_research/extract_ferries.py; "
-                    "without them Tasmania and other islands lose their main roads")
-    ap.add_argument("--lanes", help="car-park lanes that some streets can only be reached by, from "
-                    "tools/carin_research/extract_lanes.py")
-    ap.add_argument("--restrictions", help="banned turns from tools/carin_research/extract_restrictions.py")
     ap.add_argument("--addresses", nargs="+", default=(), help="house numbers from an OpenLion build: "
                     "addr1_AU.pickle and, for the streets OSM has none on, gnaf1_AU.pickle")
     ap.add_argument("--airports", help="major airports and their terminals from tools/carin_research/"
@@ -1500,11 +1504,11 @@ def new_map(a, factory):
         f"{coverage[1] / 1e5:.2f}..{coverage[3] / 1e5:.2f}")
     boundaries = pickle.load(open(a.boundaries, "rb")) if a.boundaries else None
     states = {STATES[x.strip().upper()] for x in a.states.split(",")} if a.states else None
-    ferries = pickle.load(open(a.ferries, "rb")) if a.ferries else ()
-    lanes = lanes_near(c.ways + (pickle.load(open(a.lanes, "rb")) if a.lanes else []), boundaries, states)
-    restrictions = pickle.load(open(a.restrictions, "rb")) if a.restrictions else ()
-    net = cn.build_net(c.ways, bbox, progress=log, coverage=coverage, ferries=ferries,
-                       lanes=lanes, via=carin_turns.via_nodes(restrictions), consume=True)
+    leave_out_driveways(c)
+    lanes = lanes_near(c.ways, boundaries, states)
+    restrictions = carin_turns.signs(c.restrictions)
+    net = cn.build_net(c.ways, bbox, progress=log, coverage=coverage, lanes=lanes,
+                       via=carin_turns.via_nodes(restrictions), consume=True)
     del c, lanes
     net.bans = carin_turns.for_disc(net, restrictions, log)
     log(f"network: {net.n_segs:,} roads, {len(net.x):,} nodes")

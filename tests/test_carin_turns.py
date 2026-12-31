@@ -8,9 +8,8 @@ import unittest
 import weakref
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "tools", "carin_research")]
-from openlion import carin_build as cb, carin_net as cn, carin_connect, carin_tile as ct, carin_turns  # noqa: E402
-import extract_restrictions as er  # noqa: E402
+sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
+from openlion import carin_build as cb, carin_net as cn, carin_connect, carin_tile as ct, carin_turns, turn_bans  # noqa: E402
 import test_carin_build  # noqa: E402
 
 
@@ -537,41 +536,14 @@ class InTheTiles(unittest.TestCase):
 
 
 class Reading(unittest.TestCase):
-    def test_which_signs_count(self):
-        rule = lambda **tags: er.rule(dict({"type": "restriction"}, **tags))
-        self.assertIs(rule(restriction="no_right_turn"), False)
-        self.assertIs(rule(restriction="only_straight_on"), True)
-        self.assertIs(rule(**{"restriction": "no_left_turn", "except": "bus;bicycle"}), False)
-        for tags in ({"restriction:conditional": "no_right_turn @ (07:00-09:00)"}, {"restriction:hgv": "no_left_turn"},
-                     {"restriction": "no_u_turn", "except": "motorcar"}, {"restriction": "no_u_turn", "except": "bus,motor_vehicle"},
-                     {"restriction": "no_right_turn @ (07:00-09:00)"},
-                     {"restriction": "no_left_turn", "hour_on": "07:00", "hour_off": "09:00"}, {"restriction": "give_way"}):
-            self.assertIsNone(rule(**tags), tags)
-        self.assertIsNone(er.rule({"restriction": "no_right_turn"}))
-
-    def test_members_become_ways_and_a_junction(self):
-        def varint(n):
-            out = bytearray()
-            while n > 0x7F:
-                out.append(n & 0x7F | 0x80)
-                n >>= 7
-            return bytes(out + bytes([n]))
-        part = lambda number, body: varint(number << 3 | 2) + varint(len(body)) + body
-        zigzag = lambda n: n * 2 if n >= 0 else -n * 2 - 1
-        words = ["", "type", "restriction", "no_right_turn", "from", "via", "to"]
-
-        def relation(members):
-            ids, last = b"", 0
-            for _role, i, _kind in members:
-                ids, last = ids + varint(zigzag(i - last)), i
-            return (varint(1 << 3) + varint(5) + part(2, bytes([1, 2])) + part(3, bytes([2, 3]))
-                    + part(8, bytes(words.index(r) for r, _i, _k in members)) + part(9, ids)
-                    + part(10, bytes(k for _r, _i, k in members)))
-        rows = [relation([("from", 900, 1), ("via", 77, 0), ("to", 800, 1)]),
-                relation([("to", 800, 1), ("via", 5, 1), ("via", 6, 1), ("from", 900, 1)]),
-                relation([("from", 900, 1), ("to", 800, 1)])]
-        block = part(1, b"".join(part(1, w.encode()) for w in words)) + part(2, b"".join(part(4, r) for r in rows))
-        self.assertEqual(list(er.restrictions(block)), [(False, 900, 77, 800), (False, 900, (5, 6), 800)])
+    def test_no_and_only_signs_are_told_apart(self):
+        member = lambda role, kind, i: (role, kind, i)
+        read = lambda kind: turn_bans.read({"type": "restriction", "restriction": kind}, [
+            member("from", "w", WEST), member("via", "n", 1), member("to", "w", NORTH)])
+        self.assertEqual(carin_turns.signs(read("no_left_turn") + read("only_left_turn")), [(False, WEST, 1, NORTH), (True, WEST, 1, NORTH)])
+        banned = lambda kind: {to for _came, to in bans_of(crossroads(), *carin_turns.signs(read(kind)))[1]}
+        self.assertEqual(banned("no_left_turn"), {NORTH})
+        self.assertEqual(banned("only_left_turn"), {EAST, SOUTH})
 
 
 if __name__ == "__main__":
