@@ -25,7 +25,8 @@ class WhichSignsCount(unittest.TestCase):
         for tags in ({"restriction": "no_left_turn @ (07:00-09:00)"}, {"restriction__conditional": "no_left_turn @ (07:00-09:00)"},
                      {"restriction": "no_left_turn", "hour_on": "07:00", "hour_off": "09:00"},
                      {"restriction": "no_left_turn", "day_on": "Monday"},
-                     {"restriction": "no_left_turn", "opening_hours": "Mo-Fr 07:00-09:00"}):
+                     {"restriction": "no_left_turn", "opening_hours": "Mo-Fr 07:00-09:00"},
+                     {"restriction": "no_u_turn", "restriction_hours": "Mo-Fr 08:00-09:30,14:30-16:00; SH off; PH off"}):
             self.assertEqual(read(**tags), [], tags)
 
     def test_a_ban_that_exempts_cars_is_not_one(self):
