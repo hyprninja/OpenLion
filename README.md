@@ -129,7 +129,7 @@ It runs these checks again right before writing, in case cards were swapped. The
 
 **Is it legal?** OpenLion includes no Holden, GM, Navteq or Continental data. It works only from the card you already own. The new maps are built from OpenStreetMap, which is free to use under the [Open Database License](https://opendatacommons.org/licenses/odbl/), and from government open data under the licences listed in [Credits](#credits).
 
-**Does live traffic still work?** Not on the new map. The factory card's list of traffic locations points at the old map's roads, which the new map doesn't have, so OpenLion leaves those locations without roads.
+**Does live traffic still work?** Not on the new map. The factory card's list of traffic locations points at the old map's roads, which the new map doesn't have, so OpenLion leaves those locations without roads. It's a small loss: SUNA, which broadcasts the traffic, is [shutting the service down](https://www.intelematics.com/connected-vehicle/roadside-safety/suna/closure.html) in Australia and New Zealand on 30 June 2027, so it will stop on factory cards too.
 
 **How often should I make a new card?** Whenever you like. Each build uses the latest OpenStreetMap data and the latest official lists.
 
