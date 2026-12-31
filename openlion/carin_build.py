@@ -15,6 +15,7 @@ import collections
 import copy
 import math
 import pickle
+import re
 import struct
 import sys
 import time
@@ -347,11 +348,26 @@ def simplify_to(pts, tol, limit):
     return out
 
 
+HOUSE_NUMBER = re.compile(r"\d+(?!\d|(?:ST|ND|RD|TH)\b)")           # 103 Marginata Road, not 3RD AVENUE
+
+
+def is_street_name(name):
+    """Third Avenue and Mill Road North, but not Hotel Car Park, Turning Lane or 103 Marginata Road."""
+    from . import osm_names, street_names
+    name = osm_names.normalise(name)
+    words = name.split()
+    if len(words) > 2 and words[-1] in osm_names.DIRECTIONS:
+        words.pop()
+    return (len(words) > 1 and words[-1] in osm_names.TYPE_WORDS
+            and not HOUSE_NUMBER.search(name) and not street_names.is_ramp_name(name))
+
+
 def leave_out_driveways(c):
-    """A driveway or car park lane isn't a street, named or not: without its name it stays off the disc, unless it's
-    the only way to a street (the owner's decision, 31 December 2026)."""
+    """A driveway or car park lane is a street if it has a street's name: many are the streets of a village or a
+    caravan park. Any other loses its name, and so stays off the disc unless it's the only way to a street (the
+    owner's decision, 31 December 2026)."""
     for way, tags, _points in c.ways:
-        if way in c.spare_lanes:
+        if way in c.spare_lanes and not is_street_name(tags.get("name")):
             tags.pop("name", None)
 
 

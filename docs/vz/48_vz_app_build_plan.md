@@ -236,11 +236,11 @@ Watch for two traps. The 2004 image has 47,110 sectors but its label says 46,960
 
 `roads6` is `roads5` plus `spare_lanes`, the ids of the driveways and car park lanes, so the builder can tell them from streets. The iQ card doesn't use it: the roads, banned turns and exits are the same as in `roads5` (measured).
 
-*Named driveways* (owner's decision, 31 December): they stay off the disc unless one is the only way to a street, and then it has no name. There are 5,196. Measured after that decision: 4,050 have a street's name (Third Avenue, Quarter Circuit), and about 870 street names that aren't on the disc nearby have about 7,400 addresses between them. Many look like streets inside villages and caravan parks. The owner has yet to say whether that changes the answer.
+*Named driveways* (owner's decision, 31 December): a driveway with a street's name is a street and goes on the disc. Any other stays off, unless it's the only way to a street, and then it has no name. Many real streets in villages and caravan parks are mapped as driveways. Of 5,196 named ones, 3,991 go in (Third Avenue, Quarter Circuit) and 1,205 don't: Hotel Car Park, Bogong Access, one Turning Lane, and about 230 house addresses such as 103 Marginata Road. `is_street_name` in `carin_build.py` decides, with the street words of the iQ card's search.
 
 *Only `highway=service` can be a driveway.* Some ordinary streets carry a stray `service=driveway`. The first build took their names off 325 pieces of road, and comparing the two networks road by road showed it.
 
-The whole country was built on the 2004 disc from the old and the new data, with the same Python and the same OSM extract, and compared (measured). The one from the old data stands for Fresh Start 11: same code family, built on Python 3.12.
+The whole country was built on the 2004 disc from the old and the new data, with the same Python and the same OSM extract, and compared (measured). These discs have no driveways yet. The one from the old data stands for Fresh Start 11: same code family, built on Python 3.12.
 
 | | Old data | New data | Why |
 |---|---|---|---|
@@ -257,7 +257,13 @@ The whole country was built on the 2004 disc from the old and the new data, with
 
 43 trips in the PC5400's own planner (software 9.80), Melbourne to Mildura and to Phillip Island both ways among them: the same distances to within 10 m and times to within half a minute. Trips on Hamilton Island and Groote Eylandt still work. Airlie Beach to Hamilton Island, which used to take the cargo boat, now gives no route.
 
-The full check on software 9.80 (measured): 32 of 32 named trips planned, 22 followed road by road (7,743 roads, none wrong), 166 of 168 random trips, 1,311 of 1,311 house numbers and all 79,281 names typed. The two random trips that ran out of time are the same two as on the earlier 2004 disc. `carin_check` finds no problems, `check_rules` and `carin_envelope` give the same results as for the old data, and everything the signature covers is unchanged. **This disc hasn't been in a car.**
+The full check on software 9.80 (measured): 32 of 32 named trips planned, 22 followed road by road (7,743 roads, none wrong), 166 of 168 random trips, 1,311 of 1,311 house numbers and all 79,281 names typed. The two random trips that ran out of time are the same two as on the earlier 2004 disc. `carin_check` finds no problems, `check_rules` and `carin_envelope` give the same results as for the old data, and everything the signature covers is unchanged.
+
+*With the street-named driveways added* (measured, same comparison again): 2,011,306 roads on the street level, 804,784 street and suburb pairs, 811 street names the disc didn't have, about 6,600 more house numbers and 70 more place icons. No name is lost. 56 of the new pieces can't be reached, and 400 m of one side of Chevallum Road in Queensland leaves level 1, where trips take the same roads as before. Of 27 trips to a sample of the new streets, 26 end within 10 m; without them on the disc it was 5. A 28th, to Mann Road near Margaret River, gets no route on either disc. One church in inner Melbourne loses its icon, probably with an unnamed lane in the one square that is full (inferred). It peaked at 5.5 GB and took 18 minutes.
+
+The full check again: 32 of 32 named trips, 22 followed (7,745 roads, none wrong), 176 of 179 random trips, 1,380 of 1,380 house numbers, all 79,344 names, no structure problems, the same rules and sizes as before. The three random trips that ran out of time are the two above and one that starts in Port Phillip Bay, which the factory disc can't plan either.
+
+**The new disc hasn't been in a car.**
 
 **1c. Memory.** Done on 31 December but for a try on an 8 GB computer, or on this Mac held to 8 GB. See "Time and memory" above.
 

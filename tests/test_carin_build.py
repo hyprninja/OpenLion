@@ -1104,21 +1104,31 @@ class Network(unittest.TestCase):
                          {k: list(v) for k, v in kept.items() if isinstance(v, list)})
         self.assertEqual((ways, lanes), ([], []))
 
-    def test_a_named_driveway_is_no_street_but_can_lead_to_one(self):
+    def test_a_driveway_is_a_street_if_its_name_is_but_any_can_lead_to_one(self):
         made = lambda *marked: types.SimpleNamespace(spare_lanes=set(marked), ways=self.town() + [
-            self.way(3, (1, 1000, 0), (50, 1000, 400), highway="service", name="hotel drive"),
+            self.way(3, (1, 1000, 0), (50, 1000, 400), highway="service", name="hotel car park"),
             self.way(4, (50, 1000, 400), (51, 1000, 900), name="back street"),
-            self.way(5, (2, 2000, 0), (60, 2000, 400), highway="service", name="nobody's drive"),
-            self.way(6, (2, 2000, 0), (61, 2300, 400), highway="service", name="laneway")])
-        for marked, found in (((3, 5), {"back street", "laneway", ""}), ((), {"back street", "laneway", "hotel drive", "nobody's drive"})):
+            self.way(5, (2, 2000, 0), (60, 2000, 400), highway="service", name="weighbridge"),
+            self.way(6, (2, 2000, 0), (61, 2300, 400), highway="service", name="laneway"),
+            self.way(7, (1, 1000, 0), (70, 1400, 400), highway="service", name="Third Avenue North"),
+            self.way(8, (2, 2000, 0), (80, 1700, 400), highway="service", name="turning lane")])
+        streets = {"back street", "laneway", "third avenue north"}
+        for marked, found in (((3, 5, 7, 8), streets | {""}), ((), streets | {"hotel car park", "weighbridge", "turning lane"})):
             c = made(*marked)
             cb.leave_out_driveways(c)
             net = cn.build_net(c.ways, lanes=cb.lanes_near(c.ways, None, None))
             carin_connect.join_streets(net)
             named = {name for name in found if name} | {"main street"}
             on_disc = {net.name[s] for s in range(net.n_segs) if net.group[s] < cn.LANE_GROUP}
-            self.assertEqual(on_disc & {"back street", "laneway", "hotel drive", "nobody's drive", "main street"}, named, marked)
+            self.assertEqual(on_disc & (streets | {"hotel car park", "weighbridge", "turning lane", "main street"}), named, marked)
             self.assertEqual("" in on_disc, "" in found, marked)            # the way to back street, without its name
+
+    def test_what_a_driveway_that_is_a_street_is_called(self):
+        for name in ("Third Avenue", "3rd Avenue", "12TH STREET", "Mill Road North", "The Avenue", "Kangaroo Loop"):
+            self.assertTrue(cb.is_street_name(name), name)
+        for name in (None, "", "Avenue", "Hotel Car Park", "Turning Lane", "Weighbridge", "Bogong Access", "103 Marginata Road",
+                     "1/395 Hull Road", "1A Marri Court", "Driveway 100 Rankin Road", "11-17 Mayfair Lane"):
+            self.assertFalse(cb.is_street_name(name), name)
 
     def test_lanes_off_the_disc_change_nothing_else(self):
         # 120 driveways along 2.4 km of country road don't make it a town
