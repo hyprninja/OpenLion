@@ -14,6 +14,7 @@ from . import carin_net as cn
 from . import carin_numbers
 from . import carin_tile as ct
 from .carin_lines import pack, unpack
+from .graph import shared
 
 LEVELS = (
     # num, table, max group, max tile size, min tile size, detail, weight budget (bytes,
@@ -131,7 +132,7 @@ class TileRec:
     def __init__(self, level, rect):
         self.level, self.rect = level, rect          # rect = (x0, y0, w, h)
         self.pieces = []
-        self.members = {}         # chain head seg -> the network roads it is made of
+        self.members = {}         # chain head seg -> the network roads it is made of, if more than itself
         self.bans = []            # (piece, node key it is left by, banned piece, its tile record)
         self.bnodes = {}          # key -> (x, y, partner tile rect, partner key, group)
         self.key = (level.num, rect)
@@ -217,11 +218,14 @@ class TileRec:
         # nodes
         inc = collections.defaultdict(list)            # node key -> [(road idx, end)]
         for i, p in enumerate(self.pieces):
-            inc[p.ka].append((i, 0))
-            inc[p.kb].append((i, 1))
+            inc[p.ka].append(shared((i, 0)))
+            inc[p.kb].append(shared((i, 1)))
         # each node's roads by their stored bearing, smallest first (factory: 99.998% of nodes)
-        for lst in inc.values():
-            lst.sort(key=lambda ie: (self.pieces[ie[0]].bearing_b if ie[1] else self.pieces[ie[0]].bearing_a, ie))
+        by_bearing = lambda ie: (self.pieces[ie[0]].bearing_b if ie[1] else self.pieces[ie[0]].bearing_a, ie)
+        inc = {k: tuple(sorted(ends, key=by_bearing)) for k, ends in inc.items()}
+        one = {k: k for k in inc}               # each node's key kept once, not once per road
+        for p in self.pieces:
+            p.ka, p.kb = one[p.ka], one[p.kb]
         real = [k for k in inc if k[0] == "n"]
         bnd = [k for k in inc if k[0] == "b"]
         ming = {k: min(grp(self.pieces[i]) for i, _e in inc[k]) for k in inc}

@@ -936,6 +936,16 @@ class Network(unittest.TestCase):
         carin_connect.join_levels(net)
         self.assertLessEqual(max(net.group), 1)
 
+    def test_a_road_left_out_goes_whole(self):
+        # one road, and two that go on the disc as one, in a tile with no neighbour
+        ways = [self.way(1, (1, 0, 0), (2, 500, 0)), self.way(2, (2, 500, 0), (3, 1000, 0))]
+        for parts in (1, 2):
+            with self.subTest(parts):
+                net = cn.build_net(ways[:parts])
+                _levels, tiles, _node_levels = cb.build_levels(net, lambda s: ("testville", "test state"), FakeFactory())
+                self.assertEqual([len(rec.pieces) for rec in tiles.values()], [1])
+                self.assertEqual(cb.isolated_roads(tiles)[6], set(range(parts)))
+
     def test_a_zoomed_out_road_takes_in_the_short_ones_inside_junctions(self):
         # 756 of 756 on the original: one road, marked as an ordinary one
         one = dict(highway="primary", maxspeed="80")
@@ -1069,6 +1079,30 @@ class Network(unittest.TestCase):
         self.assertEqual(net.name[index.nearest(*cn.to_carin(self.X + 3200, self.Y + 70))], "main street")
         # nothing better near: its own road will do
         self.assertEqual(net.name[index.nearest(*cn.to_carin(self.X + 3200, self.Y + 9010))], "island road")
+
+    def test_a_road_index_of_the_squares_around_finds_the_same_road(self):
+        net = cn.build_net(self.town() + [self.way(3 + k, (50 + k, 400 * k, 300), (150 + k, 400 * k + 350, 700), name=f"road {k}")
+                                          for k in range(9)])
+        carin_connect.join_streets(net)
+        everywhere, found = carin_poi.RoadIndex(net), set()
+        for reach in (carin_poi.MAX_LINK, carin_poi.AIRPORT_LINK):
+            for east in range(-200, 4000, 130):
+                for north in range(-900, 1300, 170):
+                    x, y = cn.to_carin(self.X + east, self.Y + north)
+                    around = carin_poi.RoadIndex(net, set(carin_poi.squares_around(x, y, reach)))
+                    self.assertEqual(around.nearest(x, y, reach), everywhere.nearest(x, y, reach))
+                    found.add(around.nearest(x, y, reach))
+        self.assertTrue(None in found and len(found) > 5)
+
+    def test_building_can_empty_its_input(self):
+        make = lambda: (self.town(), [self.way(9, (1, 1000, 0), (90, 1000, 400), highway="service", name=None)])
+        ways, lanes = make()
+        kept = vars(cn.build_net(ways, lanes=lanes))
+        self.assertEqual((len(ways), len(lanes)), tuple(map(len, make())))
+        emptied = vars(cn.build_net(ways, lanes=lanes, consume=True))
+        self.assertEqual({k: list(v) for k, v in emptied.items() if isinstance(v, list)},
+                         {k: list(v) for k, v in kept.items() if isinstance(v, list)})
+        self.assertEqual((ways, lanes), ([], []))
 
     def test_lanes_off_the_disc_change_nothing_else(self):
         # 120 driveways along 2.4 km of country road don't make it a town
@@ -1371,6 +1405,12 @@ class Traffic(unittest.TestCase):
     def test_a_disc_without_traffic_places_is_untouched(self):
         db = struct.pack(">IHH", 1, 0x12, 0).ljust(carin.PAGE, b"\0")
         self.assertEqual(cb.unlink_traffic(db, self.SIZE), db)
+
+    def test_the_builders_map_comes_out_as_bytes(self):
+        # assemble gives a bytearray, and the checks after this look the country record's names up as they stand
+        db, _logical = self.disc(carin.ZLIB)
+        new = cb.unlink_traffic(bytearray(db), self.SIZE)
+        self.assertEqual((type(new), new), (bytes, cb.unlink_traffic(db, self.SIZE)))
 
 
 class Search(unittest.TestCase):

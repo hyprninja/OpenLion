@@ -131,6 +131,14 @@ class Records(unittest.TestCase):
         (row,), = rows([street((1, 0, 0), (2, 1000, 0))], osm, official).values()
         self.assertNotIn(NONE, row[:4])
 
+    def test_streets_matched_in_separate_batches(self):
+        names = [f"street {k}" for k in range(40)]
+        ways = [test_carin_build.Network().way(k, (2 * k, 0, 300 * k), (2 * k + 1, 1000, 300 * k), name=name)
+                for k, name in enumerate(names)]
+        self.assertGreater(len({nums.batch_of(nums.spelling(name)) for name in names}), 5)
+        found = addresses(*(house for k, name in enumerate(names) for house in houses(1, 2, 300 * k + 15, name.upper())))
+        self.assertEqual(rows(ways, found), {name: rows([way], found)[name] for name, way in zip(names, ways)})
+
     def test_far_along_a_straight_country_road(self):
         # 20 km without a bend: the squares between its ends count as near it too
         road = street((1, 0, 0), (2, 20000, 0), highway="primary")

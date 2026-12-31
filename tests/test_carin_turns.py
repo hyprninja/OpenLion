@@ -1,9 +1,11 @@
 """Banned turns on a VY/VZ disc: reading them from OSM, matching them to roads, writing them
 into the tiles. Synthetic data only."""
+import gc
 import os
 import struct
 import sys
 import unittest
+import weakref
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "tools", "carin_research")]
@@ -465,6 +467,22 @@ class InTheTiles(unittest.TestCase):
         self.assertTrue(coarse)
         # the two main roads would otherwise be drawn as one, with no junction to ban a turn at
         self.assertEqual(set(map(tuple, coarse.values())), {((WEST, MIDDLE, NORTH),)})
+
+    def test_tiles_done_with_leave_memory_at_once(self):
+        # both ways between two roads, so that a tile's banned turns lead back to it
+        net, _ways, net.bans = bans_of(crossroads(), (False, WEST, 1, NORTH), (False, NORTH, 1, WEST))
+        gc.collect()
+        gc.disable()
+        try:
+            _levels, tiles, _node_levels = cb.build_levels(net, lambda s: ("testville", "test state"),
+                                                           test_carin_build.FakeFactory())
+            self.assertTrue(any(rec.bans for rec in tiles.values()))
+            there = [weakref.ref(rec) for rec in tiles.values()]
+            cb.let_go(tiles)
+            del _levels, tiles, _node_levels
+            self.assertEqual([ref() for ref in there], [None] * len(there))
+        finally:
+            gc.enable()
 
     def test_a_u_turn_is_banned_across_the_gap(self):
         rows = self.written(divided(), (False, 21, (25,), 24))

@@ -93,11 +93,17 @@ def _phone(tags):
     return "+61" + digits
 
 
-class RoadIndex:
-    """Nearest drivable road to a point, over the whole network: one that can be reached, if
-    there is any."""
+def squares_around(x, y, reach):
+    """The squares of the road index that hold every road within reach."""
+    around = range(-math.ceil(reach / CELL), math.ceil(reach / CELL) + 1)
+    return [(x // CELL + dx, y // CELL + dy) for dx in around for dy in around]
 
-    def __init__(self, net):
+
+class RoadIndex:
+    """Nearest drivable road to a point: one that can be reached, if there is any. squares: the
+    only ones to index (None: all), to save memory when it's known where it will be asked."""
+
+    def __init__(self, net, squares=None):
         self.net = net
         self.grid = collections.defaultdict(list)
         for s in range(net.n_segs):
@@ -109,22 +115,19 @@ class RoadIndex:
                 n = int(max(abs(x2 - x1), abs(y2 - y1)) // (CELL // 2)) + 1
                 for k in range(n + 1):
                     c = ((x1 + (x2 - x1) * k // n) // CELL, (y1 + (y2 - y1) * k // n) // CELL)
-                    if c not in seen:
+                    if c not in seen and (squares is None or c in squares):
                         seen.add(c)
                         self.grid[c].append(s)
 
     def nearest(self, x, y, reach=MAX_LINK, usable=lambda s: True):
-        cx, cy = x // CELL, y // CELL
-        around = range(-math.ceil(reach / CELL), math.ceil(reach / CELL) + 1)
         best = far = (reach, None)          # among roads that can be driven to, and any others
-        for dx in around:
-            for dy in around:
-                for s in filter(usable, self.grid.get((cx + dx, cy + dy), ())):
-                    d = dist_to_line(x, y, self.net.points(s))
-                    if s in self.net.stranded:
-                        far = min(far, (d, s), key=lambda found: found[0])
-                    elif d < best[0]:
-                        best = (d, s)
+        for square in squares_around(x, y, reach):
+            for s in filter(usable, self.grid.get(square, ())):
+                d = dist_to_line(x, y, self.net.points(s))
+                if s in self.net.stranded:
+                    far = min(far, (d, s), key=lambda found: found[0])
+                elif d < best[0]:
+                    best = (d, s)
         return far[1] if best[1] is None else best[1]
 
 
@@ -155,9 +158,11 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
     major, terminals = airports
     placed = set()                  # major airports already on the disc (some are mapped twice)
     brands = well_known(pois)
-    idx = RoadIndex(net)
+    spots = [(x5, y5, AIRPORT_LINK if CATEGORY[iq] == AIRPORT else MAX_LINK) for iq, x5, y5, _tags in pois if iq in CATEGORY]
+    spots += [(*terminal[:2], AIRPORT_LINK) for terminal in terminals]
+    idx = RoadIndex(net, {square for x5, y5, reach in spots for square in squares_around(*cn.to_carin(x5, y5), reach)})
     if progress:
-        progress(f"POIs: road index over {net.n_segs:,} roads")
+        progress(f"POIs: road index over {len(idx.grid):,} squares")
     out, dropped = [], collections.Counter()
     for k, (iq, x5, y5, tags) in enumerate(pois):
         cat = CATEGORY.get(iq)

@@ -435,22 +435,9 @@ def build_levels(net, labels, factory, excl=None):
     return made
 
 
-def try_levels(net, labels, factory, excl=None):
-    """(levels, tiles, node levels), or None if streets were taken off the disc and the levels have to be made
-    again. Chains are made coarsest first, each level breaking its roads wherever a coarser level
-    has a road end, so every coarse node is a node of every finer level. Tiles are made
-    finest first (each coarser level covers and nests the finer tiles), and the coarse
-    levels' roads are put together from the street level's own pieces, so their tile-edge
-    nodes sit exactly on street-level nodes (factory: 139,743 of 139,743, doc 31)."""
-    root_entry = {1: 2, 2: 3, 3: 4, 6: 0}
-    levels = {}
-    for num, table, maxg, max_size, _min, detail, budget in cw.LEVELS:
-        cell = factory.grid_cached(root_entry[num])[0]
-        biggest = biggest_tile(cell, max_size)
-        levels[num] = LevelInfo(num, table, maxg, biggest, smallest_tile(cell, biggest), detail,
-                                budget, cell, root_entry[num])
-    bans = carin_turns.settle(net, net.bans, set(level_segs(net, levels[6], (excl or {}).get(6, frozenset()))))
-    # -- chains, coarsest first ------------------------------------------------------
+def make_chains(net, labels, levels, bans, excl):
+    """{level: {first road: [roads that go on the disc as one]}}. Made coarsest first, each level breaking its
+    roads wherever a coarser level has a road end, so every coarse node is a node of every finer level."""
     chains_of, breaks = {}, set()
     for num in (1, 2, 3, 6):
         lv = levels[num]
@@ -477,6 +464,23 @@ def try_levels(net, labels, factory, excl=None):
         chains_of[num] = chains
         for ch in chains.values():
             breaks.update(chain_ends(net, ch))
+    return chains_of
+
+
+def try_levels(net, labels, factory, excl=None):
+    """(levels, tiles, node levels), or None if streets were taken off the disc and the levels have to be made
+    again. Tiles are made finest first (each coarser level covers and nests the finer tiles), and the coarse
+    levels' roads are put together from the street level's own pieces, so their tile-edge
+    nodes sit exactly on street-level nodes (factory: 139,743 of 139,743, doc 31)."""
+    root_entry = {1: 2, 2: 3, 3: 4, 6: 0}
+    levels = {}
+    for num, table, maxg, max_size, _min, detail, budget in cw.LEVELS:
+        cell = factory.grid_cached(root_entry[num])[0]
+        biggest = biggest_tile(cell, max_size)
+        levels[num] = LevelInfo(num, table, maxg, biggest, smallest_tile(cell, biggest), detail,
+                                budget, cell, root_entry[num])
+    bans = carin_turns.settle(net, net.bans, set(level_segs(net, levels[6], (excl or {}).get(6, frozenset()))))
+    chains_of = make_chains(net, labels, levels, bans, excl)
     on_level = collections.defaultdict(set)
     for num in (1, 2, 3):
         for ch in chains_of[num].values():
@@ -493,7 +497,7 @@ def try_levels(net, labels, factory, excl=None):
     finer_leaves = None
     for num in (6, 3, 2, 1):
         lv = levels[num]
-        chains = chains_of[num]
+        chains = chains_of.pop(num)
         segs = sorted(chains)
         lines, made_of = LineOf(), {}
         if lv.detail:
@@ -638,7 +642,8 @@ def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
                 twins.append((piece, as_drawn))
             else:
                 twins.append((piece,))
-            recs[rect].members[s] = chains[s]
+            if len(chains[s]) > 1:
+                recs[rect].members[s] = chains[s]
             if i == 0 and (chains[s][0], na) in banned_ends:
                 end_of[chains[s][0], na] = recs[rect], recs[rect].pieces[-1]
             if i == len(pcs) - 1 and (chains[s][-1], nb) in banned_ends:
@@ -658,8 +663,8 @@ def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
 
 
 def let_go(tiles):
-    """Untie tiles that are to be made again: banned turns lead from one to the next and back, and would keep
-    them all in memory."""
+    """Untie tiles that are done with: banned turns lead from one to the next and back, and would keep them all in
+    memory."""
     for rec in tiles.values():
         rec.bans.clear()
 
@@ -1262,7 +1267,7 @@ def isolated_roads(tiles):
     excl = collections.defaultdict(set)
     for key, rec in tiles.items():
         if rec.pieces and not rec.bnodes:
-            segs = {m for p in rec.pieces for m in rec.members[p.seg]}
+            segs = {m for p in rec.pieces for m in rec.members.get(p.seg, (p.seg,))}
             for num in ((1, 2, 3, 6) if key[0] == 6 else tuple(n for n in (1, 2, 3) if n <= key[0])):
                 excl[num] |= segs
     return excl
@@ -1302,7 +1307,7 @@ def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=
     for rec in tiles.values():
         rec.prepare(net, labels, node_levels)
     if addresses:
-        found = carin_numbers.number(net, tiles, *map(read_cache, addresses))
+        found = carin_numbers.number(net, tiles, *addresses, read=read_cache)
         log("house numbers: " + ", ".join(f"{k} {v:,}" for k, v in sorted(found.items())))
     # boundary node offsets, for the partner pointers
     boff = {}
@@ -1544,7 +1549,8 @@ def new_map(a, factory):
     new, place = assemble(factory, units, fixed, factory.layout.start)
     grid_addr = {e: [(place[g.key][0] >> 8) << 8 | place[g.key][1] for g in gs] for e, gs in grids.items()}
     new[slice(factory.layout.root, factory.layout.country_index)] = patch_root(factory, new, grid_addr)
-    return bytes(new), sum(1 for pos, _p in place.values() if pos >= len(factory.db)), kept
+    let_go(tiles)
+    return new, sum(1 for pos, _p in place.values() if pos >= len(factory.db)), kept
 
 
 if __name__ == "__main__":

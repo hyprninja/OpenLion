@@ -88,14 +88,16 @@ def nearby(addresses, squares):
     return batches
 
 
-def number(net, tiles, osm, official=None):
+def number(net, tiles, osm, official=None, read=lambda addresses: addresses):
     """Give every street-level tile its number records (rec.numbers, one per road in the
     tile's order); a tile without a number in it gets none. osm, official: Addresses, the
-    second only used where the first has nothing. Returns what became of the addresses."""
+    second only used where the first has nothing; or whatever read makes Addresses of, so that
+    they're in memory one at a time and only while they're sorted. Returns what became of the addresses."""
     total = collections.Counter()
     batches, squares = numbered_streets(net, tiles)
-    osm = nearby(osm, squares)
-    official = nearby(official, squares) if official is not None else [None] * BATCHES
+    osm = nearby(read(osm), squares)
+    official = nearby(read(official), squares) if official is not None else [None] * BATCHES
+    del squares
     found = {}                              # tile -> its records, packed
     for k, roads in enumerate(batches):
         addresses, extra = osm[k], official[k]
