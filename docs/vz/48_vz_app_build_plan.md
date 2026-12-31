@@ -69,7 +69,7 @@ The new session should ask these before the phase that needs them. My pick comes
 | 2 | Who tests Windows burning? | **Settled 31 December:** one of the testers. Until that's done, the Windows version only saves the image, and the Burn button comes later | Done |
 | 3 | How does OpenLion recognise its own discs? | **Settled 31 December, the owner's idea:** by a place called OpenLion HQ, alone on the Oodnadatta Track (1d). It's also an easter egg | Done |
 | 4 | Put the unit's 40-byte public key in the public repo? | **Settled 31 December: yes.** OpenLion needs it to check a disc before anyone burns it. It can only check a signature, not make one | Phase 2 |
-| 5 | What happens with a factory year we've never seen (V13, V15 to V18)? | The app says it can't use the disc yet and offers to save a report, as it does for unknown iQ cards | Phase 3 |
+| 5 | What happens with a factory version we've never seen? | **Settled 1 January 2027, the owner's decision:** VDO put out a new version about every six months and nobody knows how many there are, so OpenLion uses any disc whose structure it can follow, with a warning. The warning asks the owner to raise an issue on GitHub and offer a copy of the disc, so the next version of OpenLion can know it. Only a disc it can't follow is refused | Done |
 | 6 | Wording for New Zealand | "New Zealand is planned" rather than "is coming", because the only factory disc whose signed country list has New Zealand is V19. Owners of older discs may never get it | Phase 4 |
 | 7 | Credit on the disc itself? | No. It was going to share a line of hidden text with the mark, and the mark doesn't need one now. No screen on the unit would show it. The credit goes in the app and README | Phase 2 |
 | 8 | If the disc build can't fit in 8 GB of memory? | Get it as low as it will go first. If that is still over 8 GB, ask for the measured amount in the app and README, for VY/VZ discs only, and leave iQ at 8 GB. It peaked at 20.3 GB, and since 31 December at 7.8 GB, most of the build at 6 GB or less. That should fit, but nobody has tried it on an 8 GB computer (see "Time and memory") | Phase 1 |
@@ -105,7 +105,7 @@ Agree these with the owner before writing tests. Each needs a test that has been
 5. Burn and Save are only offered for an image that passed every check, and that was built from the factory disc and choices now showing.
 6. After a burn, the disc is read back and compared with the image. "Done" only shows if they match.
 7. OpenLion never builds from a disc it made, when it can tell.
-8. An unknown layout stops the workflow before any download.
+8. A disc whose layout the builder can't follow stops the workflow before any download. One it can follow is used, with a warning if it isn't a version we know.
 9. The steps in the list always belong to the kind of source chosen. Nothing chosen for one kind carries into the other.
 10. Nothing done for the VY/VZ disc affects the iQ card.
 11. A `state.json` from an earlier OpenLion still loads, and its saved iQ copy and build are still offered.
@@ -302,7 +302,7 @@ The app talks to the engine in commands that print one JSON object per line. Fol
 |---|---|
 | `carin_image.py` | Open an image of any kind: ISO, BIN/CUE, IMG/CCD. Raw 2,352-byte sectors are converted to plain ones, with sync, address and mode checked. From `unraw.py` |
 | `carin_signature.py` | Check a disc's signature. From `puresig.py` and `sig160.py` |
-| `carin_disc.py` | `check IMAGE --json`: what it is, which year and number, whether OpenLion made it, whether it's an exact copy |
+| `carin_disc.py` | `check IMAGE --json`: what it is, which version and number, whether OpenLion made it, whether the builder can follow it, and a warning if we don't know it |
 | `make_disc.py` | `make_disc PBF FACTORY.iso WORK OUT.iso --json [--addresses GNAF]`: the whole build, with stages and a result |
 | `carin_build.py` | Loses its command line and globals. Gains stage reports |
 | `carin_airports.py` | Airports and their terminals, from the OpenStreetMap download |
@@ -311,7 +311,7 @@ The app talks to the engine in commands that print one JSON object per line. Fol
 
 **How a build runs**
 
-1. Check what's needed is there and the disk has room (about 5.5 GB). Check the factory image: stop on an unknown disc, our own disc, or a copy that isn't exact.
+1. Check what's needed is there and the disk has room (about 5.5 GB). Check the factory image: stop on a disc the builder can't follow, our own disc, or a damaged copy.
 2. Read OpenStreetMap and G-NAF with the iQ build's own readers, or use what an earlier build read.
 3. Make the map in a process of its own, so its memory is handed back.
 4. Put the disc together and check it: the signature, everything it covers, the lists in the country record, every other file, New Zealand on V19, and `carin_check`.
@@ -336,11 +336,42 @@ The memory is what `ps` counts, which leaves out what macOS has compressed. The 
 
 Full check on software 9.80, 2004 disc: 32 of 32 named trips, 22 followed (7,745 roads, none wrong), 177 of 180 random trips, 1,342 of 1,342 house numbers, all 81,657 names typed. The three trips that run out of time, the rules and the sizes are as on the disc before. Neither disc has been in a car. V12 and V14 weren't built whole (Phase 5).
 
-*Stopping it halfway* leaves no disc, no temporary file and no process running. 27 rules broken on purpose, each caught by a test.
+*Stopping it halfway* leaves no disc, no temporary file and no process running. 48 rules broken on purpose, each caught by a test.
 
-*What counts as an exact copy.* Everything from the start of the disc to the end of its last file has to be what we know that disc to have. Nothing less finds every scratch: over half of the 2004 map has no check of its own, and 25 of 40 copies with one blanked sector passed the signature and every other test. The catch: if VDO made another version of one of these four discs, it would be refused as a bad copy. We know of none. The result's `detail` says whether the signature fits, so a report would show it.
+*Versions we haven't seen* (the owner's decision, 1 January 2027). At first a disc had to be, bit for bit, one of the four we have. Now that only decides whether there's a warning. Any other disc is used if:
 
-*What the independent reviews found.* The first: every V19 build would have failed at its last step, because the finished disc was read in the 2004 disc's map area. The second: `carin_build` had lost the import of its search module, so every build failed halfway. The tests used stand-ins for exactly those parts. Both are fixed and have a test now. The third found nothing that touches a disc, only that a full disk or a fault of ours was blamed on a good download. **Before any long build, do a short real one:** `--states TAS` on the 2004 image takes 7 minutes and goes through every step.
+- it isn't ours: no OpenLion HQ, and not one of the seven discs from before the mark whose signatures fit, which are known by fingerprint;
+- VDO's signature fits;
+- every kind of record it lists has a size the builder is written for. Each disc lists them. V14 and V19 are five years apart and list exactly the same, so the versions between them should too (inferred). A version between 2004 and V14 can have some old sizes and some new;
+- its country record has Australia, and its place index and lists lead where that record says;
+- the root lists every kind of place the builder uses, or its stand-in, and each map grid has the number of blocks the builder would make;
+- the part a build replaces holds only kinds of block the builder makes. A kind it doesn't know would vanish from the new disc without a word;
+- `carin_check` finds ten faults or fewer in its map (VDO's own have one at most), and none in the blocks a new map keeps, because the finished disc isn't allowed any;
+- every packed block unpacks, and on a map that isn't packed as a whole, no block has a blank sector where VDO's have none. From 2005 on, every disc we have is packed as a whole, with a checksum for each piece.
+
+Scratches are looked for first, so a damaged copy isn't taken for a new version. If a disc has a number we know and still can't be followed, it's a damaged copy too.
+
+With the four known discs made unknown, all four pass with the warning (measured). None of our own test discs passes. Of 37 copies of the 2004 disc with one blank sector, 35 are refused. With random bytes in a sector it's 15 of 37, but copying software leaves blanks. What gets through has the warning, which also says to clean a marked disc and copy it again.
+
+A version we haven't seen is laid out Melbourne first, as the 2004 disc is, because nobody knows whether everything fits before the licensing block.
+
+*Tried in full:* V12, V14 and V19 built as if we had never seen them, Melbourne first, each with the warning. About 24 minutes each, two at a time, 6.2 GB at most. `carin_check` finds nothing wrong in any. On software 9.80:
+
+| | V19 | V14 | V12 |
+|---|---|---|---|
+| Named trips planned | 32 of 32 | 32 of 32 | not run |
+| Trips followed (7,788 roads) | 22, none wrong | 22, none wrong | not run |
+| Random city trips | 152 of 155 | 74 of 75 | not run |
+| House numbers | 2,181 of 2,183 | 3,044 of 3,044 | 2,257 of 2,257 |
+| Names typed in | 88,920, all right | 82,464, all right | not run |
+
+The random trips that weren't planned ran out of time, not off the road. VDO's own V19 misses house numbers the same way, 3 of 1,135: a number at one end of a stretch whose two ends mix odd and even. The other years never did. None of these three discs has been in a car.
+
+*What can still stop a build late:* the country record wants more first letters in a nationwide list than we have places for. The build then says to report it.
+
+**For Phase 3:** show the warning on Factory Maps, with the address as a link. The owner can go on.
+
+*What the independent reviews found.* The first: every V19 build would have failed at its last step, because the finished disc was read in the 2004 disc's map area. The second: `carin_build` had lost the import of its search module, so every build failed halfway. The tests used stand-ins for exactly those parts. Both are fixed and have a test now. The third found nothing that touches a disc, only that a full disk or a fault of ours was blamed on a good download. The fourth and fifth, on versions we haven't seen: some scratched copies were called a new version, one kind of fault was only found after the whole build, and a map with blocks, grids or kinds of place the builder doesn't know would have been taken. All fixed, each with a test. The sixth found nothing. **Before any long build, do a short real one:** `--states TAS` on the 2004 image takes 7 minutes and goes through every step.
 
 *Reads kept from an earlier build:* the first reference discs listed 62 airports twice, because they were made from a read of 31 December's early code. `make_disc` reads for itself and was right.
 
@@ -372,7 +403,8 @@ Do this in two commits, so the first can be proven to change nothing for iQ.
 | VY/VZ map disc or image | The disc's steps appear |
 | Card and disc together | Both listed, neither chosen |
 | A card or disc OpenLion made | A note says so, and it can't be chosen |
-| A map disc of an unknown year | Says OpenLion can't use it yet, and offers a report (decision 5) |
+| A map disc of a version we haven't seen | The disc's steps appear, with `carin_disc`'s warning (decision 5) |
+| A map disc the builder can't follow | Says OpenLion can't use this version yet, and offers a report |
 | A chosen image that isn't a map disc | One line: "This isn't a VY/VZ map disc." |
 | Any other disc in the drive | Nothing |
 | A copy from an earlier run | "Use This Copy", for each kind |
@@ -417,7 +449,7 @@ For each of 2004, V12, V14 and V19: build the whole country with `make_disc`, ru
 
 The V12 and V14 images made earlier are out of date. None of their signatures fit (measured), because they were built before we knew what is signed. Nor does the V19 image in the folder "Newer layouts - not for his unit yet": the good one is in the V19 tester's own folder. None of them is worth sending to anyone.
 
-The owner's rule for years without a car test: if the oldest and newest both work in a unit, V12 and V14 are supported on the checks alone. Until V19 has worked, the app offers only years that have.
+The owner's rule for years without a car test: if the oldest and newest both work in a unit, V12 and V14 are supported on the checks alone. Until V19 has worked, the app offers only years that have. *To settle in Phase 5:* a version we've never seen is now used with a warning, so V12, V14 and V19 could be too, instead of being held back.
 
 **Check:** a table in the docs with each year, each check and its result.
 
