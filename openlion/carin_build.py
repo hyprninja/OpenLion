@@ -32,6 +32,7 @@ from .carin_lines import LineOf
 from .graph import shared
 from . import carin_net as cn
 from . import carin_numbers
+from . import carin_poi
 from . import carin_tile as ct
 from . import carin_turns
 from . import carin_write as cw
@@ -1390,7 +1391,6 @@ def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=
     # is preserved byte for byte and root entry 1 keeps the factory address)
     poi_links = {}
     if poi_cache is not None:
-        from . import carin_poi
         lv = levels[6]
         poi_cell = factory.grid_cached(1)[0]
         pu, ptiles, poi_links, report = carin_poi.build(
@@ -1492,11 +1492,15 @@ def main(argv=None):
         raise SystemExit(f"this disc ({base.name}) has map release {base.map_release}. "
                          f"The builder knows {', '.join(map(str, MAP_RELEASES))}.")
     factory = Factory(carin.read_db(img)[1])
+    if carin_poi.is_ours(factory.db):
+        raise SystemExit("OpenLion made this disc. Build from the original disc instead.")
     del img                                 # not needed until the map is ready
     cn.use_world(factory.layout.world, factory.street_cell())
     log(f"base disc: {base.name}, map release {base.map_release}")
     new, over, kept = new_map(a, factory)       # the roads and tiles are gone before the disc's copies are made
     log(f"carindb: {len(new):,} bytes ({len(factory.db):,} before); {over:,} units past the licensing block")
+    if not carin_poi.is_ours(new):
+        log("OpenLion HQ isn't on this disc: OpenLion won't know it as its own")
     if over and not a.allow_overflow:
         raise SystemExit(f"{over:,} units don't fit before the licensing block. Shrink the build, or pass --allow-overflow.")
     disc = finished_disc(open(a.iso, "rb").read(), factory, kept, new)

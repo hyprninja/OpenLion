@@ -21,7 +21,7 @@ The owner opens OpenLion, puts in a card or a disc (or picks a disc image), and 
 | Australia, whole country, from OpenStreetMap | New Zealand from OpenStreetMap (shown as planned) |
 | House numbers from OpenStreetMap, plus G-NAF if the box is left ticked | Extra speed limits, speed cameras, school zones, level crossings, voices |
 | Input from a disc in the drive or an image file | Any disc that isn't a VY/VZ map disc |
-| Output to a blank CD, or a saved image | |
+| Output to a blank CD, or a saved image | The pink built-up shading redrawn from OpenStreetMap. For now it's the factory's own (docs 29 and 30), so a new estate can sit on countryside grey. Looks only. Not known: how much work it is, or whether the unit accepts a changed layer |
 
 ### The steps an owner sees
 
@@ -67,11 +67,11 @@ The new session should ask these before the phase that needs them. My pick comes
 |---|---|---|---|
 | 1 | Merge the two open pull requests first? | **Settled 31 December:** [route planning](https://github.com/hyprninja/OpenLion/pull/51) is in `main`. [House-number matching](https://github.com/hyprninja/OpenLion/pull/50) was closed, because route planning does the same job | Done |
 | 2 | Who tests Windows burning? | **Settled 31 December:** one of the testers. Until that's done, the Windows version only saves the image, and the Burn button comes later | Done |
-| 3 | How does OpenLion recognise its own discs? | A short line of text in a part of the disc label that is empty on all four genuine discs and isn't signed. It has to go on a test disc before release. Without it, OpenLion only recognises discs it built on the same computer | Phase 2 |
+| 3 | How does OpenLion recognise its own discs? | **Settled 31 December, the owner's idea:** by a place called OpenLion HQ, alone on the Oodnadatta Track (1d). It's also an easter egg | Done |
 | 4 | Put the unit's 40-byte public key in the public repo? | Yes. OpenLion needs it to check a disc before anyone burns it. It can only check a signature, not make one. It comes from VDO's firmware, so you should know it would be published | Phase 2 |
 | 5 | What happens with a factory year we've never seen (V13, V15 to V18)? | The app says it can't use the disc yet and offers to save a report, as it does for unknown iQ cards | Phase 3 |
 | 6 | Wording for New Zealand | "New Zealand is planned" rather than "is coming", because the only factory disc whose signed country list has New Zealand is V19. Owners of older discs may never get it | Phase 4 |
-| 7 | Credit on the disc itself? | Yes, "Map data © OpenStreetMap contributors, ODbL" in the same line of text as 3, plus the credit in the app and README. No screen on the unit shows it | Phase 2 |
+| 7 | Credit on the disc itself? | No. It was going to share a line of hidden text with the mark, and the mark doesn't need one now. No screen on the unit would show it. The credit goes in the app and README | Phase 2 |
 | 8 | If the disc build can't fit in 8 GB of memory? | Get it as low as it will go first. If that is still over 8 GB, ask for the measured amount in the app and README, for VY/VZ discs only, and leave iQ at 8 GB. It peaked at 20.3 GB, and since 31 December at 7.8 GB, most of the build at 6 GB or less. That should fit, but nobody has tried it on an 8 GB computer (see "Time and memory") | Phase 1 |
 | 9 | How the two testers want to be named in the README | Ask them. The agreed wording is in the project's memory notes, and you see the final text first | Phase 6 |
 
@@ -267,7 +267,26 @@ The full check again: 32 of 32 named trips, 22 followed (7,745 roads, none wrong
 
 **1c. Memory.** Done on 31 December but for a try on an 8 GB computer, or on this Mac held to 8 GB. See "Time and memory" above.
 
-**1d. The mark on our own discs** (decisions 3 and 7). The Application Use field of the disc label is bytes 883 to 1,394 of sector 16. It's empty on all four genuine discs. The firmware we've read uses only the volume name, `CARIN` at 0xBE and the file name at 0x308 (measured in 9.41 and 9.80; 0910 not seen). Build one disc with it, run the full checks, and keep it for the next car test.
+**1d. The mark on our own discs** (decision 3). Every disc gets one more place: *OpenLion HQ*, a sight 40 m off the Oodnadatta Track between Marla and Oodnadatta (27.3178 S, 135.0891 E), 17 km from the next road and 33 km from the next place. The track is a main road, so a disc of any state has it. `carin_poi.is_ours` looks for the name among the disc's places, in under a second. None of the four genuine discs has it (measured). `carin_build` refuses a disc that has it, and says so in the log if a disc it made doesn't, for example after the track has moved in OSM.
+
+It replaces a line of text in the disc label, so the label stays the factory's own. Discs built before 31 December, Fresh Start 11 among them, don't have the mark.
+
+Built whole for 2004 and V19, on the new road data (measured):
+
+| | 2004 | V19 |
+|---|---|---|
+| Against the disc without the mark | one icon more, no other street, place or icon differs | not compared: the last V19 was from the old road data |
+| Memory, time | 6.5 GB, 20 min | 8.0 GB, 26 min |
+| Software 9.80 at the spot | one sight | one sight |
+| Its route from Adelaide, and on to Melbourne | 1,090 km, 1,819 km | 1,090 km, 1,818 km |
+| Named trips, trips followed | 32 of 32; 22, none wrong | 32 of 32; 22, none wrong |
+| Random trips | 162 of 165 | 183 of 186 |
+| House numbers | 1,305 of 1,305 | 1,191 of 1,192 |
+| Names typed | 69,948, all right | 88,920, all right |
+
+The three random trips that run out of time are the same on both, and are the three under 1b. The house number is 14 Rise Rankin, Mackenzie, one of VDO's own New Zealand streets: their V19 doesn't find it either. `carin_check` finds nothing on 2004 and 3,782 `trie_leaf_target_bad` on V19, the leftovers doc 44 explains (3,818 on the earlier build). `check_rules` can't read V19's packed street tiles, VDO's own included, so V19 doesn't have that check. A disc of Victoria and Tasmania alone has the mark too, and the builder refused it as a base.
+
+**Neither disc has been in a car.**
 
 **Check:** a yes or no for each, and the owner has agreed any change of plan.
 

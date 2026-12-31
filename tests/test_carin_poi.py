@@ -7,6 +7,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 from openlion import carin_build as cb, carin_layout, carin_net as cn, carin_poi, carin_search as cs  # noqa: E402
+import test_carin  # noqa: E402
 import test_carin_build  # noqa: E402
 
 X, Y = test_carin_build.Network.X, test_carin_build.Network.Y
@@ -24,9 +25,10 @@ def servos(brand, count, east=100, **tags):
     return places(*[(PETROL, east + 10 * k, 20, dict({"brand": brand, "name": f"{brand} {k}"}, **tags)) for k in range(count)])
 
 
-def built(pois, kinds=carin_layout.ORIGINAL.kinds, **road):
-    """(all units, POI tiles, links) on one street that runs 1 km east from the test spot."""
-    net = cn.build_net([test_carin_build.Network().way(1, (1, 0, 0), (2, 1000, 0), **road)])
+def built(pois, kinds=carin_layout.ORIGINAL.kinds, at=(X, Y), **road):
+    """(all units, POI tiles, links) on one street that runs 1 km east from the test spot, or from another."""
+    east, north = at[0] - X, at[1] - Y
+    net = cn.build_net([test_carin_build.Network().way(1, (1, east, north), (2, east + 1000, north), **road)])
     levels, tiles, node_levels = cb.build_levels(net, labels, test_carin_build.FakeFactory())
     for rec in tiles.values():
         rec.prepare(net, labels, node_levels)
@@ -35,6 +37,31 @@ def built(pois, kinds=carin_layout.ORIGINAL.kinds, **road):
         net, tiles, street.on_disc.__contains__, street.chain_of.__getitem__, labels.point, None, pois,
         0x300000, (frozenset(), ()), kinds=kinds)
     return units, [u for u in units if u.table == 0x06], links
+
+
+class Mark(unittest.TestCase):
+    """OpenLion HQ, the place that says a disc is OpenLion's (docs/vz/48, 1d)."""
+
+    def database(self, pois, x, y):
+        units, tiles, _links = built(pois, at=(x, y), highway="secondary", name="Oodnadatta Track")
+        numbers = {u.key: k + 1 for k, u in enumerate(units)}
+        records = [u.logical(lambda key: numbers.get(key, 0) << 8 | 1, bytes(8)) for u in units if u.table == 0x10]
+        db = b""
+        for body in records:
+            db += test_carin.unit(len(db), 0x10, body[8:])
+        return db, [p for tile in tiles for p in tile.pois]
+
+    def test_every_disc_gets_it_and_is_known_by_it(self):
+        _kind, x, y, _tags = carin_poi.HQ
+        db, found = self.database(places((FOOD, 0, 0, {"name": "Cafe"})), x - 500, y - 35)
+        self.assertEqual([(p.name, p.cat, p.street) for p in found], [("openlion hq", 0x14, "oodnadatta track")])
+        self.assertTrue(carin_poi.is_ours(db))
+
+    def test_a_disc_without_it_is_not_ours(self):
+        for name in ("Cafe", "OpenLion", "OpenLion HQ Cafe", "The OpenLion HQ"):
+            db, found = self.database(places((FOOD, 100, 20, {"name": name})), X, Y)
+            self.assertEqual(len(found), 1)
+            self.assertFalse(carin_poi.is_ours(db), name)
 
 
 class Kinds(unittest.TestCase):

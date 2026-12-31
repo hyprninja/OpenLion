@@ -16,7 +16,7 @@ import copy
 import math
 import struct
 
-from . import carin_layout
+from . import carin, carin_layout
 from . import carin_net as cn
 from . import carin_search
 
@@ -56,6 +56,10 @@ PRIORITY = (0x0C, 0x29, 0x2A, 0x2E, 0x34, 0x33, 0x35, 0x15, 0x1F, 0x0E, 0x0D, 0x
             0x17, 0x1E, 0x2D, 0x16, 0x39, 0x14, 0x20, 0x31, 0x24, 0x18, 0x2B, 0x19, 0x38, 0x1A, 0x1D,
             0x28, 0x23, 0x26, 0x25, 0x27, 0x32, 0x37, 0x22, 0x21, 0x3C, 0x0B, 0x2F, 0x3D)
 
+# The place that marks a disc as OpenLion's, as in the read cache: on the loneliest stretch of the Oodnadatta Track, 17 km from
+# the next road. The track is one of the main roads that every disc has, a single state's too.
+HQ = (31, 13508911, -2731784, {"name": "OpenLion HQ"})
+
 
 class Poi:
     __slots__ = ("cat", "x", "y", "name", "brand", "street", "house", "phone", "postcode",
@@ -64,6 +68,12 @@ class Poi:
     def __init__(self, **kw):
         for k in self.__slots__:
             setattr(self, k, kw.get(k))
+
+
+def is_ours(db):
+    """Whether OpenLion made this map."""
+    name = _clean(HQ[3]["name"]).encode("ascii")
+    return any(name in carin.decode(db, unit).split(b"\0") for unit in carin.units(db) if unit.table == 0x10)
 
 
 def _clean(s):
@@ -363,7 +373,7 @@ def build(net, tiles, on_disc, chain_of, point_labels, states, cache, cell, airp
     their block has room for, and what of it stays (carin_kept).
     -> (units, POI tile keys, {(place, state): [(category, (trie unit, offset, count),
     [(brand, (trie unit, offset, count))])]}, report). The POI grid is made by the caller from the tile keys."""
-    pois, report = select(cache, net, on_disc, point_labels, states, progress, airports, kinds)
+    pois, report = select([*cache, HQ], net, on_disc, point_labels, states, progress, airports, kinds)
     missing = link(pois, tiles, chain_of)
     pois = [p for p in pois if p.link]
     report["no street-level piece found"] += missing

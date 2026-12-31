@@ -138,7 +138,7 @@ class BuildFromAnUnknownDisc(unittest.TestCase):
 
     def test_the_map_is_placed_in_the_discs_own_world(self):
         text = b"CD-ID  21373\rDB-CA-REL  34\rBSW-CA-REL 11\r"
-        factory = types.SimpleNamespace(layout=types.SimpleNamespace(world=(1, 2, 3)), street_cell=lambda: 4)
+        factory = types.SimpleNamespace(layout=types.SimpleNamespace(world=(1, 2, 3)), street_cell=lambda: 4, db=sample_db())
         with tempfile.TemporaryDirectory() as folder:
             disc = os.path.join(folder, "v19.iso")
             with open(disc, "wb") as f:
@@ -147,6 +147,18 @@ class BuildFromAnUnknownDisc(unittest.TestCase):
                  mock.patch.object(carin_build.cn, "use_world") as use_world, self.assertRaises(FileNotFoundError):
                 carin_build.main([disc, os.path.join(folder, "out.iso"), "--roads", os.path.join(folder, "none")])
         use_world.assert_called_once_with((1, 2, 3), 4)
+
+    def test_a_disc_openlion_made_is_refused(self):
+        text = b"CD-ID  11175\rDB-CA-REL  27\rBSW-CA-REL 11\r"
+        ours = sample_db() + unit(len(sample_db()), 0x10, b"\0cafe\0openlion hq\0", codec=carin.ZLIB)
+        with tempfile.TemporaryDirectory() as folder:
+            disc, out = os.path.join(folder, "ours.iso"), os.path.join(folder, "out.iso")
+            with open(disc, "wb") as f:
+                f.write(iso_with([(b"BIBLIOGR", text), (b"carindb", ours)]))
+            with mock.patch.object(carin_build, "Factory", return_value=types.SimpleNamespace(db=ours)), \
+                 self.assertRaisesRegex(SystemExit, "OpenLion made this disc"):
+                carin_build.main([disc, out, "--roads", "unused"])
+            self.assertFalse(os.path.exists(out))
 
 
 class Chain(unittest.TestCase):
