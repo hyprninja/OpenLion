@@ -3,8 +3,8 @@
   python -m openlion.carin_disc IMAGE [--save COPY.iso] [--json]
 
 IMAGE is an ISO, or a BIN, IMG, CUE or CCD file (carin_image). It can be used if it is one of VDO's discs that the
-builder knows and every file on it is, bit for bit, what that disc has. Nothing less finds every scratch: over half of
-the 2004 map has no check of its own, and VDO's signature covers only the start of each disc. --save writes the image as
+builder knows and the image is, bit for bit, what that disc has. Nothing less finds every scratch: over half of the 2004
+map has no check of its own, and VDO's signature covers only a few of its blocks. --save writes the image as
 a plain ISO, once it has passed; it never writes over a file.
 
 With --json, the last line printed is one JSON object:
@@ -12,8 +12,8 @@ With --json, the last line printed is one JSON object:
    "sha256": of the plain ISO, "bytes": n}
   {"event": "result", "ok": false, "reason": "not_a_map_disc" / "unknown_year" / "ours" / "damaged" / "failed",
    "error": for the owner to read, "detail": for a report, and disc_id etc. when the disc says them}
-The detail of a damaged disc says whether the signature fits. If it does, every time and on more than one owner's disc,
-VDO may have made another version of that disc.
+The detail of a damaged disc says whether the signature fits. If it does, it can be a disc OpenLion made before it marked
+them, or another version by VDO: we know of none, but the same detail from more than one owner would show it.
 No map content is in either, so both are safe to attach to a public report.
 """
 import argparse
@@ -32,11 +32,11 @@ from openlion.common import DamagedTable  # noqa: E402
 
 NOT_A_MAP_DISC, UNKNOWN_YEAR, OURS, DAMAGED = "not_a_map_disc", "unknown_year", "ours", "damaged"
 MAP_FILE = "/" + carin.DB_NAME.decode()
-KNOWN_DISCS = {                 # {disc number: fingerprint of its files}
-    11175: "82b15c4b448388df136ff2e918f93e6683cfe697ec1a40ebd11a065c4830cc90",
-    15210: "38db8ca1bf47613380db89714216658f42f11a9d2c20ed1122f5a6267a0ec7ce",
-    19408: "ba7facfa283193c39e88a6978d774e324c12d77bf6987d7a41527f0d02484e39",
-    21373: "f8670d1a45833dffcd4abd9b27b08f6e4c326a1ea234d543f1b796d819a94fa6",
+KNOWN_DISCS = {                 # {disc number: fingerprint}
+    11175: "22c2da0002603b01ecdd308ba11ca63e92908e3db9ee47872d44774ad345b2ec",
+    15210: "4155d50e08827e2b522f4c23d3fe1a05c51cf441c1ed5227e5b12bdf51c81bc4",
+    19408: "34cd971b725c224e330d6b0060d3f3af2990fbbcb00558330f7f995fc4b27e7c",
+    21373: "24b7b320ceeacdf93612506b2f581faa78989a2c523c7ad21ed56b4249f4a6e8",
 }
 MAP_RELEASES = {11175: 27, 15210: 32, 19408: 34, 21373: 34}     # {disc number: layout of its map}
 UNREADABLE = (ValueError, IndexError, struct.error, RecursionError)     # what a scrambled file makes of reading it
@@ -65,12 +65,8 @@ def sha256(content):
 
 
 def fingerprint(img):
-    """SHA-256 of every file on a disc, with its name."""
-    files = hashlib.sha256()
-    for f in sorted(carin.iso_files(img), key=lambda f: f.path):
-        files.update(f"{f.path}\0{f.size}\0".encode())
-        files.update(memoryview(img)[f.lba * carin.SECTOR:f.lba * carin.SECTOR + f.size])
-    return files.hexdigest()
+    """SHA-256 of a disc up to the end of its last file. How much blank follows depends on the drive that copied it."""
+    return sha256(memoryview(img)[:max(f.lba * carin.SECTOR + f.size for f in carin.iso_files(img))])
 
 
 def look(path):
@@ -88,7 +84,7 @@ def look(path):
 
 
 def _damaged(why):
-    return NotUsable(DAMAGED, "This copy of the disc is damaged. Clean the disc and copy it again.", f"{type(why).__name__}: {why}")
+    return NotUsable(DAMAGED, "This isn't an exact copy of the original VDO disc. Clean the original and copy it again.", f"{type(why).__name__}: {why}")
 
 
 def _look_inside(img):

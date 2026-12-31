@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import unittest
+import zipfile
 from concurrent.futures.process import BrokenProcessPool
 from unittest import mock
 
@@ -18,6 +19,7 @@ import test_carin  # noqa: E402
 import test_carin_disc  # noqa: E402
 import test_carin_signature  # noqa: E402
 
+READ_MAPS = make_disc._read_maps
 CONTENTS = {"roads": 3, "house_numbers": 2, "places": 1}
 
 
@@ -255,6 +257,30 @@ class FailedHalfway(Build):
         self.assertIn("ran out of memory", result["error"])
 
 
+class BadDownloads(Build):
+    def test_a_download_that_cannot_be_read(self):
+        plan = make_disc.resources.make_plan("low")
+        for trouble, bad in (((RuntimeError("PBF error: truncated data"), None), self.pbf), ((None, zipfile.BadZipFile("not a zip")), self.gnaf)):
+            def read(_job, jobs, trouble=trouble):
+                for job in jobs:
+                    problem = trouble[job[0] == pipeline.GNAF]
+                    if problem:
+                        raise problem
+                    yield job[0], "AU", 1.0, 1
+            pool = mock.MagicMock()
+            pool.return_value.__enter__.return_value.map = read
+            with self.subTest(bad), mock.patch.object(make_disc.futures, "ProcessPoolExecutor", pool), \
+                 mock.patch.object(make_disc, "_read_maps", lambda *args: READ_MAPS(*args[:3], plan)):
+                result = self.refused("--addresses", self.gnaf)
+                self.assertEqual((result["error"], result["stage"]), (f"{os.path.basename(bad)} can't be read. Download it again.", "read"))
+                self.assertTrue(result["detail"])
+
+    def test_a_state_there_is_none_of(self):
+        with contextlib.redirect_stderr(io.StringIO()) as said, self.assertRaises(SystemExit):
+            self.build("--states", "VIC,XYZ")
+        self.assertIn("TAS", said.getvalue())
+
+
 class OwnProcess(unittest.TestCase):
     """The map is built in a process of its own, so that its memory is handed back."""
 
@@ -286,7 +312,7 @@ class Reads(test_carin_disc.SignedByUs):
 
             def map(self, job, jobs):
                 asked.extend(jobs)
-                return [(name, code, 1.0, 1) for name, code, *_rest in jobs]
+                return iter([(name, code, 1.0, 1) for name, code, *_rest in jobs])
         with mock.patch.object(make_disc.futures, "ProcessPoolExecutor", Pool), contextlib.redirect_stdout(io.StringIO()), \
              mock.patch.object(make_disc, "_in_own_process", return_value=([], [])):
             both = make_disc._read_maps("australia.osm.pbf", "g-naf.zip", self.folder, plan)

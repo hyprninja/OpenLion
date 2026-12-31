@@ -31,6 +31,7 @@ from .graph import shared
 from . import carin_net as cn
 from . import carin_numbers
 from . import carin_poi
+from . import carin_search
 from . import carin_turns
 from . import carin_write as cw
 

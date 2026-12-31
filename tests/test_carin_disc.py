@@ -84,14 +84,18 @@ class Check(SignedByUs):
             with self.subTest(what):
                 self.assertEqual(self.reason(bad), carin_disc.DAMAGED)
 
-    def test_a_scratch_anywhere_in_any_file(self):
-        """Most of a map has no check of its own, and the software update beside it none at all."""
+    def test_a_scratch_anywhere(self):
+        """Most of a map has no check of its own; the software update beside it and the disc's own lists of files none at all."""
         img = signed_disc()
-        for f in carin.iso_files(img):
-            for at in range(f.lba * carin.SECTOR, f.lba * carin.SECTOR + f.size, max(1, f.size // 50)):
-                bad = bytearray(img)
-                bad[at] ^= 1
-                self.assertIn(self.reason(bytes(bad)), (carin_disc.DAMAGED, carin_disc.UNKNOWN_YEAR), f"{f.path} at {at}")
+        end = max(f.lba * carin.SECTOR + f.size for f in carin.iso_files(img))
+        for at in [*range(0, end, 61), end - 1]:
+            bad = bytearray(img)
+            bad[at] ^= 1
+            self.assertIn(self.reason(bytes(bad)), (carin_disc.DAMAGED, carin_disc.UNKNOWN_YEAR, carin_disc.NOT_A_MAP_DISC), at)
+
+    def test_the_blank_end_of_a_disc_can_be_any_length(self):
+        img = signed_disc()
+        self.assertEqual(carin_disc.look(self.file("NAV_DB.iso", img + bytes(150 * 2048))).edition.disc_id, 11175)
 
     def test_a_report_says_whether_the_signature_fits(self):
         """It does on another version of a disc, if VDO made any, and that's how we'd find out."""

@@ -22,15 +22,18 @@ With --json, prints one JSON object per line, mixed with plain log lines:
   {"event": "stage", "stage": id}
   {"event": "result", "ok": true, "bytes": n, "sha256": ..., "name": ..., "disc_id": n,
    "contents": {"roads": n, "house_numbers": n, "places": n}}
-  {"event": "result", "ok": false, "stage": failed stage, or null if the system stopped it (then it's the last one said),
+  {"event": "result", "ok": false, "stage": failed stage, or null if it isn't known (then it's the last one said),
    "error": for the owner, "error_type": ..., "reason": carin_disc's or null, "detail": ..., "traceback": ... or null}
 """
 import argparse
+import contextlib
 import multiprocessing
 import os
 import shutil
 import sys
 import time
+import zipfile
+import zlib
 from concurrent import futures
 from concurrent.futures.process import BrokenProcessPool
 
@@ -107,7 +110,9 @@ def run(pbf, factory, work, out, addresses=None, as_json=False, memory_mode=None
         first = None if states else streets_first(disc.edition.disc_id)
         try:
             new = _in_own_process(_new_map, factory, sources, states, first, as_json)
-        except BrokenProcessPool:
+        except StageFailed:
+            raise
+        except Exception:
             o.stage = None                  # that went with the process
             raise
 
@@ -158,11 +163,25 @@ def _read_maps(pbf, addresses, work, plan):
         pipeline.log(f"reading OSM: {len(jobs)} reads, {workers} at a time")
         with futures.ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1,
                                          mp_context=multiprocessing.get_context("spawn")) as pool:
-            for name, _code, seconds, _peak in pool.map(pipeline._read_job, jobs):
+            done = pool.map(pipeline._read_job, jobs)
+            for job in jobs:
+                with _readable(addresses if job[0] == pipeline.GNAF else pbf):
+                    name, _code, seconds, _peak = next(done)
                 pipeline.log(f"  read {name}: {seconds:.0f}s")
     numbers = (cache("addr1"), cache(pipeline.GNAF)) if addresses else (cache("addr1"),)
     airports = _in_own_process(carin_airports.read, pbf)
     return carin_build.Sources(cache("roads6"), cache("boundaries4"), cache("pois3"), airports, numbers)
+
+
+@contextlib.contextmanager
+def _readable(download):
+    """osmium says RuntimeError of an extract it can't read, zipfile and gov_addr these of G-NAF's zip."""
+    try:
+        yield
+    except BrokenProcessPool:               # a RuntimeError too
+        raise
+    except (RuntimeError, ValueError, zipfile.BadZipFile, zlib.error) as e:
+        raise Failed(f"{os.path.basename(download)} can't be read. Download it again.") from e
 
 
 def _in_own_process(job, *args):
@@ -213,7 +232,7 @@ def _what_went_wrong(e, stage):
     elif isinstance(e, NotGood):
         said.update(error="The new disc didn't pass its checks, so it wasn't saved. Please report this.", detail=str(e))
     elif isinstance(e, Failed):
-        said["error"] = str(e)
+        said.update(error=str(e), detail=str(e.__cause__) if e.__cause__ else None)
     else:
         said.update(detail=str(e), traceback=safe_traceback())
         if isinstance(e, BrokenProcessPool):
@@ -242,7 +261,10 @@ def main(argv=None):
     ap.add_argument("--states", help="full street detail only for these, e.g. VIC,TAS; major roads stay national")
     ap.add_argument("--json", action="store_true", help="one JSON object per line, for the app")
     a = ap.parse_args(argv)
-    states = {carin_build.STATES[s.strip().upper()] for s in a.states.split(",")} if a.states else None
+    codes = [code.strip().upper() for code in a.states.split(",")] if a.states else []
+    if not set(codes) <= set(carin_build.STATES):
+        ap.error(f"--states takes {', '.join(carin_build.STATES)}")
+    states = {carin_build.STATES[code] for code in codes} or None
     started = time.time()
     code = run(a.pbf, a.factory, a.work, a.out, a.addresses, a.json, a.memory, states)
     if not a.json:
