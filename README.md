@@ -9,6 +9,7 @@
 <p align="center">
   <a href="https://github.com/hyprninja/OpenLion/releases/latest"><b>Download OpenLion for Windows or Mac</b></a>
   路 <a href="#how-it-works">How it works</a>
+  路 <a href="#coming-soon-vy-and-vz-commodores">Coming soon: VY and VZ</a>
   路 <a href="#questions">Questions</a>
   路 <a href="#technical-documentation">Technical documentation</a>
 </p>
@@ -59,6 +60,22 @@ OpenLion is for the **Holden iQ navigation in the VE Commodore Series II (MY11鈥
 | MY17 | CD_8418 |
 
 OpenLion checks your card before it builds anything. If your card isn't supported yet, OpenLion says so, saves a report with no map data in it, and helps you send it in so support can be added.
+
+## Coming soon: VY and VZ Commodores
+
+The factory navigation in the VY and VZ Commodore is a different machine: a Siemens VDO unit that reads its maps from a CD, in a format called **CARiN**. OpenLion is learning to build those discs too, and the first map covering all of Australia is already running in a real car.
+
+| Before: original map CD | After: OpenLion disc |
+|---|---|
+| ![The original map shows mostly empty land south of Sayers Road, with a handful of streets](docs/images/vz-before.jpg) | ![The OpenLion map shows full estates of streets south of Sayers Road, with Morris Road, Leakes Road and Derrimut Road named](docs/images/vz-after.jpg) |
+
+Same area, same car, same 500 m scale. The original disc has open land south of Sayers Road. The OpenLion disc has the streets that have been built there since.
+
+- **Working in the car so far:** maps in Melbourne, Hobart, Sydney and Perth, from single streets out to the whole country, and planning long routes, such as 550 km to Mildura.
+- **Still being tested:** house numbers, a full drive with voice guidance, and the other editions of the map CD.
+- **How it will work:** you give OpenLion your original map CD, or an image of it. It builds a new disc from OpenStreetMap, then burns it to a CD or saves it as an image. The original disc isn't changed.
+
+It isn't in the app yet, and there's no release date. Australia comes first, with New Zealand planned for later. This work wouldn't exist without the people in [Thanks](#thanks).
 
 ## What you need
 
@@ -112,7 +129,7 @@ It runs these checks again right before writing, in case cards were swapped. The
 
 **Is it legal?** OpenLion includes no Holden, GM, Navteq or Continental data. It works only from the card you already own. The new maps are built from OpenStreetMap, which is free to use under the [Open Database License](https://opendatacommons.org/licenses/odbl/), and from government open data under the licences listed in [Credits](#credits).
 
-**Does live traffic still work?** Not on the new map. The factory card's list of traffic locations points at the old map's roads, which the new map doesn't have, so OpenLion leaves those locations without roads.
+**Does live traffic still work?** Not on the new map. The factory card's list of traffic locations points at the old map's roads, which the new map doesn't have, so OpenLion leaves those locations without roads. It's a small loss: SUNA, which broadcasts the traffic, is [shutting the service down](https://www.intelematics.com/connected-vehicle/roadside-safety/suna/closure.html) in Australia and New Zealand on 30 June 2027, so it will stop on factory cards too.
 
 **How often should I make a new card?** Whenever you like. Each build uses the latest OpenStreetMap data and the latest official lists.
 
@@ -129,6 +146,10 @@ Thanks to **Laurie N**, who shared a copy of a MY15 card, so MY15 cars can use O
 Thanks to **cxvabc**, who sent in the report and a copy of a MY10 (CD_7172) card, so MY10 cars can use OpenLion too.
 
 Thanks to **agatty88-sys**, who shared a copy of a MY13 (CD_7924) card, so MY13 cars can use OpenLion too.
+
+**For the VY and VZ discs:** huge thanks to **bsm**, who burned and tested 25 discs in his own car, lock-ups and all, until they worked. And to **Daniel B**, who supplied the other map discs and the firmware that helped us work out why the earlier ones failed. This wouldn't exist without either of them.
+
+Thanks also to **[OpenCarin](https://github.com/fdemusso/OpenCarin)** by Flavio De Musso and its contributors. We leaned heavily on their work: their documentation explained much of the CARiN map format, and their firmware emulator let us test discs on a computer before anyone had to burn one. **[carin6000-emu](https://github.com/lycanananas/carin6000-emu)** and **[CARiN_P38](https://github.com/daglitch/CARiN_P38)**, which build discs for other cars, taught us more of the format's rules.
 
 ## Credits
 
