@@ -13,6 +13,7 @@ from fractions import Fraction
 from . import carin_net as cn
 from . import carin_numbers
 from . import carin_tile as ct
+from .carin_lines import pack, unpack
 
 LEVELS = (
     # num, table, max group, max tile size, min tile size, detail, weight budget (bytes,
@@ -90,7 +91,7 @@ class Piece:
     """A road inside one tile. A zoomed-out one is made of `street` pieces: its length is the sum
     of theirs and its bearings are theirs, whatever its simplified shape. A unit goes from one
     level to the next by those numbers, and on the factory they are the same (doc 38)."""
-    __slots__ = ("seg", "pts", "ka", "kb", "flip", "length", "bearing_a", "bearing_b", "index")
+    __slots__ = ("seg", "line", "ka", "kb", "flip", "length", "bearing_a", "bearing_b", "index")
 
     def __init__(self, seg, pts, ka, kb, street=()):
         self.seg, self.pts, self.ka, self.kb, self.flip = seg, pts, ka, kb, False
@@ -101,11 +102,20 @@ class Piece:
             self.length = length_metres(pts)
             self.bearing_a, self.bearing_b = bearing(pts), bearing(pts[::-1])
 
+    @property
+    def pts(self):
+        return unpack(self.line)
+
+    @pts.setter
+    def pts(self, points):
+        self.line = pack(points)
+
     def orient(self):
         """Every factory road runs west to east (A before B by x, then y): reverse the piece
         if it doesn't. A reversed one-way road swaps its direction bits when written."""
-        if self.pts[-1] < self.pts[0]:
-            self.pts = self.pts[::-1]
+        pts = self.pts
+        if pts[-1] < pts[0]:
+            self.pts = pts[::-1]
             self.ka, self.kb = self.kb, self.ka
             self.bearing_a, self.bearing_b = self.bearing_b, self.bearing_a
             self.flip = True
@@ -133,6 +143,14 @@ class TileRec:
         self.finest_child = None  # overview: smallest finer-level tile under this one
         self._layout = None
 
+    @property
+    def numbers(self):
+        return self._numbers and list(struct.iter_unpack(carin_numbers.ROW, self._numbers))
+
+    @numbers.setter
+    def numbers(self, rows):
+        self._numbers = rows and b"".join(struct.pack(carin_numbers.ROW, *row) for row in rows)
+
     def arms(self, net, node):
         """(class, end, bearing) of each road at a node, for junction_kind."""
         return [(self.pieces[i].cls(net), end, self.pieces[i].bearing_b if end else self.pieces[i].bearing_a)
@@ -147,7 +165,7 @@ class TileRec:
         own = {p.seg: labels(p.seg) for p in self.pieces}
         busy = collections.Counter(own[p.seg] for p in self.pieces if own[p.seg][0])
         kept = set(sorted(busy, key=lambda pk: -busy[pk])[:cn.PLACE_CAP])
-        middle = {p.seg: p.pts[len(p.pts) // 2] for p in self.pieces}
+        middle = {p.seg: pts[len(pts) // 2] for p in self.pieces for pts in (p.pts,)}
         inside = [s for s in own if own[s] in kept]
         states = collections.Counter(state for _place, state in own.values() if state)
         state = max(states, key=states.get, default=COUNTRY)
@@ -357,6 +375,7 @@ class TileRec:
                 s10 += struct.pack(">IHH", addr(where.key), where.offs[4] + rs * banned.index, node == p.kb)
         t.s10 = bytes(s10)
         # roads + shapes
+        numbers = self.numbers
         roads = bytearray(rs * (len(self.pieces) + 1))
         s7 = bytearray(6 * self.n7)
         sp = 0
@@ -373,7 +392,7 @@ class TileRec:
                 st = self.street_of.get(s)
                 srec = (O[2] + 10 * (st + 1)) if st is not None else O[2]
                 attributes = 0x1080 if net.urban[s] else 0x1000
-                if self.numbers and self.numbers[i] != carin_numbers.EMPTY:
+                if numbers and numbers[i] != carin_numbers.EMPTY:
                     attributes |= HAS_NUMBERS
                 if p.cls(net) & 0xF == 0:
                     attributes |= MOTORWAY

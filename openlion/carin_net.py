@@ -15,9 +15,12 @@ Codes follow the factory disc (calibrated against OSM, docs/vz/29):
 import collections
 import itertools
 import math
+import sys
 import unicodedata
 
 from . import osm_import
+from .carin_lines import Lines
+from .graph import shared
 
 OX, OY = 0x2A518800, 0xEE924000 - (1 << 32)    # world origin (root bbox) of the 2004 disc; use_world() sets another's
 WORLD = 0x18000000
@@ -235,7 +238,7 @@ class Net:
 
     def __init__(self):
         self.x, self.y = [], []
-        self.a, self.b, self.shape = [], [], []
+        self.a, self.b, self.shape = [], [], Lines()
         self.group, self.cls, self.name, self.refs, self.urban = [], [], [], [], []
         self.hw, self.x24 = [], []
         self.way = []               # OSM way id
@@ -257,8 +260,8 @@ class Net:
         self.cls.append((tags, direction))
         self.hw.append(tags.get("highway", ""))
         self.way.append(way)
-        self.name.append(ascii_name(tags.get("name", "")))
-        self.refs.append(route_refs(tags.get("ref", "")))
+        self.name.append(sys.intern(ascii_name(tags.get("name", ""))))
+        self.refs.append(shared(route_refs(tags.get("ref", ""))))
 
     def finish(self):
         """Urban or rural from junction density, then the class codes."""
@@ -454,14 +457,15 @@ def stretches(pts):
     return runs
 
 
-def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(), via=()):
+def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(), via=(), consume=False):
     """ways: [(wid, tags, WayPoints)] from the roads cache. bbox in deg*1e5 (x0,y0,x1,y1).
     Ways reaching outside the database's world box are left out, and so are ways entirely
     outside `coverage` (deg*1e5 box: where the factory has street-level data; it has none
     on Christmas, Norfolk or Lord Howe Island). ferries: car ferries, as ways
     (tools/carin_research/extract_ferries.py). lanes: service lanes and tracks, kept off the
     disc (LANE_GROUP) until carin_connect.join_streets takes the few it needs. via: the
-    OSM nodes to remember the junction numbers of, in net.osm_node (for carin_turns)."""
+    OSM nodes to remember the junction numbers of, in net.osm_node (for carin_turns). consume: empty ways and
+    lanes, so that they and the finished network are never in memory together."""
     keep = []
     boats = [(w[0], {"highway": FERRY}, w[2]) for w in ferries]
     streets = [w for w in ways if is_street(w[1]) and osm_import.way_ok(w[1])]
@@ -479,6 +483,10 @@ def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(
             if max(xs) < coverage[0] or min(xs) > coverage[2] or max(ys) < coverage[1] or min(ys) > coverage[3]:
                 continue
         keep.append(w)
+    del streets, street_ways
+    if consume:
+        ways.clear()
+        lanes.clear()
     junctions = osm_import.junction_nodes(keep)
     net = Net()
     nid = {}
@@ -490,7 +498,9 @@ def build_net(ways, bbox=None, progress=None, coverage=None, ferries=(), lanes=(
         return k
 
     crossings = []              # the segments of each ferry
-    for i, (way, tags, pts) in enumerate(keep):
+    for i in range(len(keep)):
+        way, tags, pts = keep[i]
+        keep[i] = None
         first_seg = net.n_segs
         direction = osm_import.oneway_dir(tags)
         ids, xy = pts.ids, pts.xy
@@ -579,7 +589,8 @@ def moor_ferries(net, crossings):
 
 def remove_segs(net, gone):
     for name in ("a", "b", "shape", "group", "cls", "name", "refs", "hw", "way"):
-        setattr(net, name, [v for s, v in enumerate(getattr(net, name)) if s not in gone])
+        col = getattr(net, name)
+        setattr(net, name, type(col)(v for s, v in enumerate(col) if s not in gone))
 
 
 def drop_zero_length(net):
@@ -609,7 +620,7 @@ def drop_zero_length(net):
         setattr(net, name, [find(col[s]) for s in keep])
     for name in ("shape", "group", "cls", "name", "refs", "hw", "way"):
         col = getattr(net, name)
-        setattr(net, name, [col[s] for s in keep])
+        setattr(net, name, type(col)(col[s] for s in keep))
     # a road that now starts and ends at the merged node: gone if it has no shape, else
     # split in two at its middle point (the factory has no road whose ends meet)
     drop = set()
@@ -749,7 +760,6 @@ def make_tiles(lines, lv, cover=(), places=None, finer_min=None, finer=None, too
     base = 52 if lv.detail else 38
     road_cap = ROAD_CAP.get(lv.num)
     roads_in = collections.defaultdict(set)     # roads touching each cell (coarse levels)
-    lines = list(lines)
     for li, allp in enumerate(lines):
         w = (base + 6 * (len(allp) - 2)) / len(allp)
         for x, y in allp:

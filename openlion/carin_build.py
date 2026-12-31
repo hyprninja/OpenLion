@@ -27,6 +27,8 @@ from . import carin_country
 from . import carin_iso
 from . import carin_kept
 from . import carin_layout
+from .carin_lines import LineOf
+from .graph import shared
 from . import carin_net as cn
 from . import carin_numbers
 from . import carin_tile as ct
@@ -374,6 +376,18 @@ def join_up(net, labels, states):
     carin_connect.rank_ferries(net)
 
 
+def forget_lanes(net):
+    """Drop the lines of the lanes and tracks that no street turned out to need: a third of all roads."""
+    for s in range(net.n_segs):
+        if net.hw[s] in cn.SKIP and net.group[s] == cn.LANE_GROUP:
+            net.shape[s] = []
+
+
+def read_cache(path):
+    with open(path, "rb") as f:
+        return pickle.load(f)
+
+
 def join_turns(net):
     carin_connect.join_turns(net, carin_turns.settle(net, net.bans, streets_of(net)), log)
 
@@ -415,7 +429,15 @@ def biggest_tile(cell, most):
 
 
 def build_levels(net, labels, factory, excl=None):
-    """Chains are made coarsest first, each level breaking its roads wherever a coarser level
+    made = None
+    while made is None:
+        made = try_levels(net, labels, factory, excl)
+    return made
+
+
+def try_levels(net, labels, factory, excl=None):
+    """(levels, tiles, node levels), or None if streets were taken off the disc and the levels have to be made
+    again. Chains are made coarsest first, each level breaking its roads wherever a coarser level
     has a road end, so every coarse node is a node of every finer level. Tiles are made
     finest first (each coarser level covers and nests the finer tiles), and the coarse
     levels' roads are put together from the street level's own pieces, so their tile-edge
@@ -473,10 +495,10 @@ def build_levels(net, labels, factory, excl=None):
         lv = levels[num]
         chains = chains_of[num]
         segs = sorted(chains)
-        lines, made_of = {}, {}
+        lines, made_of = LineOf(), {}
         if lv.detail:
-            lv.on_disc = {m for ch in chains.values() for m in ch}     # every road the street level holds
             lv.chain_of = {m: first for first, ch in chains.items() for m in ch}
+            lv.on_disc = lv.chain_of.keys()     # every road the street level holds
             for s in segs:
                 # shapes within DETAIL_SHAPE_TOL of the OSM line (OSM draws curves far
                 # denser than the unit can show)
@@ -504,26 +526,28 @@ def build_levels(net, labels, factory, excl=None):
                     for cj in range((fy - cn.OY) // m, (fy + fh - 1 - cn.OY) // m + 1):
                         if finer_min.get((ci, cj), 1 << 40) > short:
                             finer_min[(ci, cj)] = short
-        weigh = lines.values() if lv.detail else [simplify(p, TOL[num] * cn.Q) for p in lines.values()]
+        plain = None if lv.detail else [simplify(p, TOL[num] * cn.Q) for p in lines.values()]
         too_big = set()
         while True:
-            leaves = cn.make_tiles(weigh, clv, cover, place_ids, finer_min, finer_leaves, too_big)
+            leaves = cn.make_tiles(plain or lines.values(), clv, cover, place_ids, finer_min, finer_leaves, too_big)
             if lv.detail:
                 leaves = fit_cells(net, chains, segs, lines, leaves, clv, labels, lv, too_big)
                 if leaves is None:
-                    return build_levels(net, labels, factory, excl)
-                street_chain = {m: s for s in segs for m in chains[s]}
+                    return None
+                street_chain = lv.chain_of
             loc = cn.Locator(leaves, lv.max_size, lv.min_size)
             if lv.detail:
-                cuts = {s: cn.clip(lines[s], loc) for s in segs}
+                cuts = ((s, cn.clip(lines[s], loc)) for s in segs)
             else:
-                cuts = {s: put_in_tiles(made_of[s], loc) for s in segs}
+                cuts = ((s, put_in_tiles(made_of[s], loc)) for s in segs)
             recs, pieces = cut_into_tiles(net, lv, chains, cuts, leaves, bans)
             busy = set(oversized(recs, net, labels, node_levels) if lv.detail else crowded(
                 {r: {v[2] for v in rec.bnodes.values()} for r, rec in recs.items()}, cn.NEIGHBOUR_CAP[num]))
             if busy <= too_big:         # none left, or none that can be split
                 break
             too_big |= busy
+            let_go(recs)
+            del recs, pieces
         if lv.detail:
             street_pieces = pieces
         cover = [(x0 + w // 2, y0 + h // 2) for x0, y0, w, h in leaves]
@@ -584,12 +608,15 @@ def put_in_tiles(street, loc):
 
 
 def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
-    """Put a level's roads in its tiles. cuts: {road: [(tile, its points there, or on a coarse level its
-    street pieces)]}. Returns {tile: record} and {road: [(tile, piece)]}."""
-    end_of = {}             # (road, junction it ends at) -> (its tile's record, the piece there)
+    """Put a level's roads in its tiles. cuts: (road, [(tile, its points there, or on a coarse level its
+    street pieces)]) of each. Returns {tile: record} and, for the roads that zoomed-out levels are put
+    together from, {road: [(tile, piece)]}."""
+    banned_ends = {end for came, left, banned, entered in bans for end in ((came, left), (banned, entered))}
+    end_of = {}             # of those: (road, junction it ends at) -> (its tile's record, the piece there)
     recs = {r: cw.TileRec(lv, r) for r in leaves}
     pieces, twins = {}, []
-    for s, pcs in cuts.items():
+    for s, pcs in cuts:
+        on_coarse = net.group[s] <= cw.MAX_GROUP[3]
         street = [()] * len(pcs)
         if not lv.detail:
             street = [parts for _rect, parts in pcs]
@@ -597,20 +624,24 @@ def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
             # still longer than the factory's longest road on this level is simplified harder
             pcs = [(rect, simplify_to(join_points(parts), TOL[lv.num] * cn.Q, ROAD_SHAPE_LIMIT[lv.num]))
                    for rect, parts in pcs]
-        pieces[s] = []
+        if on_coarse:
+            pieces[s] = []
         na, nb = chain_ends(net, chains[s])
         for i, (rect, pp) in enumerate(pcs):
             ka = ("n", na) if i == 0 else ("b", s, i - 1, 1)
             kb = ("n", nb) if i == len(pcs) - 1 else ("b", s, i, 0)
             piece = cw.Piece(s, pp, ka, kb, street[i])
-            as_drawn = copy.copy(piece)         # the tile turns its own west to east
             recs[rect].pieces.append(piece)
-            pieces[s].append((rect, as_drawn))
-            twins.append((piece, as_drawn))
+            if on_coarse:
+                as_drawn = copy.copy(piece)         # the tile turns its own west to east
+                pieces[s].append((rect, as_drawn))
+                twins.append((piece, as_drawn))
+            else:
+                twins.append((piece,))
             recs[rect].members[s] = chains[s]
-            if i == 0:
+            if i == 0 and (chains[s][0], na) in banned_ends:
                 end_of[chains[s][0], na] = recs[rect], recs[rect].pieces[-1]
-            if i == len(pcs) - 1:
+            if i == len(pcs) - 1 and (chains[s][-1], nb) in banned_ends:
                 end_of[chains[s][-1], nb] = recs[rect], recs[rect].pieces[-1]
             if i > 0:
                 recs[rect].bnodes[ka] = (pp[0][0], pp[0][1], pcs[i - 1][0], ("b", s, i - 1, 0), net.group[s])
@@ -626,14 +657,22 @@ def cut_into_tiles(net, lv, chains, cuts, leaves, bans=()):
     return recs, pieces
 
 
+def let_go(tiles):
+    """Untie tiles that are to be made again: banned turns lead from one to the next and back, and would keep
+    them all in memory."""
+    for rec in tiles.values():
+        rec.bans.clear()
+
+
 def tell_apart(twins):
     """Give every road at a junction a bearing of its own. The unit goes from a main road to its
     streets by the bearing they leave the junction with; of two alike it may take the wrong one, and
     then it drops the whole route (doc 39). twins: [copies of one road piece, changed alike]."""
     leaving = collections.defaultdict(list)     # point -> [(bearing, order, copies, which end)]
     for order, copies in enumerate(twins):
+        pts = copies[0].pts
         for name, end in (("bearing_a", 0), ("bearing_b", -1)):
-            leaving[copies[0].pts[end]].append((getattr(copies[0], name), order, copies, name))
+            leaving[pts[end]].append((getattr(copies[0], name), order, copies, name))
     for ends in leaving.values():
         if len({bearing for bearing, *_end in ends}) == len(ends):
             continue
@@ -689,7 +728,8 @@ def fit_cells(net, chains, segs, lines, leaves, clv, labels, lv, too_big):
         return [r for r in leaves if cell_of(r) not in over] + [r for r in fuller if cell_of(r) in over]
 
     over = too_many(leaves)
-    inside = lambda sg: cell_of(lines[sg][len(lines[sg]) // 2]) in over
+    middle = lambda pts: pts[len(pts) // 2]
+    inside = lambda sg: cell_of(middle(lines[sg])) in over
     for tol in THIN_STEPS:
         if not over:
             return leaves
@@ -917,7 +957,7 @@ MOST_LAYOUTS = 30       # a unit never gets a smaller place than before, so it s
 def assemble(factory, units, fixed, start):
     """Lay out units from `start`, filling up to each reserved range in `fixed`
     (sorted (lo, hi) pairs, e.g. the POI slab, the routing block and the background
-    block) and resuming after it. Returns the new carindb. Units: objects with
+    block) and resuming after it. Returns the new carindb, a bytearray. Units: objects with
     key, table, size_bytes(), logical(addr, hdr)."""
     db = factory.db
     est = {}          # key -> pages on disc
@@ -1050,8 +1090,7 @@ def assemble(factory, units, fixed, start):
                 struct.pack_into(">IHH", out, pos, ((owner >> 8) << 8) | k, 0x05, 0)
                 prev, pos, p = pos, pos + k * PAGE, p - k
             continue
-        body, pl, codec = enc[u.key]
-        pages = est[u.key]
+        body, pl, codec = enc.pop(u.key)
         c = (codec << 8) | (0 if codec == carin.STORED else pl)
         out[pos:pos + 8] = struct.pack(">IHH", addr(u.key), u.table, c)
         out[pos + 8:pos + 8 + len(body)] = body
@@ -1059,7 +1098,7 @@ def assemble(factory, units, fixed, start):
     if end > len(db):
         # overflow went after the fixed block; the file ends where the last unit does
         del out[end:]
-    return bytes(out), place
+    return out, place
 
 
 def unlink_traffic(db, place_size, kept=frozenset()):
@@ -1140,7 +1179,7 @@ def make_labels(net, boundaries):
         place = name(loc.loc[i]) if i is not None else ""
         j = st_idx.find(x5, y5)
         state = name(states[j]) if j is not None else ""
-        cache[s] = (place, state)
+        cache[s] = shared((place, state))
         return cache[s]
 
     def point(x5, y5):
@@ -1242,6 +1281,7 @@ def street_junctions(net, tiles):
 
 def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=None, airports=(frozenset(), ()),
              addresses=()):
+    """poi_cache, addresses: the files, read when they're needed and not kept."""
     levels, tiles, node_levels = build_levels(net, labels, factory)
     excl = isolated_roads(tiles)
     for _pass in range(6):
@@ -1251,6 +1291,8 @@ def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=
             + ", ".join(f"level {n}: {len(v):,}" for n, v in sorted(excl.items())) + "; rebuilding")
         log("streets among them: " + ", ".join(sorted({", ".join(filter(None, (net.name[s], labels(s)[0])))
                                                        for s in excl[6] if net.name[s]})))
+        let_go(tiles)
+        del levels, tiles, node_levels          # never two sets in memory
         levels, tiles, node_levels = build_levels(net, labels, factory, excl)
         more = isolated_roads(tiles)
         for n, v in more.items():
@@ -1260,7 +1302,7 @@ def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=
     for rec in tiles.values():
         rec.prepare(net, labels, node_levels)
     if addresses:
-        found = carin_numbers.number(net, tiles, *addresses)
+        found = carin_numbers.number(net, tiles, *map(read_cache, addresses))
         log("house numbers: " + ", ".join(f"{k} {v:,}" for k, v in sorted(found.items())))
     # boundary node offsets, for the partner pointers
     boff = {}
@@ -1324,7 +1366,7 @@ def build_db(factory, net, labels, kept, keep_poi=False, states=None, poi_cache=
         poi_cell = factory.grid_cached(1)[0]
         pu, ptiles, poi_links, report = carin_poi.build(
             net, tiles, lambda seg: seg in lv.on_disc, lambda seg: lv.chain_of[seg], labels.point,
-            states, poi_cache, poi_cell, airports, progress=log,
+            states, read_cache(poi_cache), poi_cell, airports, progress=log,
             header=factory.layout.header, kinds=factory.layout.kinds, wanted=factory.demands.lists,
             room=kept.room(factory.demands.lists[0][1].address), under=kept.without_ours(factory, factory.demands.lists[0][1].address))
         log("POIs: " + ", ".join(f"{k} {v:,}" for k, v in report.items()))
@@ -1424,10 +1466,24 @@ def main(argv=None):
     if base.map_release not in MAP_RELEASES:
         raise SystemExit(f"this disc ({base.name}) has map release {base.map_release}. "
                          f"The builder knows {', '.join(map(str, MAP_RELEASES))}.")
-    _f, db = carin.read_db(img)
-    factory = Factory(db)
+    factory = Factory(carin.read_db(img)[1])
+    del img                                 # not needed until the map is ready
     cn.use_world(factory.layout.world, factory.street_cell())
     log(f"base disc: {base.name}, map release {base.map_release}")
+    new, over, kept = new_map(a, factory)       # the roads and tiles are gone before the disc's copies are made
+    log(f"carindb: {len(new):,} bytes ({len(factory.db):,} before); {over:,} units past the licensing block")
+    if over and not a.allow_overflow:
+        raise SystemExit(f"{over:,} units don't fit before the licensing block. Shrink the build, or pass --allow-overflow.")
+    disc = finished_disc(open(a.iso, "rb").read(), factory, kept, new)
+    log("everything the disc's signature covers is unchanged")
+    open(a.out, "wb").write(new if a.db_only else disc)
+    log(f"wrote {a.out}")
+    return 0
+
+
+def new_map(a, factory):
+    """The carindb main's options ask for, how many of its units are past the licensing block, and what it keeps of the
+    original's (carin_kept.Kept)."""
     log("reading OSM roads")
     c = pickle.load(open(a.roads, "rb"))
     bbox = tuple(int(v * 1e5) for v in a.bbox) if a.bbox else None
@@ -1440,24 +1496,24 @@ def main(argv=None):
     boundaries = pickle.load(open(a.boundaries, "rb")) if a.boundaries else None
     states = {STATES[x.strip().upper()] for x in a.states.split(",")} if a.states else None
     ferries = pickle.load(open(a.ferries, "rb")) if a.ferries else ()
-    lanes = c.ways + (pickle.load(open(a.lanes, "rb")) if a.lanes else [])
+    lanes = lanes_near(c.ways + (pickle.load(open(a.lanes, "rb")) if a.lanes else []), boundaries, states)
     restrictions = pickle.load(open(a.restrictions, "rb")) if a.restrictions else ()
     net = cn.build_net(c.ways, bbox, progress=log, coverage=coverage, ferries=ferries,
-                       lanes=lanes_near(lanes, boundaries, states), via=carin_turns.via_nodes(restrictions))
+                       lanes=lanes, via=carin_turns.via_nodes(restrictions), consume=True)
     del c, lanes
     net.bans = carin_turns.for_disc(net, restrictions, log)
     log(f"network: {net.n_segs:,} roads, {len(net.x):,} nodes")
     labels = make_labels(net, boundaries)
     join_up(net, labels, states)
+    forget_lanes(net)
     if a.pois and a.keep_factory_poi:
         raise SystemExit("--pois replaces the factory POIs; don't combine it with --keep-factory-poi")
     if not (a.pois or a.keep_factory_poi):
         raise SystemExit("--pois or --keep-factory-poi is needed: the disc's signed country record speaks of places")
-    poi_cache = pickle.load(open(a.pois, "rb")) if a.pois else None
     units, grids, tiles = build_db(factory, net, labels, kept, keep_poi=a.keep_factory_poi, states=states,
-                                   poi_cache=poi_cache,
+                                   poi_cache=a.pois,
                                    airports=pickle.load(open(a.airports, "rb")) if a.airports else (frozenset(), ()),
-                                   addresses=[pickle.load(open(path, "rb")) for path in a.addresses])
+                                   addresses=a.addresses)
     from . import carin_search
     units += carin_search.build(factory, net, tiles, labels, kept, build_db.poi_links, log)
     pinned = [g for gs in grids.values() for g in gs]
@@ -1475,7 +1531,7 @@ def main(argv=None):
             g.pin = (off, factory.by[off].pages)
             g.compress = g.force_zlib = False
             g.kept = kept.squares.get(entry, {})
-    fixed = [(factory.background_start(), len(db))]
+    fixed = [(factory.background_start(), len(factory.db))]
     fixed += kept.spans(factory, {u.pin[0] for u in units if getattr(u, "pin", None)})
     if a.keep_factory_poi:
         poi = factory.span({0x06, 0x10, 0x11}, roots=(1,))
@@ -1487,18 +1543,8 @@ def main(argv=None):
     log(f"laying out {len(units):,} units; fixed block from {fixed[0][0]:#x}")
     new, place = assemble(factory, units, fixed, factory.layout.start)
     grid_addr = {e: [(place[g.key][0] >> 8) << 8 | place[g.key][1] for g in gs] for e, gs in grids.items()}
-    new = bytearray(new)
     new[slice(factory.layout.root, factory.layout.country_index)] = patch_root(factory, new, grid_addr)
-    new = bytes(new)
-    over = sum(1 for pos, _p in place.values() if pos >= len(db))
-    log(f"carindb: {len(new):,} bytes ({len(db):,} before); {over:,} units past the licensing block")
-    if over and not a.allow_overflow:
-        raise SystemExit(f"{over:,} units don't fit before the licensing block. Shrink the build, or pass --allow-overflow.")
-    disc = finished_disc(img, factory, kept, new)
-    log("everything the disc's signature covers is unchanged")
-    open(a.out, "wb").write(new if a.db_only else disc)
-    log(f"wrote {a.out}")
-    return 0
+    return bytes(new), sum(1 for pos, _p in place.values() if pos >= len(factory.db)), kept
 
 
 if __name__ == "__main__":

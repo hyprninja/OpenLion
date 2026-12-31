@@ -349,6 +349,7 @@ def collect(net, tiles):
         x0, y0, w, h = key[1]
         centre = (x0 + w // 2, y0 + h // 2)
         prev, start = None, 0
+        numbers = rec.numbers or ()
         order = rec.pieces + [None]
         for i, p in enumerate(order):
             sk = None
@@ -361,7 +362,7 @@ def collect(net, tiles):
             if sk != prev:
                 if prev is not None:
                     streets[prev].append((centre, key, rec.offs[4] + rs * start, i - start,
-                                          carin_numbers.search_range(rec.numbers[start:i] if rec.numbers else ())))
+                                          carin_numbers.search_range(numbers[start:i])))
                 prev, start = sk, i
     return streets
 

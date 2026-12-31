@@ -209,21 +209,22 @@ def select(pois, net, on_disc, point_labels, states, progress=None, airports=(fr
 def link(pois, tiles, chain_of):
     """For each POI, the street-level piece of its road nearest to it: (tile key, road
     offset), and the side of it the POI is on. chain_of(seg) -> the first segment of the merged street-level road holding it."""
-    by_chain = collections.defaultdict(list)
+    by_chain = {chain_of(poi.seg): [] for poi in pois}
     for key, rec in tiles.items():
         if not rec.level.detail:
             continue
         for i, p in enumerate(rec.pieces):
-            by_chain[p.seg].append((key, rec.offs[4] + 32 * i, p.pts))
+            if p.seg in by_chain:
+                by_chain[p.seg].append((key, rec.offs[4] + 32 * i, p))
     missing = 0
     for poi in pois:
-        cands = by_chain.get(chain_of(poi.seg), ())
+        cands = by_chain[chain_of(poi.seg)]
         if not cands:
             missing += 1
             continue
-        key, off, pts = min(cands, key=lambda c: dist_to_line(poi.x, poi.y, c[2]))
+        key, off, piece = min(cands, key=lambda c: dist_to_line(poi.x, poi.y, c[2].pts))
         poi.link = (key, off)
-        poi.side = side_of(poi.x, poi.y, pts)
+        poi.side = side_of(poi.x, poi.y, piece.pts)
     return missing
 
 
