@@ -49,7 +49,7 @@ There are no numbers in the list. A finished step gets a tick.
 
 - **Settled 31 December: the all-Australia 2004 disc (Fresh Start 11) works** in the PC5400 tester's unit, software 0910. Its small streets in Hobart, Sydney and Perth all sit past the disc's licensing block, so this unit reads our map there. House numbers and a drive with guidance haven't been reported yet.
 - **A note at start-up.** Fresh Start 10 and 11 make the unit say "The activation period for one or more products has expired". OK clears it and everything works. The tester says the original disc doesn't show it. Every licensing and start-up block is the original's, and software 9.80 answers licence questions the same for all three discs (measured), so the unit's own clock or memory after the power cut is suspected, not proven.
-- **The all-Australia V19 disc** is with the V19 tester. No result yet.
+- **The all-Australia V19 disc** (built 30 December, SHA-256 `1fb1ae42…`) loads in the V19 tester's unit and draws streets the original disc doesn't have (1 January 2027). Not reported yet: a 356 km guided drive, house numbers, and whether the activation note appears.
 - **A disc built by the app itself** has to work in a unit before release. It won't be the same disc as Fresh Start 11, because the road data under it is changing (Phase 0).
 
 Phases 0 to 4 can go ahead without the rest. The state groups in "If a car test fails" aren't needed for the 2004 layout. V12 and V14 also go past the licensing block and haven't been in a unit.
@@ -125,7 +125,7 @@ Agree these with the owner before writing tests. Each needs a test that has been
 ### Not known
 
 - What makes the unit show the activation note at start-up (see "What waits for a car").
-- Whether any V12, V14 or V19 rebuild works in a unit.
+- Whether a V12 or V14 rebuild works in a unit, and whether V19 guides (it loads and draws, 1 January 2027).
 - House-number search, street search and a driven route with guidance on any rebuild.
 - Whether macOS lets an ordinary app read a CD drive block by block, and whether burning works from the app on either system.
 
@@ -365,7 +365,7 @@ A version we haven't seen is laid out Melbourne first, as the 2004 disc is, beca
 | House numbers | 2,181 of 2,183 | 3,044 of 3,044 | 2,257 of 2,257 |
 | Names typed in | 88,920, all right | 82,464, all right | not run |
 
-The random trips that weren't planned ran out of time, not off the road. VDO's own V19 misses house numbers the same way, 3 of 1,135: a number at one end of a stretch whose two ends mix odd and even. The other years never did. None of these three discs has been in a car.
+The random trips that weren't planned ran out of time, not off the road. VDO's own V19 misses house numbers the same way, 3 of 1,135: a number at one end of a stretch whose two ends mix odd and even. The other years never did. None of these three discs has been in a car, though an earlier V19 build has loaded and drawn in one.
 
 *What can still stop a build late:* the country record wants more first letters in a nationwide list than we have places for. The build then says to report it.
 
@@ -449,7 +449,7 @@ For each of 2004, V12, V14 and V19: build the whole country with `make_disc`, ru
 
 The V12 and V14 images made earlier are out of date. None of their signatures fit (measured), because they were built before we knew what is signed. Nor does the V19 image in the folder "Newer layouts - not for his unit yet": the good one is in the V19 tester's own folder. None of them is worth sending to anyone.
 
-The owner's rule for years without a car test: if the oldest and newest both work in a unit, V12 and V14 are supported on the checks alone. Until V19 has worked, the app offers only years that have. *To settle in Phase 5:* a version we've never seen is now used with a warning, so V12, V14 and V19 could be too, instead of being held back.
+The owner's rule for years without a car test: if the oldest and newest both work in a unit, V12 and V14 are supported on the checks alone. Until V19 has worked, the app offers only years that have. It loads and draws in a unit now; guidance isn't reported yet. *To settle in Phase 5:* a version we've never seen is now used with a warning, so V12, V14 and V19 could be too, instead of being held back.
 
 **Check:** a table in the docs with each year, each check and its result.
 
