@@ -13,7 +13,7 @@ public enum WriteStepPhase { Choosing, Writing, Done, Failed }
 /// <summary>Ejecting the card just written, on macOS (see <see cref="Flows.Eject"/>).</summary>
 public enum EjectPhase { None, Ready, Ejecting, Ejected, Failed }
 
-/// <summary>Step 6: write the built maps to a blank card. Every drive is shown with CardGuard's
+/// <summary>Write the built maps to a blank card. Every drive is shown with CardGuard's
 /// verdict; the user picks an allowed one and types its drive letter to confirm. The guard runs
 /// again on a fresh drive list right before writing.</summary>
 public sealed class WriteCardStep : StepViewModel

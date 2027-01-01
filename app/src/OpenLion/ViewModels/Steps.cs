@@ -94,18 +94,16 @@ public abstract class StepViewModel(string title) : ObservableObject
 {
     bool _isCurrent, _isPassed;
     public string Title { get; } = title;
-    /// <summary>Place in the list of steps, from 1.</summary>
-    public int Number { get; init; }
     /// <summary>Heading above this step in the list of steps, or "" when it carries on under the one before.</summary>
     public string Section { get; init; } = "";
     public bool HasSection => Section.Length > 0;
     public bool IsCurrent { get => _isCurrent; set { if (Set(ref _isCurrent, value)) Raise(nameof(Progress)); } }
     /// <summary>The wizard is past this step.</summary>
     public bool IsPassed { get => _isPassed; set { if (Set(ref _isPassed, value)) { Raise(nameof(Progress)); Raise(nameof(Marker)); } } }
-    /// <summary>What's in the circle beside the step: its number, or a tick once it's done.</summary>
-    public string Marker => IsPassed ? "✓" : Number.ToString();
-    /// <summary>"Step 3, Copy Card, done": what a screen reader says for this step's entry in the list.</summary>
-    public string Progress => $"Step {Number}, {Title}{(IsCurrent ? ", current step" : IsPassed ? ", done" : "")}";
+    /// <summary>What's in the circle beside the step: a tick once it's done.</summary>
+    public string Marker => IsPassed ? "✓" : "";
+    /// <summary>"Copy Card, done": what a screen reader says for this step's entry in the list.</summary>
+    public string Progress => $"{Title}{(IsCurrent ? ", current step" : IsPassed ? ", done" : "")}";
     public abstract bool CanGoNext { get; }
     /// <summary>What to do before Next can be pressed, shown beside it ("" when the page already says so).</summary>
     public virtual string NextHint => "";
@@ -150,8 +148,11 @@ public sealed class FactoryCardStep : StepViewModel
     public FactoryCandidate? Selected
     {
         get => _selected;
-        set { if (Set(ref _selected, value)) Raise(nameof(CanGoNext)); }
+        set { if (Set(ref _selected, value)) { Raise(nameof(CanGoNext)); UpdateHasSource(); } }
     }
+    /// <summary>There are maps to work from, a card or the copy from an earlier run, so the steps for them can be listed.</summary>
+    public bool HasSource { get => _hasSource; private set => Set(ref _hasSource, value); }
+    bool _hasSource, _usesSavedCopy, _refreshing;
     public bool NoneFound => Candidates.Count == 0;
     public override bool CanGoNext => Selected is not null;
     public override string NextHint => NoneFound ? "Insert your factory card to continue." : "Choose your factory card to continue.";
@@ -170,6 +171,8 @@ public sealed class FactoryCardStep : StepViewModel
         UseSavedCopyCommand = new RelayCommand(() =>
         {
             _session.UseSavedFactoryCopy();
+            _usesSavedCopy = true;
+            UpdateHasSource();
             SkipCopyRequested?.Invoke();
         }, () => HasSavedCopy);
     }
@@ -192,11 +195,20 @@ public sealed class FactoryCardStep : StepViewModel
         LeftOutNote = string.Join(" ", new[] { FactoryCards.OpenLionNote(openLion), FactoryCards.NoAccessNote(drives) }
             .Where(n => n.Length > 0));
         var keep = Selected?.Drive.VolumeGuidPath;
+        _refreshing = true;             // emptying the list deselects the card for a moment
         Candidates.Clear();
         foreach (var c in found)
             Candidates.Add(c);
         Selected = found.FirstOrDefault(c => c.Drive.VolumeGuidPath == keep) ?? (found.Count == 1 ? found[0] : null);
+        _refreshing = false;
+        UpdateHasSource();
         Raise(nameof(NoneFound));
+    }
+
+    void UpdateHasSource()
+    {
+        if (!_refreshing)
+            HasSource = Selected is not null || _usesSavedCopy;
     }
 
     static NavigationCard? SafeRead(string root)
@@ -205,7 +217,12 @@ public sealed class FactoryCardStep : StepViewModel
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    public override void OnEnter() => _poller.Start();
+    public override void OnEnter()
+    {
+        _usesSavedCopy = false;
+        UpdateHasSource();
+        _poller.Start();
+    }
 
     public override void OnLeave()
     {

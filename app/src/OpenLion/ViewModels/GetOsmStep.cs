@@ -57,7 +57,7 @@ public sealed class CountryOsm : ObservableObject
     public string RemoteText { get => _remoteText; set => Set(ref _remoteText, value); }
 }
 
-/// <summary>Step 4: choose the countries, then get each one's OpenStreetMap extract from Geofabrik
+/// <summary>Choose the countries, then get each one's OpenStreetMap extract from Geofabrik
 /// (or a file the user has).</summary>
 public sealed class GetOsmStep : ActivityStep
 {

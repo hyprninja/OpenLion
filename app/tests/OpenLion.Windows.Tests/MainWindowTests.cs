@@ -32,15 +32,17 @@ public sealed class MainWindowTests
         try
         {
             window.Show();
-            var steps = ((MainViewModel)window.DataContext).Steps;
-            AddDrives(steps);
+            var wizard = (MainViewModel)window.DataContext;
+            InsertCard(wizard.Steps.OfType<FactoryCardStep>().Single());
+            var steps = wizard.Steps;
+            AddTargets(steps.OfType<WriteCardStep>().Single());
             var page = ((DockPanel)window.Content).Children.OfType<ContentControl>().Single();
-            foreach (var step in steps)
+            foreach (var (place, step) in steps.Index())
             {
                 page.Content = step;        // without OnEnter: no downloads, no drive checks
                 Settle();
                 Assert.True(VisualTreeHelper.GetChildrenCount(page) > 0, $"{step.Title} drew nothing");
-                Save((FrameworkElement)window.Content, $"{step.Number:00} {step.Title}");
+                Save((FrameworkElement)window.Content, $"{place + 1:00} {step.Title}");
             }
             Assert.Empty(bindingErrors.Messages);
         }
@@ -52,14 +54,27 @@ public sealed class MainWindowTests
         }
     });
 
-    /// <summary>One of each kind of drive, so the lists' own templates are drawn too.</summary>
-    static void AddDrives(IReadOnlyList<StepViewModel> steps)
+    static readonly DriveSnapshot Card = new()
     {
-        var card = new DriveSnapshot { Root = @"E:\", Label = "NO NAME", FileSystem = "FAT32", IsRemovable = true, TotalBytes = 3_900_000_000 };
-        steps.OfType<FactoryCardStep>().Single().Candidates.Add(new FactoryCandidate(card, null));
-        var targets = steps.OfType<WriteCardStep>().Single().Targets;
-        targets.Add(new TargetCandidate(new GuardResult(card, []), WrittenByOpenLion: false));
-        targets.Add(new TargetCandidate(new GuardResult(card, [new GuardFinding(GuardProblem.WriteProtected, "It's write-protected.")]), WrittenByOpenLion: false));
+        Root = @"E:\",
+        Label = "NO NAME",
+        FileSystem = "FAT32",
+        IsRemovable = true,
+        TotalBytes = 3_900_000_000,
+    };
+
+    /// <summary>A factory card, chosen, so that the list has the steps for it.</summary>
+    static void InsertCard(FactoryCardStep step)
+    {
+        step.Candidates.Add(new FactoryCandidate(Card, null));
+        step.Selected = step.Candidates[0];
+    }
+
+    /// <summary>One of each kind of drive, so the list's own template is drawn too.</summary>
+    static void AddTargets(WriteCardStep step)
+    {
+        step.Targets.Add(new TargetCandidate(new GuardResult(Card, []), WrittenByOpenLion: false));
+        step.Targets.Add(new TargetCandidate(new GuardResult(Card, [new GuardFinding(GuardProblem.WriteProtected, "It's write-protected.")]), WrittenByOpenLion: false));
     }
 
     static void Settle() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);

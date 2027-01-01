@@ -169,7 +169,7 @@
             <Setter Property="Background" Value="Transparent"/>
         </Style>
 
-        <!-- The list of steps: a numbered circle and a name -->
+        <!-- The list of steps: a circle, ticked once it's done, and a name -->
         <Style Selector="Border.marker">
             <Setter Property="Width" Value="24"/>
             <Setter Property="Height" Value="24"/>

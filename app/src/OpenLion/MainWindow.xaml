@@ -216,7 +216,7 @@
             </Setter>
         </Style>
 
-        <!-- The list of steps: a numbered circle and a name -->
+        <!-- The list of steps: a circle, ticked once it's done, and a name -->
         <Style x:Key="Marker" TargetType="Border">
             <Setter Property="Width" Value="24"/>
             <Setter Property="Height" Value="24"/>

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using OpenLion.Core.Drives;
 using OpenLion.Core.Flow;
 using OpenLion.ViewModels;
 
@@ -146,10 +147,51 @@ public partial class AppFlowTests
 
     // ---- the wizard, headless ----
 
+    readonly List<DriveSnapshot> _drives = [];
+
+    static readonly DriveSnapshot FactoryCard = new()
+    {
+        Root = @"E:\",
+        VolumeGuidPath = "card",
+        VolumeSerial = 0xFAC7_0001,
+        FileSystem = "FAT32",
+        IsRemovable = true,
+        HasNavigationFolder = true,
+    };
+
+    Action _slowDrive = () => { };
+
+    MainViewModel Wizard() => new(() => { _slowDrive(); return [.. _drives]; });
+
+    /// <summary>A wizard on the Factory Card page, once it has found what's in the drives.</summary>
+    async Task<MainViewModel> WizardAtFactoryCard(params DriveSnapshot[] drives)
+    {
+        _drives.AddRange(drives);
+        var vm = Wizard();
+        vm.Steps.OfType<WelcomeStep>().Single().Accepted = true;
+        vm.NextCommand.Execute(null);
+        await Until(() => ((FactoryCardStep)vm.Current).Candidates.Count == drives.Length);
+        return vm;
+    }
+
+    static async Task Until(Func<bool> done)
+    {
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); !done(); await Task.Delay(10))
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "it didn't get there in 20 s");
+    }
+
+    /// <summary>A step that's checking already doesn't go online when it opens.</summary>
+    static void PretendToCheckOnline(ActivityStep step) =>
+        ((Activity)typeof(ActivityStep).GetProperty("Activity", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(step)!).BeginCheck();
+
+    static IEnumerable<string> Titles(MainViewModel vm) => vm.Steps.Select(s => s.Title);
+    static readonly string[] CardSteps =
+        ["Welcome", "Factory Card", "Copy Card", "Maps", "Speed Limits", "Road Warnings", "House Numbers", "Voice", "Build Maps", "Write Card"];
+
     [Fact]
     public void WizardStartsAtWelcomeAndWaitsForTheWarning()
     {
-        var vm = new MainViewModel();
+        var vm = Wizard();
         var welcome = Assert.IsType<WelcomeStep>(vm.Current);
         Assert.False(vm.NextCommand.CanExecute(null));
         Assert.False(vm.BackCommand.CanExecute(null));
@@ -160,28 +202,127 @@ public partial class AppFlowTests
         vm.NextCommand.Execute(null);
         Assert.IsType<FactoryCardStep>(vm.Current);
         Assert.True(vm.HasBack);
-        Assert.Equal(("✓", "Step 1, Welcome, done"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
-        Assert.Equal(("2", "Step 2, Factory Card, current step"), (vm.Steps[1].Marker, vm.Steps[1].Progress));
+        Assert.Equal(("✓", "Welcome, done"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
+        Assert.Equal(("", "Factory Card, current step"), (vm.Steps[1].Marker, vm.Steps[1].Progress));
         vm.BackCommand.Execute(null);
-        Assert.Equal(("1", "Step 1, Welcome, current step"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
+        Assert.Equal(("", "Welcome, current step"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
+        Assert.Equal(("", "Factory Card"), (vm.Steps[1].Marker, vm.Steps[1].Progress));
         vm.NextCommand.Execute(null);
         Assert.Contains("state: wizard Welcome -> Factory Card", File.ReadAllText(AppLog.FilePath));
     }
 
     [Fact]
-    public void StepsAreNumberedInOrderUnderThreeHeadings()
+    public async Task ListHoldsOnlyTheOpeningStepsUntilSomethingIsFound()
     {
-        var steps = new MainViewModel().Steps;
-        Assert.DoesNotContain(steps, s => s.IsFinished);        // no Quit button before the card is written
-        Assert.Equal(Enumerable.Range(1, steps.Count), steps.Select(s => s.Number));
-        Assert.Equal(["Factory Card: Your Factory Card", "Maps: What to Include", "Build Maps: Your New Card"],
-            steps.Where(s => s.HasSection).Select(s => $"{s.Title}: {s.Section}"));
+        var vm = await WizardAtFactoryCard();
+        Assert.Equal(["Welcome", "Factory Card"], Titles(vm));
+        // Next stays in sight, greyed out: this isn't the end
+        Assert.Equal((true, false, "Insert your factory card to continue."), (vm.HasNext, vm.NextCommand.CanExecute(null), vm.NextHint));
     }
 
     [Fact]
-    public void DownloadStepsShowTheirActivityUnderTheNamesTheWindowsBindTo()
+    public async Task CardBringsItsStepsAndTakesThemWithIt()
     {
-        var steps = new MainViewModel().Steps.OfType<ActivityStep>().ToList();
+        var vm = await WizardAtFactoryCard(FactoryCard);
+        Assert.Equal(CardSteps, Titles(vm));
+        Assert.Equal(["Maps: What to Include", "Build Maps: Your New Card"],
+            vm.Steps.Where(s => s.HasSection).Select(s => $"{s.Title}: {s.Section}"));
+        Assert.DoesNotContain(vm.Steps, s => s.IsFinished);     // no Quit button before the card is written
+        var steps = vm.Steps.Skip(2).ToList();
+        int drawn = 0;
+        vm.PropertyChanged += (_, e) => drawn += e.PropertyName == nameof(vm.Steps) ? 1 : 0;
+
+        _drives.Clear();
+        vm.Current.OnEnter();
+        await Until(() => vm.Steps.Count == 2);
+        Assert.IsType<FactoryCardStep>(vm.Current);
+        Assert.Equal(1, drawn);
+
+        _drives.Add(FactoryCard);
+        vm.Current.OnEnter();
+        await Until(() => vm.Steps.Count > 2);
+        Assert.Equal(steps, vm.Steps.Skip(2));                  // the same ones, with what was chosen on them
+    }
+
+    [Fact]
+    public async Task ListIsOnlyDrawnAgainWhenItChanges()
+    {
+        var vm = await WizardAtFactoryCard(FactoryCard);
+        int drawn = 0;
+        vm.PropertyChanged += (_, e) => drawn += e.PropertyName == nameof(vm.Steps) ? 1 : 0;
+        var step = (FactoryCardStep)vm.Current;
+        step.Candidates.CollectionChanged += (_, _) => step.Selected = step.Candidates.Count == 0 ? null : step.Selected;   // as the window's list does
+        var before = step.Candidates[0];
+        step.OnEnter();                                         // looks at the drives again, as every 2 s
+        await Until(() => !ReferenceEquals(step.Candidates.FirstOrDefault(), before));
+        await Until(() => step.Selected is not null);
+        Assert.Equal(0, drawn);
+    }
+
+    [Fact]
+    public async Task WithTwoCardsTheListWaitsForAChoice()
+    {
+        var vm = await WizardAtFactoryCard(FactoryCard, FactoryCard with { VolumeGuidPath = "other" });
+        var step = (FactoryCardStep)vm.Current;
+        Assert.Equal((2, "Choose your factory card to continue."), (vm.Steps.Count, vm.NextHint));
+        step.Selected = step.Candidates[1];
+        Assert.Equal(CardSteps, Titles(vm));
+    }
+
+    [Fact]
+    public async Task DrivesReadTooLateDontChangeTheListUnderAnotherStep()
+    {
+        var vm = await WizardAtFactoryCard(FactoryCard);
+        using var answer = new ManualResetEventSlim();
+        int read = 0;
+        _slowDrive = () => { answer.Wait(); read++; };
+        _drives.Clear();
+        vm.Current.OnEnter();
+        vm.BackCommand.Execute(null);                           // a slow reader: the answer comes after this
+        answer.Set();
+        await Until(() => read == 1);
+        await Task.Delay(100);
+        Assert.Equal(CardSteps, Titles(vm));
+    }
+
+    [Fact]
+    public async Task SavedCopySkipsTheCopyWithNoCardInserted()
+    {
+        using var t = new TempDir();
+        t.File("copy/navigation/cdrom.txt", "Volume: CD_TEST");
+        Directory.CreateDirectory(t.Sub("copy", "card_root"));
+        new AppState
+        {
+            Factory = new FactoryCardRecord { Label = "", VolumeSerial = FactoryCard.VolumeSerial, CopyVerified = true },
+            FactoryCopyPath = t.Sub("copy"),
+        }.Save();
+        try
+        {
+            var vm = await WizardAtFactoryCard(FactoryCard);
+            PretendToCheckOnline(vm.Steps.OfType<GetOsmStep>().Single());
+            _drives.Clear();
+            vm.Current.OnEnter();
+            await Until(() => vm.Steps.Count == 2);
+            ((FactoryCardStep)vm.Current).UseSavedCopyCommand.Execute(null);
+            Assert.IsType<GetOsmStep>(vm.Current);
+            Assert.Equal(CardSteps, Titles(vm));
+            Assert.Equal(["Welcome", "Factory Card", "Copy Card"], vm.Steps.Where(s => s.IsPassed).Select(s => s.Title));
+            vm.BackCommand.Execute(null);
+            Assert.IsType<CopyCardStep>(vm.Current);
+            vm.BackCommand.Execute(null);
+            Assert.Equal(["Welcome", "Factory Card"], Titles(vm));
+            Assert.False(vm.NextCommand.CanExecute(null));
+        }
+        finally
+        {
+            File.Delete(AppPaths.StateFile);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadStepsShowTheirActivityUnderTheNamesTheWindowsBindTo()
+    {
+        var steps = (await WizardAtFactoryCard(FactoryCard)).Steps.OfType<ActivityStep>().ToList();
         Assert.Equal(["GetOsmStep", "SpeedDataStep", "HouseNumbersStep", "VoiceStep"], steps.Select(s => s.GetType().Name));
         foreach (var s in steps)
             Assert.Equal((false, true, "", false, false), (s.IsBusy, s.IsIdle, s.Error, s.HasNotice, s.IsWorking));

@@ -12,7 +12,7 @@ namespace OpenLion.ViewModels;
 
 public enum CopyPhase { Waiting, Copying, Checking, Verified, Failed, Cancelled }
 
-/// <summary>Step 3: copy the factory card to this PC, verify every file, then prove OpenLion can
+/// <summary>Copy the factory card to this PC, verify every file, then prove OpenLion can
 /// re-write this card's map tables byte for byte.</summary>
 public sealed class CopyCardStep : StepViewModel
 {

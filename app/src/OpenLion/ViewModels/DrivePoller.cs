@@ -9,8 +9,9 @@ public sealed class DrivePoller
 {
     readonly IUiTimer _timer;
     readonly Func<List<DriveSnapshot>> _readDrives;
-    bool _busy;
+    bool _running, _busy;
 
+    /// <summary>Never raised after <see cref="Stop"/>, however late a slow drive answers.</summary>
     public event Action<IReadOnlyList<DriveSnapshot>>? Updated;
 
     public DrivePoller(Func<List<DriveSnapshot>> readDrives)
@@ -21,11 +22,16 @@ public sealed class DrivePoller
 
     public void Start()
     {
+        _running = true;
         _timer.Start();
         _ = PollAsync();
     }
 
-    public void Stop() => _timer.Stop();
+    public void Stop()
+    {
+        _running = false;
+        _timer.Stop();
+    }
 
     async Task PollAsync()
     {
@@ -35,7 +41,8 @@ public sealed class DrivePoller
         try
         {
             var drives = await Task.Run(_readDrives);
-            Updated?.Invoke(drives);
+            if (_running)
+                Updated?.Invoke(drives);
         }
         catch (Exception e)
         {
