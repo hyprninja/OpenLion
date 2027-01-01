@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenLion: new maps for your Holden iQ</title>
+<meta name="description" content="A free app that makes a new map card for the Holden iQ navigation from today's OpenStreetMap.">
+<link rel="icon" href="assets/logo.png">
+<meta name="theme-color" content="#0d2644">
+<meta property="og:type" content="website">
+<meta property="og:title" content="OpenLion: new maps for your Holden iQ">
+<meta property="og:description" content="A free app that makes your car a new map card from today's OpenStreetMap.">
+<meta property="og:image" content="https://hyprninja.github.io/OpenLion/assets/social.jpg">
+<meta property="og:image:alt" content="A street map with the streets drawn in OpenStreetMap after 2016 in red">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header><div class="bar">
+  <a class="brand" href="#top"><img src="assets/logo.png" alt="">OpenLion</a>
+  <nav><a href="#key">What you get</a><a href="#car">Will it work in my car?</a><a href="#how">How it works</a><a href="#questions">Questions</a><a class="btn" href="#download">Download</a></nav>
+</div></header>
+
+<main id="top">
+<div class="hero">
+  <div class="ref top" aria-hidden="true"></div>
+  <div class="ref side" aria-hidden="true"></div>
+  <div class="map"><svg viewBox="0 0 3000 2000" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Street map of the chosen suburb, with roads drawn in OpenStreetMap after 2016 in red"><g id="sheet"></g></svg></div>
+  <div class="cover">
+    <h1>The streets your Holden has never heard of</h1>
+    <p>Holden stopped updating the iQ's maps in 2016. OpenLion is a free app that makes your car a new map card from today's OpenStreetMap.</p>
+    <div class="actions">
+      <a class="btn" href="https://github.com/hyprninja/OpenLion/releases/download/v2.0.0/OpenLion-2.0.0.msi" data-download="windows">Download for Windows</a>
+      <a class="btn plain" href="https://github.com/hyprninja/OpenLion/releases/download/v2.0.0/OpenLion-2.0.0-mac.dmg" data-download="mac">Download for Mac</a>
+    </div>
+    <p class="small">For the iQ navigation in the VE Commodore Series II. <a href="#car" style="white-space:nowrap">Check your car</a></p>
+  </div>
+  <div class="readout">
+    <p id="count" aria-live="polite"></p>
+    <p class="fine">Those are the red ones. Map © OpenStreetMap contributors, November 2026.</p>
+  </div>
+  <div class="plate"><div class="tabs" id="tabs" role="group" aria-label="Choose a suburb"></div></div>
+</div>
+
+<section class="block"><div class="wrap">
+  <h2>Same spot, same car, new card</h2>
+  <p class="lede">The factory map stops at Worland Road. The OpenLion card shows Cruse Street and every street in the new estate.</p>
+  <div class="pair">
+    <figure><img src="assets/iq-before.jpg" width="1200" height="720" alt="iQ screen with the factory card: an empty block beside Worland Road"><figcaption><b>Factory card</b>Night colours, 150 m scale.</figcaption></figure>
+    <figure><img src="assets/iq-after.jpg" width="1200" height="720" alt="iQ screen with the OpenLion card: Cruse Street and a full estate of streets"><figcaption><b>OpenLion card</b>Day colours, 300 m scale.</figcaption></figure>
+  </div>
+</div></section>
+
+<section class="block tint" id="key"><div class="wrap">
+  <h2>Key to your new map</h2>
+  <p class="lede">The card uses the factory's own map format, so the car reads it like its own. This is what goes on it.</p>
+  <div class="legend">
+    <div><svg viewBox="0 0 84 48" aria-hidden="true"><path d="M4 38C26 38 26 12 80 12" fill="none" stroke="#d4213d" stroke-width="7"/><path d="M34 27v19M56 14v30" stroke="#d4213d" stroke-width="5"/></svg><p><b>Every road in OpenStreetMap</b><span>With one-way streets, turn bans, roundabouts and car ferries, including the one to Tasmania.</span></p></div>
+    <div><svg viewBox="0 0 84 48" aria-hidden="true"><path d="M10 42V20h34" fill="none" stroke="#0d2644" stroke-width="7"/><path d="M42 7l20 13-20 13z" fill="#0d2644"/></svg><p><b>Turn-by-turn guidance</b><span>Spoken and on screen, just like the factory maps.</span></p></div>
+    <div><svg viewBox="0 0 84 48" aria-hidden="true"><circle cx="42" cy="24" r="20" fill="#fff" stroke="#d4213d" stroke-width="5"/><text x="42" y="31" text-anchor="middle" font-family="Archivo,Arial" font-weight="800" font-size="19">80</text></svg><p><b>Speed limits</b><span>Extra official limits for Vic, NSW, WA, ACT, Tas and New Zealand, if you want them.</span></p></div>
+    <div><svg viewBox="0 0 84 48" aria-hidden="true"><rect x="18" y="13" width="40" height="24" fill="#0d2644"/><path d="M58 21l12-6v20l-12-6z" fill="#0d2644"/><circle cx="35" cy="25" r="7" fill="#fff"/></svg><p><b>Speed camera warnings</b><span>Fixed, red-light and point-to-point. Optional.</span></p></div>
+    <div><svg viewBox="0 0 84 48" aria-hidden="true"><path d="M22 6l40 36M62 6L22 42" stroke="#fff" stroke-width="13"/><path d="M22 6l40 36M62 6L22 42" stroke="#14202e" stroke-width="7"/></svg><p><b>School zones and level crossings</b><span>Warnings like the factory maps gave. Optional.</span></p></div>
+    <div><svg viewBox="0 0 84 48" aria-hidden="true"><rect x="14" y="8" width="56" height="32" fill="#fff" stroke="#0d2644" stroke-width="3"/><text x="42" y="32" text-anchor="middle" font-family="Archivo,Arial" font-weight="800" font-size="21">17A</text></svg><p><b>Address search</b><span>By suburb, street and house number, with official address files to fill the gaps.</span></p></div>
+    <div><svg viewBox="0 0 84 48" aria-hidden="true"><rect x="26" y="8" width="22" height="33" fill="#0d2644"/><rect x="30" y="13" width="14" height="9" fill="#fff"/><path d="M48 22h6v13a4 4 0 008 0V18l-7-7" fill="none" stroke="#0d2644" stroke-width="3.5"/></svg><p><b>About 270,000 places</b><span>Fuel, food, hospitals, shops and more.</span></p></div>
+    <div><svg viewBox="0 0 84 48" aria-hidden="true"><path d="M14 24a28 16 0 1152 8" fill="none" stroke="#0d2644" stroke-width="6"/><path d="M76 24L64 42 54 26z" fill="#0d2644"/></svg><p><b>A new edition whenever you like</b><span>OpenStreetMap changes every day. Run OpenLion again for a newer card.</span></p></div>
+  </div>
+</div></section>
+
+<section class="block" id="car"><div class="wrap">
+  <h2>Will it work in my car?</h2>
+  <p class="lede">In a VE Series II, a full-size SD card in the dash means you have the iQ. OpenLion checks your card before it builds anything.</p>
+  <table class="index">
+    <thead><tr><th>Car</th><th>Navigation</th><th>Maps</th><th>OpenLion</th></tr></thead>
+    <tbody>
+      <tr><td>VE Commodore Series II</td><td>Holden iQ, SD card</td><td>MY10, MY12, MY13, MY15 and MY17 cards</td><td class="yes">Yes</td></tr>
+      <tr><td>VY and VZ Commodore</td><td>Siemens VDO, map CD</td><td>In testing</td><td class="soon">Coming soon</td></tr>
+      <tr><td>VE Commodore Series I</td><td>Blaupunkt</td><td>Different format again</td><td class="no">Not yet. <a href="#add">Can you help?</a></td></tr>
+      <tr><td>Other makes and models</td><td>Many kinds</td><td>Each one is different</td><td class="no">Not yet. <a href="#add">Can you help?</a></td></tr>
+    </tbody>
+  </table>
+  <div class="add" id="add">
+    <div>
+      <h3>Help put your car on the list</h3>
+      <p>Four of the five iQ cards OpenLion works with were added because an owner shared a copy of theirs. Any make or model is welcome. Not every system will turn out to be possible, but a disc is where it starts.</p>
+      <div class="actions"><a class="btn" href="https://github.com/hyprninja/OpenLion/issues/new?title=Add+a+car%3A+&amp;body=%2A%2ACar%2A%2A+%28make%2C+model%2C+series+and+year%29%3A%0A%0A%2A%2ANavigation+system%2A%2A+%28maker+and+any+part+number+on+its+label%29%3A%0A%0A%2A%2AWhat+I+have%2A%2A+%28map+disc+or+card%2C+firmware+or+update+disc%2C+and+any+version+printed+on+it%29%3A%0A%0A%2A%2ACould+you+test+a+new+map+in+the+car%3F%2A%2A%0A%0APhotos+of+the+unit%2C+its+label+and+the+disc+help+a+lot.+Drag+them+in+here.%0A%0A_This+page+is+public.+Please+don%27t+attach+copies+of+discs%2C+cards+or+firmware+here.+Say+what+you+have+and+we%27ll+work+out+the+rest._">Offer a disc or firmware</a><a class="btn plain" href="https://github.com/hyprninja/OpenLion/issues/new?title=Question+about+my+car%3A+&amp;body=%2A%2ACar%2A%2A+%28make%2C+model%2C+series+and+year%29%3A%0A%0A%2A%2ANavigation+system%2A%2A+%28maker%2C+and+whether+its+maps+are+on+an+SD+card%2C+CD+or+DVD%29%3A%0A%0A%2A%2AWhat+I%27d+like+help+with%3A%2A%2A%0A%0A_This+page+is+public.+Please+don%27t+attach+copies+of+discs%2C+cards+or+firmware+here.+Say+what+you+have+and+we%27ll+work+out+the+rest._">Ask about my car</a></div>
+      <p class="small">Both open an issue on GitHub, where you'll need a free account. Issues are public, so say what you have but don't attach the disc itself.</p>
+    </div>
+    <div>
+      <h4>What helps most</h4>
+      <ul><li>The original map disc or card</li><li>Firmware or update discs for the navigation unit</li><li>Photos of the unit, its label and the disc</li><li>Someone willing to test a new map in their car</li></ul>
+    </div>
+  </div>
+</div></section>
+
+<section class="block tint" id="how"><div class="wrap">
+  <h2>Directions</h2>
+  <p class="lede">You need your factory card, a blank SD card of 2 to 32 GB, and a Windows PC or an Apple silicon Mac. Allow half an hour to 2 hours, mostly waiting.</p>
+  <ol class="route">
+    <li><h3>Copy your factory card</h3><p>Put it in the computer. OpenLion copies it and checks every file.</p></li>
+    <li><h3>Choose your maps</h3><p>Australia, New Zealand or both, plus cameras, speed limits and a voice.</p></li>
+    <li><h3>Leave it to build</h3><p>OpenLion downloads today's map and builds it on your computer.</p></li>
+    <li><h3>Put the new card in</h3><p>OpenLion writes the blank card and reads it all back. Swap the cards with the car switched off.</p></li>
+  </ol>
+</div></section>
+
+<section class="block"><div class="wrap voices">
+  <div><h2>Pick who gives the directions</h2><p class="lede">Keep the factory voice or choose one of ours. Press play to hear them. For either of ours, set the iQ's language to English (UK).</p></div>
+  <div>
+    <div class="voice"><button class="play" data-voice="elodie" aria-label="Play Elodie"><i></i></button><div><h3>Elodie</h3><p>Warm, relaxed and Australian.</p></div></div>
+    <div class="voice"><button class="play" data-voice="jimbo" aria-label="Play Jimbo, contains swearing"><i></i></button><div><h3>Jimbo</h3><p>An 11/10 bogan. Gets you there, has opinions about it. Contains swearing.</p></div></div>
+  </div>
+</div></section>
+
+<section class="block tint"><div class="wrap next">
+  <div><h2>Next edition: VY and VZ</h2><p class="lede">The older Commodores read their maps from a CD. OpenLion is learning to make those too, and the first disc covering all of Australia is already running in a real car. There's no release date yet.</p></div>
+  <div>
+    <div class="wipe"><img src="assets/vz-before.jpg" alt="Original map CD: open land south of Sayers Road"><img src="assets/vz-after.jpg" alt="OpenLion disc: estates of streets south of Sayers Road"><input type="range" min="0" max="100" value="50" aria-label="Compare the original disc with the OpenLion disc"></div>
+    <div class="ends"><span>Original map CD</span><span>Drag to compare</span><span>OpenLion disc</span></div>
+  </div>
+</div></section>
+
+<section class="block" id="questions"><div class="wrap">
+  <h2>Questions</h2>
+  <details><summary>Can it damage my factory card?</summary><p>OpenLion only reads the factory card. Before it writes anything it checks the target card several ways, and refuses if it's the factory card or holds any navigation maps. If anything isn't right in the car, put your factory card back in.</p></details>
+  <details><summary>Is it legal?</summary><p>OpenLion includes no Holden, GM, Navteq or Continental data. It works only from the card you already own, and builds the new maps from OpenStreetMap and government open data.</p></details>
+  <details><summary>Does live traffic still work?</summary><p>Not on the new card. SUNA, which broadcasts the traffic, is shutting down on 30 June 2027, so it will stop on factory cards too.</p></details>
+  <details><summary>My street is wrong or missing. Can I fix it?</summary><p>Yes. Anyone can edit OpenStreetMap. Fix your street there, and the next card you build will include it.</p></details>
+</div></section>
+
+<section class="block get" id="download"><div class="wrap cols">
+  <div><h2>Make your new card</h2><p class="lede">Free and open source. Version <span id="version">2.0.0</span>.</p>
+    <div class="actions"><a class="btn" href="https://github.com/hyprninja/OpenLion/releases/download/v2.0.0/OpenLion-2.0.0.msi" data-download="windows">Download for Windows</a><a class="btn plain" href="https://github.com/hyprninja/OpenLion/releases/download/v2.0.0/OpenLion-2.0.0-mac.dmg" data-download="mac">Download for Mac</a></div></div>
+  <div><h3>Before you start</h3><ul><li>Windows 10 or 11 (64-bit), or a Mac with Apple silicon and macOS 12 or later.</li><li>8 GB of memory and about 10 GB of free space.</li><li>An internet connection. The maps are about a 1 GB download, plus 1.9 GB if you add official Australian house numbers.</li><li>A blank SD card formatted as FAT32. OpenLion tells you if it isn't.</li><li>Windows and macOS will warn that they don't recognise the app, because it isn't signed yet. On Windows, click More info, then Run anyway. On a Mac, use Open Anyway in Privacy &amp; Security.</li></ul></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <p>OpenLion is unofficial. It isn't made by, affiliated with or endorsed by Holden, General Motors or Continental. You use it at your own risk. Always follow road signs and the road rules over the navigation.</p>
+  <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. <a href="https://github.com/hyprninja/OpenLion#credits">All credits</a> · <a href="https://github.com/hyprninja/OpenLion#thanks">Thanks</a> · <a href="https://github.com/hyprninja/OpenLion">Source code on GitHub</a> · <a href="https://github.com/hyprninja/OpenLion/issues/new/choose">Report a problem</a></p>
+</div></footer>
+
+<script src="assets/maps.js"></script>
+<script src="assets/site.js"></script>
+</body>
+</html>
