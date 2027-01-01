@@ -59,6 +59,9 @@ public sealed class Session
         ? BuildRecord.Key(osm, SpeedZones, Gnaf, Voice?.Pack.Id, RepairMapProgram, SpeedCameras, RoadAlerts)
         : null;
 
+    /// <summary>When the files a build uses were added (<see cref="BuildRecord.AddedKey"/>).</summary>
+    public string? FilesAdded() => Osm is { } osm ? BuildRecord.AddedKey(osm, SpeedZones, Gnaf) : null;
+
     /// <summary>"G-NAF August 2026", or "" when not used.</summary>
     public string DescribeGnaf() => Gnaf is null ? "" :
         OpenLion.Core.Addresses.GnafDownloader.Describe(Gnaf.FileName);

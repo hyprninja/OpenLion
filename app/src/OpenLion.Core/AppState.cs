@@ -64,8 +64,10 @@ public static class AppPaths
 /// (see <see cref="OsmKey"/>).</param>
 /// <param name="FailedDownloads">Official lists the build couldn't download, and what it used instead.</param>
 /// <param name="BuiltBy">The OpenLion version that built it; null for 1.7.0 and earlier.</param>
+/// <param name="FilesAdded">When the files it was built from were added (see <see cref="AddedKey"/>); null if it wasn't kept.</param>
 public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial, string OsmFileName, DateOnly? OsmDate,
-    int Files, long Bytes, DateTime BuiltUtc, bool Partial, string? FailedDownloads = null, string? BuiltBy = null)
+    int Files, long Bytes, DateTime BuiltUtc, bool Partial, string? FailedDownloads = null, string? BuiltBy = null,
+    string? FilesAdded = null)
 {
     /// <summary>What a build is keyed on: the extracts' file names in country order. One
     /// Australian extract gives its plain file name, as OpenLion 1.0 stored it.</summary>
@@ -96,9 +98,18 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
         return key;
     }
 
+    /// <summary>When each download or file of the owner's own was added. A newer file can have the same name as the one
+    /// it replaced, so the names in the key aren't enough.</summary>
+    public static string AddedKey(IEnumerable<OsmExtract> extracts, IEnumerable<Speed.SpeedZoneData> speedZones, Addresses.GnafData? gnaf) =>
+        string.Join("|", [.. extracts.Select(e => $"osm:{e.AddedUtc:O}"),
+            .. speedZones.OrderBy(d => d.Code, StringComparer.Ordinal).Select(d => $"{d.Code}:{d.AddedUtc:O}"),
+            .. gnaf is null ? Array.Empty<string>() : [$"gnaf:{gnaf.AddedUtc:O}"]]);
+
     /// <summary>Still usable: the folder exists and it was built by this version of OpenLion
     /// from this card and extract. Another version may make different maps from the same data.</summary>
-    public bool Matches(FactoryCardRecord? factory, string? osmFileName) =>
+    /// <param name="filesAdded"><see cref="AddedKey"/> of the files there are now.</param>
+    public bool Matches(FactoryCardRecord? factory, string? osmFileName, string? filesAdded = null) =>
+        (FilesAdded is null || filesAdded is null || FilesAdded == filesAdded) &&
         factory is not null && factory.VolumeSerial == FactoryVolumeSerial &&
         string.Equals(osmFileName, OsmFileName, StringComparison.OrdinalIgnoreCase) &&
         BuiltBy == Reports.ErrorReport.AppVersion && Directory.Exists(NavigationPath);
