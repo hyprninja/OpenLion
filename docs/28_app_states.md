@@ -13,6 +13,33 @@ Not machines, on purpose: what a download row shows (nothing yet / latest / newe
 check) is worked out from what's on disk and what the last check found, so it can't get out of step; and
 the engine's build stages are the ordered `STAGES` list in `openlion/make_card.py`.
 
+## maps
+
+Factory Maps: a factory card or map disc in the drives, or a disc image, which the engine checks first (Checking). One find is chosen by itself. Between a card and a disc the owner chooses. Only Chosen lists the steps that follow and lets the wizard go on. NotUsable keeps the reason an image was refused on the page.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Looking
+    Looking --> Checking
+    Looking --> Choosing
+    Looking --> Chosen
+    Checking --> Looking
+    Checking --> Choosing
+    Checking --> Chosen
+    Checking --> NotUsable
+    Choosing --> Looking
+    Choosing --> Checking
+    Choosing --> Chosen
+    Chosen --> Looking
+    Chosen --> Checking
+    Chosen --> Choosing
+    Chosen --> NotUsable
+    NotUsable --> Looking
+    NotUsable --> Checking
+    NotUsable --> Choosing
+    NotUsable --> Chosen
+```
+
 ## activity
 
 The foreground job on a download step (Maps, Speed Limits, House Numbers, Voice): a download, an import, or an immediate problem such as a missing engine. Checking what's online runs alongside it (IsChecking) and is not part of this machine. A stop is not a failure: it shows a neutral notice.

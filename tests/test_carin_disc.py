@@ -96,6 +96,11 @@ class Check(SignedByUs):
         self.assertEqual((disc.edition.disc_id, disc.edition.name, disc.img), (11175, "original (2004)", img))
         self.assertIsNone(disc.warning)
 
+    def test_the_year_is_the_maps(self):
+        img = bytearray(signed_disc())
+        img[img.index(b"carindb") - 33 + 18] = 112          # the date in the directory: years since 1900
+        self.assertEqual(carin_disc.year(img), 2012)
+
     def test_a_raw_image_is_the_same_disc(self):
         disc = carin_disc.look(self.file("NAV_DB.BIN", test_carin_image.raw_image(signed_disc())))
         self.assertEqual(disc.img, signed_disc())

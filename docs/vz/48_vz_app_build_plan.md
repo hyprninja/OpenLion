@@ -147,7 +147,7 @@ The iQ reports are in `docs/`, the disc's in `docs/vz/`. Both have a 29 and a 30
 
 **App, shared logic** (`app/src/OpenLion.Core`): `Engine/EngineRunner.cs`, `Engine/MapBuild.cs`, `Engine/CompatCheck.cs`, `AppState.cs`, `Drives/DriveService.cs` (Windows), `Mac/DriveService.cs`, `Drives/FactoryCards.cs`, `Cards/CardCopier.cs`, `Reports/ErrorReport.cs`.
 
-**App, steps** (`app/src/OpenLion/ViewModels`, used by both windows): `MainViewModel.cs` (a fixed array of ten steps), `Steps.cs`, `Flows.cs` (every state machine), `DrivePoller.cs`, `CopyCardStep.cs`, `GetOsmStep.cs`, `HouseNumbersStep.cs`, `BuildMapsStep.cs`, `WriteCardStep.cs`.
+**App, steps** (`app/src/OpenLion/ViewModels`, used by both windows): `MainViewModel.cs` (the list of steps), `Steps.cs`, `FactoryMapsStep.cs`, `Flows.cs` (every state machine), `DrivePoller.cs`, `CopyCardStep.cs`, `GetOsmStep.cs`, `HouseNumbersStep.cs`, `BuildMapsStep.cs`, `WriteCardStep.cs`.
 
 **Windows:** `app/src/OpenLion/MainWindow.xaml` (Windows), `app/src/OpenLion.Mac/MainWindow.axaml` (Mac).
 
@@ -220,7 +220,8 @@ Small throwaway scripts, not app code. Write up each result in a doc.
 
 | Question | Mac | Windows |
 |---|---|---|
-| Is a disc noticed when it goes in? | A mounted image appears as `/Volumes/NAV_DB`, type `cd9660`, and its map file reads the same as in the image (measured with an image, not a real disc) | `DriveService` leaves out CD drives today. Try adding `DriveType.CDRom` |
+| Is a disc noticed when it goes in? | A mounted image appears as `/Volumes/NAV_DB`, type `cd9660`, and its map file reads the same as in the image (measured with an image, not a real disc) | `MapDiscs` looks for `DriveType.CDRom`, apart from `DriveService`, so that no step that writes a card ever sees a disc. Not tried on Windows |
+| Does a scratched or slow disc hold up the list of cards? | Cards and discs are read in the same look, so it could. Not tried | Same |
 | Can the app copy it block by block without an administrator password? | Try reading `/dev/rdiskN`. If refused, try `/usr/libexec/authopen`, which asks the owner | Try opening `\\.\D:` for reading |
 | Can it burn an image? | Try `hdiutil burn` and `drutil burn` | Try IMAPI2, then `isoburn.exe` |
 | Can it read the burned disc back and compare? | Same method as the copy | Same method as the copy |
@@ -418,6 +419,23 @@ Recognise a disc by its label (`NAV_DB`, set `CARIN`) and a `carindb` file, then
 **Saved state** (`AppState.cs`): add new optional entries for the disc's copy and the disc's build. Don't change the iQ ones. Discs have no useful serial number, so a disc is known by its number and the SHA-256 of its image. Copies go in a new `discs/` folder beside `cards/`.
 
 **Check:** the pictures of every iQ page differ only in the list and the Factory Maps page. An iQ run on the previous version's `state.json` still offers its saved copy and build.
+
+**Done 2 January 2027**, but for what's listed under "Left for Phase 4". Drawn on the Mac before and after, every iQ page is the same to the pixel right of the list, apart from Factory Maps (measured). `AppState.cs` hasn't changed, so an old `state.json` loads as before.
+
+How it came out, where the plan left it open:
+
+- *A disc in a drive* is known by its `carindb` and the number in its `BIBLIOGR`, not its label. Its year is the date of `carindb`. All four genuine discs give the right year that way. A mounted image of a genuine disc shows up in under a second (measured). No real disc drive has been tried, on either system.
+- *Another car's CARiN disc* has the same files, so it would be listed too. The check after the copy refuses it. Hiding it would take a guess at how VDO named the Australian versions we haven't seen.
+- *An image* is checked at once, in under a second for a disc we know and about four seconds for the one tried as unseen. *A disc in a drive* has to be read whole first, which takes minutes, so what the check says about it, the warning and "OpenLion made this disc" included, comes on Copy Disc.
+- *Card and disc together:* a card that was only chosen because it was alone is let go when a disc goes in. One the owner clicked stays chosen. An image the owner picks is chosen whatever else is there.
+- *Changing kind* starts afresh once the owner goes on with the other kind. Until then both kinds' steps are kept, so pulling a card out and putting it back loses nothing.
+- *The report and the log* leave out every file name and keep the check's reason, because people name files after themselves.
+- *An image refused on a second check* (the file changed after it was chosen) is no longer chosen.
+- *The list is only made again when something in it changed.* The page looks every 2 s, and making it again each time took the keyboard out of it.
+- *The reason an image was refused* stays until the owner chooses something, tries another image or leaves the page. A card chosen for them doesn't take it away.
+- *The page scrolls as a whole.* In a small window the list of cards and discs used to be squeezed away to nothing.
+
+**Left for Phase 4**, with the step that makes the copy: "Use This Copy" for a disc, and the entries in `state.json` for the disc's copy and build. Nothing makes either yet, so they couldn't be tried. Until then the disc's steps are only listed (`PlannedStep`), Next is off, and the page says they aren't built yet. **The app can't be released like that.**
 
 ### Phase 4. The VY/VZ steps
 

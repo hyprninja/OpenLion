@@ -158,6 +158,16 @@
             <Setter Property="BorderBrush" Value="{StaticResource Brand}"/>
             <Setter Property="BorderThickness" Value="2"/>
         </Style>
+        <!-- Factory Maps also ticks it -->
+        <Style Selector="ListBox.cards TextBlock.chosen">
+            <Setter Property="IsVisible" Value="False"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="Foreground" Value="{StaticResource Good}"/>
+            <Setter Property="Margin" Value="16,0,0,0"/>
+        </Style>
+        <Style Selector="ListBox.cards ListBoxItem:selected TextBlock.chosen">
+            <Setter Property="IsVisible" Value="True"/>
+        </Style>
         <Style Selector="ListBox.plain">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -270,15 +280,20 @@
             </DockPanel>
         </DataTemplate>
 
-        <!-- Factory card -->
-        <DataTemplate DataType="vm:FactoryCardStep">
-            <DockPanel Margin="0,0,16,0">
-                <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Classes="h1" Text="Insert Your Factory Card"/>
+        <!-- Factory maps: a card, a disc, or a disc image -->
+        <DataTemplate DataType="vm:FactoryMapsStep">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Classes="h1" Text="Insert Your Factory Maps"/>
                     <TextBlock Classes="body">
-                        Lock the card first: slide its switch away from the gold contacts. Then put it in your Mac's SD card slot
-                        or card reader, and it will show up here.
+                        <Bold>Holden iQ:</Bold> lock the factory card first: slide its switch away from the gold contacts. Then put it
+                        in your Mac's SD card slot or card reader.
                     </TextBlock>
+                    <TextBlock Classes="body">
+                        <Bold>VY or VZ Commodore:</Bold> put the factory map disc in a disc drive, or choose an image of it.
+                    </TextBlock>
+                    <Button Content="Choose a Disc Image…" Command="{Binding ChooseImageCommand}" Margin="0,2,0,14"/>
+
                     <Border Classes="card good" IsVisible="{Binding HasSavedCopy}">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Classes="accent" Content="Use This Copy" Command="{Binding UseSavedCopyCommand}"
@@ -290,29 +305,63 @@
                             </StackPanel>
                         </DockPanel>
                     </Border>
-                    <Border Classes="card info" IsVisible="{Binding NoneFound}">
-                        <TextBlock Classes="wrap muted" Text="Waiting for a factory card…"/>
+                    <Border Classes="card info" IsVisible="{Binding IsChecking}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong" Text="Checking the disc image…"/>
+                            <ProgressBar IsIndeterminate="{Binding IsChecking}" Margin="0,0,0,10" AutomationProperties.Name="Checking the disc image"/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card bad" IsVisible="{Binding HasProblem}">
+                        <StackPanel>
+                            <TextBlock Classes="wrap strong" Text="{Binding RefusedImage}"/>
+                            <TextBlock Classes="wrap strong bad" Text="{Binding Problem}"/>
+                            <StackPanel IsVisible="{Binding CanReport}" Margin="0,10,0,0">
+                                <WrapPanel>
+                                    <Button Classes="accent" Content="Save a Report" Command="{Binding SaveReportCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                </WrapPanel>
+                                <TextBlock Classes="body" Text="{Binding ReportNote}" IsVisible="{Binding HasReportNote}"/>
+                                <TextBlock Classes="wrap small muted">
+                                    Drag the report's zip into the issue. It holds no map data, only what went wrong. GitHub issues are
+                                    public, so you can open the zip and check it first.
+                                </TextBlock>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card info" IsVisible="{Binding IsWaiting}">
+                        <TextBlock Classes="wrap muted" Text="Waiting for a factory card or map disc…"/>
                     </Border>
                     <Border Classes="card warn" IsVisible="{Binding HasLeftOut}">
                         <TextBlock Classes="wrap" Text="{Binding LeftOutNote}"/>
                     </Border>
+                    <Border Classes="card warn" IsVisible="{Binding HasWarning}">
+                        <StackPanel>
+                            <TextBlock Classes="body" Text="{Binding Warning}"/>
+                            <Button Content="Open GitHub Issues" Command="{Binding OpenIssuesCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <ListBox Classes="cards" ItemsSource="{Binding Candidates}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="vm:FactoryCandidate">
+                                <Border Classes="card">
+                                    <DockPanel>
+                                        <TextBlock Classes="chosen" DockPanel.Dock="Right" Text="✓"/>
+                                        <StackPanel>
+                                            <TextBlock Classes="wrap strong" Text="{Binding Heading}"/>
+                                            <TextBlock Classes="wrap" Text="{Binding Version}"/>
+                                            <TextBlock Classes="wrap muted" Text="{Binding Details}" IsVisible="{Binding Details, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                            <TextBlock Classes="wrap" Text="{Binding Hint}" Margin="0,6,0,0"
+                                                       IsVisible="{Binding Hint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                 </StackPanel>
-                <ListBox Classes="cards" ItemsSource="{Binding Candidates}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="vm:FactoryCandidate">
-                            <Border Classes="card">
-                                <StackPanel>
-                                    <TextBlock Classes="wrap strong" Text="{Binding Heading}"/>
-                                    <TextBlock Classes="wrap" Text="{Binding Version}"/>
-                                    <TextBlock Classes="wrap muted" Text="{Binding Databases}"/>
-                                    <TextBlock Classes="wrap" Text="{Binding LockHint}" Margin="0,6,0,0"/>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </DockPanel>
+            </ScrollViewer>
         </DataTemplate>
 
         <!-- Copy + map format check -->

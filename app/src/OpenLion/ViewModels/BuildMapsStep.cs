@@ -294,7 +294,7 @@ public sealed class BuildMapsStep : StepViewModel
         if (_session.FactoryRecord is null)
         {
             // A build is tied to the factory card it came from; without one the write step would refuse it.
-            Warning = "There's no checked copy of your factory card in this session. Go back to Factory Card and " +
+            Warning = "There's no checked copy of your factory card in this session. Go back to Factory Maps and " +
                       $"copy it, or choose the copy already on this {Os.Computer}.";
             AppLog.Write("build: not started, no factory card record");
             return;

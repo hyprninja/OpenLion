@@ -19,6 +19,17 @@ public static class Flows
         (ActivityState.Failed, [ActivityState.Idle, ActivityState.Working]),
         (ActivityState.Stopped, [ActivityState.Idle, ActivityState.Working, ActivityState.Failed]));
 
+    public static readonly StateFlow<MapsPhase> Maps = new("maps",
+        "Factory Maps: a factory card or map disc in the drives, or a disc image, which the engine checks first " +
+        "(Checking). One find is chosen by itself. Between a card and a disc the owner chooses. Only Chosen lists the " +
+        "steps that follow and lets the wizard go on. NotUsable keeps the reason an image was refused on the page.",
+        MapsPhase.Looking,
+        (MapsPhase.Looking, [MapsPhase.Checking, MapsPhase.Choosing, MapsPhase.Chosen]),
+        (MapsPhase.Checking, [MapsPhase.Looking, MapsPhase.Choosing, MapsPhase.Chosen, MapsPhase.NotUsable]),
+        (MapsPhase.Choosing, [MapsPhase.Looking, MapsPhase.Checking, MapsPhase.Chosen]),
+        (MapsPhase.Chosen, [MapsPhase.Looking, MapsPhase.Checking, MapsPhase.Choosing, MapsPhase.NotUsable]),
+        (MapsPhase.NotUsable, [MapsPhase.Looking, MapsPhase.Checking, MapsPhase.Choosing, MapsPhase.Chosen]));
+
     public static readonly StateFlow<CopyPhase> Copy = new("copy",
         "Copy Card: copy the factory card and check every file, then check OpenLion can re-create its map " +
         "tables byte for byte. Only Verified lets the wizard go on.",
@@ -59,5 +70,5 @@ public static class Flows
         (EjectPhase.Failed, [EjectPhase.Ejecting, EjectPhase.None]),
         (EjectPhase.Ejected, [EjectPhase.None]));
 
-    public static IReadOnlyList<IStateFlow> All => [Activity, Copy, Build, Write, Eject];
+    public static IReadOnlyList<IStateFlow> All => [Maps, Activity, Copy, Build, Write, Eject];
 }

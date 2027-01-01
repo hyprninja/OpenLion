@@ -40,11 +40,14 @@ namespace OpenLion.Core.Tests
 {
     static class TestSetup
     {
-        /// <summary>Tests never touch the real working folder (or its app.log): everything goes to a temp folder.</summary>
+        /// <summary>Tests never touch the real working folder (or its app.log) or the Desktop: everything goes to a temp folder.</summary>
 #pragma warning disable CA2255 // a module initializer is exactly right for a test assembly
         [ModuleInitializer]
 #pragma warning restore CA2255
-        internal static void UseTempWorkingFolder() =>
+        internal static void UseTempWorkingFolder()
+        {
             AppPaths.Root = Path.Combine(Path.GetTempPath(), $"openlion-tests-{Environment.ProcessId}");
+            Reports.ErrorReport.DefaultFolder = Path.Combine(AppPaths.Root, "reports");
+        }
     }
 }

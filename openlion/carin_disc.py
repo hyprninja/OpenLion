@@ -12,7 +12,7 @@ the map that a build replaces holds nothing the builder doesn't make.
 
 With --json, the last line printed is one JSON object:
   {"event": "result", "ok": true, "name": ..., "disc_id": n, "map_release": n, "software_release": n,
-   "warning": for the owner to read, or null, "sha256": of the plain ISO, "bytes": n}
+   "year": of its map, "warning": for the owner to read, or null, "sha256": of the plain ISO, "bytes": n}
   {"event": "result", "ok": false, "reason": "not_a_map_disc" / "unknown_layout" / "ours" / "damaged" / "failed",
    "error": for the owner to read, "detail": for a report, and disc_id etc. when the disc says them}
 No map content is in either, so both are safe to attach to a public report.
@@ -87,6 +87,11 @@ def sha256(content):
 def fingerprint(img):
     """SHA-256 of a disc up to the end of its last file. How much blank follows depends on the drive that copied it."""
     return sha256(memoryview(img)[:max(f.lba * carin.SECTOR + f.size for f in carin.iso_files(img))])
+
+
+def year(img):
+    """The year a disc's map was made: that of its file, which a directory gives as the years since 1900."""
+    return 1900 + img[next(f.record for f in carin.iso_files(img) if f.path == MAP_FILE) + 18]
 
 
 def look(path):
@@ -249,7 +254,7 @@ def main(argv=None):
         if a.save:
             clear_the_way(a.save, a.image)
             save_new(a.save, disc.img)
-        said = {"ok": True, **_about(disc.edition), "warning": disc.warning, "sha256": disc.sha256, "bytes": len(disc.img)}
+        said = {"ok": True, **_about(disc.edition), "year": year(disc.img), "warning": disc.warning, "sha256": disc.sha256, "bytes": len(disc.img)}
     except NotUsable as e:
         said = {"ok": False, "reason": e.reason, "error": str(e), "detail": e.detail, **(_about(e.edition) if e.edition else {})}
     except Exception as e:

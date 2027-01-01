@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.IO;
 using OpenLion.Core;
 using OpenLion.Core.Cards;
@@ -6,10 +5,10 @@ using OpenLion.Core.Drives;
 
 namespace OpenLion.ViewModels;
 
-/// <summary>State shared between wizard steps.</summary>
+/// <summary>State shared between the steps for a factory card.</summary>
 public sealed class Session
 {
-    public AppState State { get; } = AppState.Load();
+    public AppState State { get; }
     public DriveSnapshot? FactoryDrive { get; set; }
     public NavigationCard? FactoryCard { get; set; }
 
@@ -70,8 +69,9 @@ public sealed class Session
     /// <summary>Reads the drives connected right now.</summary>
     public Func<List<DriveSnapshot>> ReadDrives { get; }
 
-    public Session(Func<List<DriveSnapshot>>? readDrives = null)
+    public Session(Func<List<DriveSnapshot>>? readDrives = null, AppState? state = null)
     {
+        State = state ?? AppState.Load();
         ReadDrives = readDrives ?? DriveService.GetDrives;
         FactoryRecord = State.UsableFactoryCopy();
     }
@@ -123,113 +123,10 @@ public sealed class WelcomeStep() : StepViewModel("Welcome")
     public override string NextHint => "Tick the box to continue.";
 }
 
-public sealed record FactoryCandidate(DriveSnapshot Drive, NavigationCard? Card)
+/// <summary>A step for map discs that isn't built yet: it's in the list, but there's no way to it.</summary>
+public sealed class PlannedStep(string title) : StepViewModel(title)
 {
-    public string Heading => Drive.ToString();
-    public string Version => Card?.DisplayName ?? "Navigation folder found, but the card's version file is missing";
-    public string Databases => Card is null ? "" :
-        string.Join(Environment.NewLine, Card.Databases.Select(d =>
-            $"{d.Folder}: {d.Name}, {d.Area}{(d.FolderExists ? "" : " (folder missing)")}"));
-    public string LockHint => Drive.IsReadOnly
-        ? $"Write-protected. Good: {Os.Name} can't change this card."
-        : Os.IsMac
-            ? "Not write-protected. OpenLion mounts it read-only before copying, but macOS may already have put hidden " +
-              "index folders on it. For extra safety, eject it, slide its lock switch away from the gold contacts, and put it back."
-            : "Not write-protected. For extra safety, take the card out, slide its lock switch away from the gold contacts, and put it back.";
-}
-
-public sealed class FactoryCardStep : StepViewModel
-{
-    readonly Session _session;
-    readonly DrivePoller _poller;
-    FactoryCandidate? _selected;
-
-    public ObservableCollection<FactoryCandidate> Candidates { get; } = [];
-    public FactoryCandidate? Selected
-    {
-        get => _selected;
-        set { if (Set(ref _selected, value)) { Raise(nameof(CanGoNext)); UpdateHasSource(); } }
-    }
-    /// <summary>There are maps to work from, a card or the copy from an earlier run, so the steps for them can be listed.</summary>
-    public bool HasSource { get => _hasSource; private set => Set(ref _hasSource, value); }
-    bool _hasSource, _usesSavedCopy, _refreshing;
-    public bool NoneFound => Candidates.Count == 0;
-    public override bool CanGoNext => Selected is not null;
-    public override string NextHint => NoneFound ? "Insert your factory card to continue." : "Choose your factory card to continue.";
-
-    /// <summary>Why an inserted card isn't in the list: OpenLion wrote it, or macOS won't let OpenLion
-    /// read it ("" when there are none).</summary>
-    public string LeftOutNote { get => _leftOutNote; private set { if (Set(ref _leftOutNote, value)) Raise(nameof(HasLeftOut)); } }
-    public bool HasLeftOut => LeftOutNote.Length > 0;
-    string _leftOutNote = "";
-
-    public FactoryCardStep(Session session) : base("Factory Card")
-    {
-        _session = session;
-        _poller = new DrivePoller(session.ReadDrives);
-        _poller.Updated += Refresh;
-        UseSavedCopyCommand = new RelayCommand(() =>
-        {
-            _session.UseSavedFactoryCopy();
-            _usesSavedCopy = true;
-            UpdateHasSource();
-            SkipCopyRequested?.Invoke();
-        }, () => HasSavedCopy);
-    }
-
-    /// <summary>Raised when the user picks the copy made in an earlier run: go straight to the Maps step.</summary>
-    public event Action? SkipCopyRequested;
-    public System.Windows.Input.ICommand UseSavedCopyCommand { get; }
-
-    /// <summary>A verified copy of a factory card from an earlier run is still on this PC, made by
-    /// OpenLion 1.3 or later (older copies left out the card's config/ and other root folders).</summary>
-    public bool HasSavedCopy => _session.State.UsableFactoryCopy() is not null;
-    public string SavedCopyText => _session.State.Factory is { } f
-        ? $"{CardNames.Display(f.CardVersion) ?? "Factory card"}{(f.Label.Length > 0 ? $" (label {f.Label})" : "")}, {f.TotalBytes / 1e9:N1} GB card, copied and checked."
-        : "";
-
-    void Refresh(IReadOnlyList<DriveSnapshot> drives)
-    {
-        var (factory, openLion) = FactoryCards.Split(drives, _session.State.WrittenByOpenLion);
-        var found = factory.Select(d => new FactoryCandidate(d, SafeRead(d.Root))).ToList();
-        LeftOutNote = string.Join(" ", new[] { FactoryCards.OpenLionNote(openLion), FactoryCards.NoAccessNote(drives) }
-            .Where(n => n.Length > 0));
-        var keep = Selected?.Drive.VolumeGuidPath;
-        _refreshing = true;             // emptying the list deselects the card for a moment
-        Candidates.Clear();
-        foreach (var c in found)
-            Candidates.Add(c);
-        Selected = found.FirstOrDefault(c => c.Drive.VolumeGuidPath == keep) ?? (found.Count == 1 ? found[0] : null);
-        _refreshing = false;
-        UpdateHasSource();
-        Raise(nameof(NoneFound));
-    }
-
-    void UpdateHasSource()
-    {
-        if (!_refreshing)
-            HasSource = Selected is not null || _usesSavedCopy;
-    }
-
-    static NavigationCard? SafeRead(string root)
-    {
-        try { return NavigationCard.TryRead(root); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-    }
-
-    public override void OnEnter()
-    {
-        _usesSavedCopy = false;
-        UpdateHasSource();
-        _poller.Start();
-    }
-
-    public override void OnLeave()
-    {
-        _poller.Stop();
-        _session.FactoryDrive = Selected?.Drive;
-        _session.FactoryCard = Selected?.Card;
-    }
+    public override bool CanGoNext => false;
 }
 
 public sealed record TargetCandidate(GuardResult Guard, bool WrittenByOpenLion)

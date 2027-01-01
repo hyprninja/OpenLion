@@ -1,5 +1,5 @@
 name: Card not supported / app error
-description: OpenLion couldn't use your factory card, or a step in the app failed. Attach the report zip the app saved.
+description: OpenLion couldn't use your factory card or map disc, or a step in the app failed. Attach the report zip the app saved.
 title: "Card report: "
 labels: ["card-report"]
 body:
@@ -26,6 +26,7 @@ body:
     attributes:
       label: Which step failed?
       options:
+        - Factory Maps (a map disc or an image of one)
         - Copy Card (including the map format check)
         - Maps, Speed Limits, House Numbers or Voice (a download)
         - Build Maps

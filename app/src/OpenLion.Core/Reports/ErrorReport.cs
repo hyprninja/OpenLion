@@ -31,7 +31,8 @@ public sealed record ReportInput
 /// </summary>
 public static partial class ErrorReport
 {
-    public const string IssueUrl = "https://github.com/hyprninja/OpenLion/issues/new?template=card_report.yml";
+    public const string IssuesUrl = "https://github.com/hyprninja/OpenLion/issues";
+    public const string IssueUrl = IssuesUrl + "/new?template=card_report.yml";
 
     /// <summary>Small text files describing the card's version and layout. Nothing else from the
     /// card goes into a report.</summary>
@@ -47,7 +48,7 @@ public static partial class ErrorReport
     public static string AppVersion =>
         typeof(ErrorReport).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
 
-    public static string DefaultFolder => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    public static string DefaultFolder { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
     /// <returns>Path of the written zip.</returns>
     public static string Write(ReportInput input, string? folder = null)

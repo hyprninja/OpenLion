@@ -33,7 +33,7 @@ public sealed class MainWindowTests
         {
             window.Show();
             var wizard = (MainViewModel)window.DataContext;
-            InsertCard(wizard.Steps.OfType<FactoryCardStep>().Single());
+            InsertCard(wizard.Steps.OfType<FactoryMapsStep>().Single());
             var steps = wizard.Steps;
             AddTargets(steps.OfType<WriteCardStep>().Single());
             var page = ((DockPanel)window.Content).Children.OfType<ContentControl>().Single();
@@ -63,10 +63,11 @@ public sealed class MainWindowTests
         TotalBytes = 3_900_000_000,
     };
 
-    /// <summary>A factory card, chosen, so that the list has the steps for it.</summary>
-    static void InsertCard(FactoryCardStep step)
+    /// <summary>A factory card, chosen, so that the list has the steps for it. And a disc beside it.</summary>
+    static void InsertCard(FactoryMapsStep step)
     {
-        step.Candidates.Add(new FactoryCandidate(Card, null));
+        step.Candidates.Add(new CardCandidate(Card, null));
+        step.Candidates.Add(new DiscCandidate(@"D:\", IsImage: false, Number: 21373, Year: 2012));
         step.Selected = step.Candidates[0];
     }
 

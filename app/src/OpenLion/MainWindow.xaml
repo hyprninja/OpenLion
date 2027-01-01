@@ -190,6 +190,25 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <!-- Factory Maps also ticks the chosen one -->
+        <Style x:Key="ChosenTick" TargetType="TextBlock">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="Foreground" Value="{StaticResource Good}"/>
+            <Setter Property="Margin" Value="16,0,0,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="WrapUnlessEmpty" TargetType="TextBlock" BasedOn="{StaticResource Wrap}">
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="CountryList" TargetType="ListBox">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -358,15 +377,21 @@
             </DockPanel>
         </DataTemplate>
 
-        <!-- Factory card -->
-        <DataTemplate DataType="{x:Type vm:FactoryCardStep}">
-            <DockPanel Margin="0,0,16,0">
-                <StackPanel DockPanel.Dock="Top">
-                    <TextBlock Style="{StaticResource H1}" Text="Insert Your Factory Card"/>
+        <!-- Factory maps: a card, a disc, or a disc image -->
+        <DataTemplate DataType="{x:Type vm:FactoryMapsStep}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource H1}" Text="Insert Your Factory Maps"/>
                     <TextBlock Style="{StaticResource Body}">
-                        Lock the card first: slide its switch away from the gold contacts. Then put it in the card reader, and
-                        it will show up here.
+                        <Bold>Holden iQ:</Bold> lock the factory card first: slide its switch away from the gold contacts. Then put it
+                        in the card reader.
                     </TextBlock>
+                    <TextBlock Style="{StaticResource Body}">
+                        <Bold>VY or VZ Commodore:</Bold> put the factory map disc in a disc drive, or choose an image of it.
+                    </TextBlock>
+                    <Button Content="Choose a Disc Image…" Command="{Binding ChooseImageCommand}" HorizontalAlignment="Left"
+                            Margin="0,2,0,14"/>
+
                     <Border Style="{StaticResource CardGood}"
                             Visibility="{Binding HasSavedCopy, Converter={StaticResource BoolToVis}}">
                         <DockPanel>
@@ -382,33 +407,80 @@
                         </DockPanel>
                     </Border>
                     <Border Style="{StaticResource CardInfo}"
-                            Visibility="{Binding NoneFound, Converter={StaticResource BoolToVis}}">
+                            Visibility="{Binding IsChecking, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
+                                       Text="Checking the disc image…"/>
+                            <ProgressBar IsIndeterminate="{Binding IsChecking}" Margin="0,0,0,10"
+                                         AutomationProperties.Name="Checking the disc image"/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBad}"
+                            Visibility="{Binding HasProblem, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Text="{Binding RefusedImage}"/>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Foreground="{StaticResource Bad}"
+                                       Text="{Binding Problem}"/>
+                            <StackPanel Visibility="{Binding CanReport, Converter={StaticResource BoolToVis}}" Margin="0,10,0,0">
+                                <WrapPanel>
+                                    <Button Style="{StaticResource Primary}" Content="Save a Report"
+                                            Command="{Binding SaveReportCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource Body}" Text="{Binding ReportNote}"
+                                           Visibility="{Binding HasReportNote, Converter={StaticResource BoolToVis}}"/>
+                                <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}">
+                                    Drag the report's zip into the issue. It holds no map data, only what went wrong. GitHub issues are
+                                    public, so you can open the zip and check it first.
+                                </TextBlock>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardInfo}"
+                            Visibility="{Binding IsWaiting, Converter={StaticResource BoolToVis}}">
                         <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
-                                   Text="Waiting for a factory card…"/>
+                                   Text="Waiting for a factory card or map disc…"/>
                     </Border>
                     <Border Style="{StaticResource CardWarn}"
                             Visibility="{Binding HasLeftOut, Converter={StaticResource BoolToVis}}">
                         <TextBlock Style="{StaticResource Wrap}" Text="{Binding LeftOutNote}"/>
                     </Border>
+                    <Border Style="{StaticResource CardWarn}"
+                            Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" Text="{Binding Warning}"/>
+                            <Button Content="Open GitHub Issues" Command="{Binding OpenIssuesCommand}" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </Border>
+                    <ListBox Style="{StaticResource CardList}" ItemsSource="{Binding Candidates}"
+                             SelectedItem="{Binding Selected, Mode=TwoWay}">
+                        <ListBox.Template>
+                            <!-- no scrolling of its own, or the mouse wheel would stop over it -->
+                            <ControlTemplate TargetType="ListBox">
+                                <ItemsPresenter/>
+                            </ControlTemplate>
+                        </ListBox.Template>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:FactoryCandidate}">
+                                <Border Style="{StaticResource CardChoice}">
+                                    <DockPanel>
+                                        <TextBlock Style="{StaticResource ChosenTick}" DockPanel.Dock="Right" Text="✓"/>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
+                                                       Text="{Binding Heading}"/>
+                                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding Version}"/>
+                                            <TextBlock Style="{StaticResource WrapUnlessEmpty}" Foreground="{StaticResource Muted}"
+                                                       Text="{Binding Details}"/>
+                                            <TextBlock Style="{StaticResource WrapUnlessEmpty}" Text="{Binding Hint}" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                 </StackPanel>
-                <ListBox Style="{StaticResource CardList}" ItemsSource="{Binding Candidates}"
-                         SelectedItem="{Binding Selected, Mode=TwoWay}">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:FactoryCandidate}">
-                            <Border Style="{StaticResource CardChoice}">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
-                                               Text="{Binding Heading}"/>
-                                    <TextBlock Style="{StaticResource Wrap}" Text="{Binding Version}"/>
-                                    <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
-                                               Text="{Binding Databases}"/>
-                                    <TextBlock Style="{StaticResource Wrap}" Text="{Binding LockHint}" Margin="0,6,0,0"/>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-            </DockPanel>
+            </ScrollViewer>
         </DataTemplate>
 
         <!-- Copy + map format check -->
