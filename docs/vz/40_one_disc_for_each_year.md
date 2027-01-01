@@ -34,8 +34,10 @@ Two fields are written as 0:
 
 - The last two bytes of a release 34 street record: the number of the street's suburb within a city's list. It is 0 on the genuine discs wherever
   the street has no suburb beside it, and on ours that is every list for one place.
-- The last four bytes of a place record on V14 and V19: the offset and length of a short run of bytes in the same block. It reads as a list of
-  small numbers, perhaps neighbouring suburbs (a guess). Every place on V12 has none, nor have 504 on V14 and 874 on V19.
+- The last four bytes of a place record on V14 and V19: the offset and length of a short run of bytes in the same block. It is the list of
+  suburb numbers the place's streets can have: a count, that many single bytes, then two-byte numbers from 255 up. Without one, no street of that
+  place can be chosen (found 1 January 2027 in a V19 unit). Every place on V12 has none, nor have 504 on V14 and 874 on V19, which have no
+  streets. A switch in the root says whether the unit looks at it: on for V14 and V19, off for 2004 and V12.
 
 The signed blocks at the front settle more: where the place index and the nationwide lists are, and how many entries they have
 ([doc 43](43_what_the_discs_signature_covers.md)). V19's New Zealand stays as it is ([doc 44](44_keeping_new_zealand.md)).
