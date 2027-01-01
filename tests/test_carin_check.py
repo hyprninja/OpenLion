@@ -89,6 +89,27 @@ class Structure(unittest.TestCase):
         self.assertEqual(carin_check.problems(ours, factory_db=ours), {})
         self.assertEqual(carin_check.problems(ours, factory_db=database()), {"trie_leaf_target_bad": 1})
 
+    def test_a_place_whose_streets_cannot_be_chosen(self):
+        """On a disc where a place lists the suburbs of its streets, one of its streets has to be in one of them."""
+        street_in = lambda number: struct.pack(">HHHH", 0, 0, 0, number)
+        for listed, suburbs, street, found in ((True, b"\1\0", 0, 0), (True, b"", 0, 1), (True, b"\1\7", 0, 1), (True, b"\2\3\7", 7, 0),
+                                               (True, b"\0\1\x2c", 300, 0), (True, b"\1\x2c", 300, 1), (False, b"", 0, 0)):
+            layout = dataclasses.replace(LAYOUT, header=0x30, place_size=24, street_size=8, numbers_apart=True, suburbs_listed=listed)
+            streets, places = bytearray(PAGE - 8), bytearray(PAGE - 8)
+            words(streets, 8, 0x30, 1, 0x38, 1)
+            words(streets, 0x30, 0, 2, 0, 0x38)
+            streets[0x38 - 8:0x38] = street_in(street)
+            words(places, 8, 0x30, 1, 0x38, 1)
+            words(places, 0x38, INDEX | 1, form="I")
+            words(places, 0x3C, 12, 1)
+            words(places, 0x38 + 20, 0x60, len(suburbs))
+            places[0x60 - 8:0x60 - 8 + len(suburbs)] = suburbs
+            db = bytearray(database(offset=0x30))
+            db[STREETS:] = test_carin.unit(STREETS, 0x0E, bytes(streets)) + test_carin.unit(STREETS + PAGE, 0x0C, bytes(places))
+            with self.subTest((listed, suburbs, street)), mock.patch.object(carin_layout.Layout, "of", return_value=layout):
+                self.assertEqual(carin_check.problems(bytes(db))["place_without_streets_to_choose"], found)
+                self.assertFalse(carin_check.problems(bytes(db), bytes(db)))        # VDO's own leftovers
+
     def test_a_layer_that_is_no_grid(self):
         db = bytearray(database())
         struct.pack_into(">I", db, LAYOUT.layers, TILE | 2)

@@ -10,6 +10,7 @@ Reads only. Exit status 1 when something is wrong. Checks, per table:
   grids 0x08/0x09  offset and address sections inside the unit, a cell a whole number
                    of its sub-squares across (docs/vz/41)
   search 0x0A-0x11 sections on 4-byte boundaries, leaf offsets inside their target units
+  places 0x0C      one of a place's streets, at least, is in a suburb it lists, on discs with such lists
   places 0x06      every place is of a kind that the root lists
   traffic 0x17     a place points at a street tile that is there, or at none (docs/vz/41)
   root   0x07      all 12 layer entries resolve to 0x08 units
@@ -17,10 +18,11 @@ In-tile references are absolute byte offsets into the tile (not indices). Node
 references may legitimately point into s5 (interior nodes) or s6 (edge nodes).
 
 VDO's own V14 has one problem, so a disc is held to these only when we built it. With the factory
-disc given, an index block that is still VDO's own may lead nowhere: three on V19 have entries for
-the old Australia, which nothing leads to (docs/vz/44).
+disc given, a block of an index or of places that is still VDO's own may lead nowhere: some on V19
+have entries for the old Australia, which nothing leads to (docs/vz/44).
 """
 import collections
+import functools
 import os
 import struct
 import sys
@@ -32,11 +34,10 @@ from openlion.carin_tile import ORDER  # noqa: E402
 
 STREETS = 0x00
 TILES = {STREETS, 0x01, 0x02, 0x03}
-GRID, CELL, ROOT, PLACES, STREET_INDEX, STREET_LIST, TRAFFIC = 0x08, 0x09, 0x07, 0x06, 0x0F, 0x0E, 0x17
-SEARCH = {0x0A, 0x0C, STREET_LIST, 0x10}
+GRID, CELL, ROOT, PLACES, STREET_INDEX, STREET_LIST, TOWNS, TRAFFIC = 0x08, 0x09, 0x07, 0x06, 0x0F, 0x0E, 0x0C, 0x17
+SEARCH = {0x0A, TOWNS, STREET_LIST, 0x10}
 STREET_ROAD, MAIN_ROAD = 32, 26         # bytes of a road's record
 STREET_SPAN, MAIN_SPAN = 0x6000, 0xC000     # a node's place in its tile is below this
-LAYERS = 12
 
 
 def problems(db, factory_db=None, only=None):
@@ -45,12 +46,21 @@ def problems(db, factory_db=None, only=None):
     return _Database(db, factory_db).problems(only)
 
 
+def suburb_numbers(listed):
+    """A place's list: how many numbers below 255 there are, those, a byte each, then the others, two bytes each."""
+    if not listed:
+        return set()
+    single = 1 + listed[0]
+    return {*listed[1:single], *struct.unpack(f">{(len(listed) - single) // 2}H", listed[single:])}
+
+
 class _Database:
     def __init__(self, db, factory_db):
         self.db, self.factory_db = db, factory_db
         self.by = {u.off: u for u in carin.units(db)}
         self.layout = carin_layout.Layout.of(db)
         self.out = collections.Counter()
+        self.decoded = functools.lru_cache(maxsize=64)(lambda address: carin.decode(db, self.by[address]))
 
     def to(self, unit_id):
         """The block an address leads to, or None."""
@@ -67,7 +77,7 @@ class _Database:
 
     def _root(self):
         root = carin.decode(self.db, self.by[self.layout.root])
-        for entry in range(LAYERS):
+        for entry in range(carin_layout.LAYERS):
             grid, = struct.unpack_from(">I", root, self.layout.layers + self.layout.layer_size * entry)
             if grid and (self.to(grid) is None or self.to(grid).table != GRID):
                 self.out["root_entry_not_grid"] += 1
@@ -97,11 +107,43 @@ class _Database:
                 if tile and (to is None or to.table != STREETS or to.pages != tile & 0xFF):
                     self.out["traffic_place_not_on_a_street_tile"] += 1
 
-    def _search(self, _u, b):
+    def _search(self, u, b):
         for k in range((self.layout.header - 16) // 4):         # the header ends with the next and previous unit
             start, count = struct.unpack_from(">HH", b, 8 + 4 * k)
             if count and (start % 4 or start > len(b)):
                 self.out["search_section_misplaced"] += 1
+        if u.table == TOWNS and self.layout.suburbs_listed and not self._still_the_factorys(u):
+            self._towns(b)
+
+    def _towns(self, b):
+        start, count = struct.unpack_from(">HH", b, 12)
+        for k in range(count):
+            at = start + self.layout.place_size * k
+            index, offset, entries = struct.unpack_from(">IHH", b, at)
+            lists, size = struct.unpack_from(">HH", b, at + 20)
+            if entries and not self._has_street_in(suburb_numbers(b[lists:lists + size]), index, offset, entries):
+                self.out["place_without_streets_to_choose"] += 1
+
+    def _has_street_in(self, suburbs, index, offset, entries):
+        """Whether any street in this slice of an index has one of these suburb numbers, or is packed in a way we can't read."""
+        if not suburbs or self.to(index) is None:
+            return False
+        raw = self.decoded(index >> 8 << 8)
+        for k in range(entries):
+            target, _letter, leaf, at, many = struct.unpack_from(">IBBHH", raw, offset + 12 * k)
+            to = self.to(target)
+            if not leaf:
+                if self._has_street_in(suburbs, target, at, many):
+                    return True
+            elif to is not None:
+                if to.codec == carin.CODEC_E:
+                    return True
+                streets = self.decoded(to.off)
+                for name in range(at, at + 8 * many, 8):
+                    record, = struct.unpack_from(">H", streets, name + 6)
+                    if struct.unpack_from(">H", streets, record + self.layout.street_size - 2)[0] in suburbs:
+                        return True
+        return False
 
     def _places(self, _u, b):
         start, count = struct.unpack_from(">HH", b, 8)

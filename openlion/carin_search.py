@@ -12,7 +12,8 @@
                     4 x u16 house numbers, u32 tile, u16 first road, u16 road count)
 
 That is the 2004 disc. Later years have longer headers and records, and from 2007 on the runs of
-0x0E are in a table of their own, 0x29 (carin_layout, doc 40).
+0x0E are in a table of their own, 0x29 (carin_layout, doc 40). From then on a place also lists which
+suburbs its streets are in, by a number that each street has too, and the unit offers no others.
 
 Place record 0 of the first 0x0C unit is ' *': every street in the country, named
 "street, suburb". POIs are not rebuilt, so every POI link is empty.
@@ -33,6 +34,7 @@ MAX_PLACE_LEAF = 309        # the factory's longest run of places under one entr
 PLACE_LEAF_BYTES = 30000    # ... and what still fits in one unit
 # entries per trie unit: 32 KB for streets (0x0F), 24 KB for POIs (0x11), as many as places (0x0D) ever need
 TRIE_UNIT_ENTRIES = {0x0D: 2700, 0x0F: 2700, 0x11: 2040}
+SUBURBS = b"\1\0"               # a place's list of suburb numbers: one, 0, which all our streets have
 PLACE_ENTRY_PACKED = 7          # bytes an entry of the place index takes zipped, at most (6 on our discs)
 # a place's other name, for discs whose index of places has a digit in it
 OTHER_NAMES = {"seventeen seventy": "1770"}
@@ -160,10 +162,10 @@ class RecordUnit:
             sstart = s2 + 24 * nruns
         else:
             # places: s2 is the POI-link section (s3 on the disc), 12 bytes a link and an end
-            # mark; then the brands (s5 on the disc), 12 bytes each
+            # mark; then the brands (s5 on the disc), 12 bytes each, and the lists of suburbs (s7)
             s2 = s1 + self.layout.place_size * n
             nruns = sum(len(r[3][5]) for r in self.recs)
-            sstart = self._brand_start(s2, nruns) + 12 * len(self._brands())
+            sstart = self._brand_start(s2, nruns) + 12 * len(self._brands()) + len(self._suburbs())
         return n, s1, s2, nruns, sstart
 
     def _number_units(self):
@@ -179,6 +181,9 @@ class RecordUnit:
         if self.table == 0x0E:
             return []
         return [brand for r in self.recs for _cat, _where, brands in r[3][5] for brand in brands]
+
+    def _suburbs(self):
+        return SUBURBS * len(self.recs) if self.layout.suburbs_listed else b""
 
     def strings(self):
         if self._strings is None:
@@ -258,6 +263,12 @@ class RecordUnit:
             struct.pack_into(">H", out, s2 + 12 * run + 10, s5 + 12 * brands_so_far)
             for k, (brand, (pk, po, pc)) in enumerate(brands):
                 struct.pack_into(">IHHHH", out, s5 + 12 * k, addr(pk), po, pc, sp(brand), 0)
+        if self.layout.suburbs_listed:
+            s7, lists = s5 + 12 * len(brands), self._suburbs()
+            struct.pack_into(">HH", out, 0x24, s7, len(lists))
+            out[s7:s7 + len(lists)] = lists
+            for i in range(n):
+                struct.pack_into(">HH", out, s1 + self.layout.place_size * i + 20, s7 + len(SUBURBS) * i, len(SUBURBS))
 
 
 def _numbered(runs):
@@ -329,7 +340,8 @@ def pack_records(recs, trie, table, prefix, est, pool=None, layout=carin_layout.
 
 def pack_places(recs, layout):
     """Sorted place records -> (units of table 0x0C, their trie, leaf_target)."""
-    est = lambda r: 8 + layout.place_size + sum(12 + 30 * len(brands) for *_list, brands in r[3][5]) + len(r[0]) + len(r[2]) + 2
+    fixed = 8 + layout.place_size + (len(SUBURBS) if layout.suburbs_listed else 0)
+    est = lambda r: fixed + sum(12 + 30 * len(brands) for *_list, brands in r[3][5]) + len(r[0]) + len(r[2]) + 2
     names = [name for name, *_rest in recs]
     trie = make_trie(names, 0, len(names), 0, [est(r) for r in recs], PLACE_LEAF_BYTES, MAX_PLACE_LEAF)
     units, leaf_target = pack_records(recs, trie, 0x0C, "t0c", est, layout=layout)

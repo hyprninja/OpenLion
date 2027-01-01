@@ -1498,7 +1498,7 @@ class PlaceSearch(unittest.TestCase):
         links = [(category, (("t11", 0), 0, 1), []) for category in range(7)]
         recs = [(f"mount {a}{b}", 0x0002, "western australia", (("t0f", 0), 0, 1, None, 0, links))
                 for a in "abcdefghijklmnopqrstuvwxyz"[:20] for b in "abcdefghijklmno"]
-        for layout in (carin_layout.ORIGINAL, LATER):
+        for layout in (carin_layout.ORIGINAL, LATER, dataclasses.replace(LATER, suburbs_listed=True)):
             units, _trie, _target = cs.pack_places(recs, layout)
             self.assertEqual(sum(len(u.recs) for u in units), 300)
             self.assertLessEqual(max(u.size_bytes() for u in units), cb.MAX_LOGICAL)
@@ -1660,6 +1660,26 @@ class LaterLayout(unittest.TestCase):
         s1 = struct.unpack_from(">H", raw, 12)[0]
         self.assertEqual([struct.unpack_from(">IHHHHIHHI", raw, s1 + 24 * k) for k in range(2)],
                          [(0x5501, 12, 3, 0, 0, 0x5501, 900, 0, 0)] * 2)
+        self.assertEqual(raw[s1 + 48:], b"aville\0victoria\0bville\0")         # V12 lists no suburbs
+        self.assertEqual(len(raw), unit.size_bytes())
+
+    def test_a_place_says_which_suburbs_its_streets_are_in(self):
+        """Or the unit greys out Road once the place is chosen (V14 and V19). Ours are all in number 0."""
+        listed = dataclasses.replace(LATER, suburbs_listed=True)
+        unit = cs.RecordUnit(("t0c", 0), 0x0C, listed)
+        links = [(0x0C, (("t11", 0), 12, 1), [("bp", (("t11", 0), 24, 1))])]
+        for name in ("aville", "bville"):
+            unit.add((name, 2, "victoria", ("streets", 12, 3, "tile", 900, links)))
+        raw = unit.logical(lambda key: 0x5501, bytes(8))
+        s0, count, s1 = struct.unpack_from(">HHH", raw, 8)
+        (brands, brand_count), (lists, size) = struct.unpack_from(">HH", raw, 0x1C), struct.unpack_from(">HH", raw, 0x24)
+        self.assertEqual((lists, size), (brands + 12 * brand_count, 4))
+        where = [struct.unpack_from(">HH", raw, s1 + 24 * k + 20) for k in range(count)]
+        self.assertEqual(where, [(lists, 2), (lists + 2, 2)])
+        self.assertEqual(raw[lists:lists + size], b"\1\0\1\0")            # one number each: 0
+        names = [struct.unpack_from(">H", raw, s0 + 8 * k)[0] for k in range(count)]
+        self.assertEqual([raw[at:raw.index(b"\0", at)] for at in names], [b"aville", b"bville"])
+        self.assertEqual(names[0], lists + size)
         self.assertEqual(len(raw), unit.size_bytes())
 
     def test_grid_units_hold_what_the_root_says(self):

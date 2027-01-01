@@ -29,7 +29,7 @@ KINDS = tuple(sorted(set(carin_poi.CATEGORY.values())))
 
 
 def whole_map(sizes=ORDINARY, country=b"australia", place_table=0x0C, dead_ends=0, numbers_apart=False, kinds=KINDS,
-              nationwide=carin_poi.AIRPORT, square=0x10000):
+              nationwide=carin_poi.AIRPORT, square=0x10000, suburbs_listed=False):
     """A small map that is complete enough to be followed: it says how it's laid out, a country leads to its places and a
     nationwide list, and the root to the kinds of place and a grid. dead_ends: entries of a street index that lead nowhere."""
     def words(at, *values, form="H"):
@@ -45,7 +45,7 @@ def whole_map(sizes=ORDINARY, country=b"australia", place_table=0x0C, dead_ends=
     at = {table: k * PAGE for k, table in enumerate(tables)}
     layout = dataclasses.replace(carin_layout.ORIGINAL, header=sizes[carin_layout.SEARCH_HEADER], country_size=sizes[carin_layout.COUNTRY])
     first = body(words(0x24, 0x40, 1), words(0x40, carin_layout.NUMBER_TABLE if numbers_apart else 0),
-                 words(0x28, 0x50, len(sizes)), words(0x30, at[0x05] | 1, form="I"),
+                 words(0x1A, 29), words(0x28, 0x50, len(sizes)), words(0x30, at[0x05] | 1, form="I"),
                  *(words(0x50 + 4 * k, *record) for k, record in enumerate(sizes.items())))
     record = test_carin_country.country_record(layout, (at[0x0D] | 1, 12, 1), [(nationwide, at[0x11] | 1, 12, 1)])
     record = record.replace(b"australia", country)
@@ -53,6 +53,7 @@ def whole_map(sizes=ORDINARY, country=b"australia", place_table=0x0C, dead_ends=
         0x12: first, 0x13: b"second", 0x00: bytes(test_carin_check.tile()), 0x05: b"edition", 0x0B: b"index", 0x0A: record[8:],
         0x07: body(words(8, 0x180, len(kinds)), *(words(0x180 + 6 * k, kind) for k, kind in enumerate(kinds)),
                    words(0x14, 0, 0, 0x10000, 0x10000, form="i"),
+                   words(0x10 + 12 * sizes[carin_layout.LAYER] + 8, 0x0100 if suburbs_listed else 0),
                    *(words(0x10 + sizes[carin_layout.LAYER] * k, at[0x08] | 1, form="I") for k in range(12)), size=2 * PAGE - 8),
         0x24: b"licence", 0x27: b"more",
         0x0D: body(words(12, at[place_table] | 1, form="I"), (16, b"a\1"), words(18, 0x40, 1)), 0x0C: b"\0",
@@ -214,6 +215,20 @@ class NewVersion(SignedByUs):
     def test_house_numbers_in_a_table_the_search_has_no_room_to_name(self):
         self.warning(whole_map({**ORDINARY, carin_layout.SEARCH_HEADER: 48}, numbers_apart=True))
         self.assertEqual(self.refused(whole_map(numbers_apart=True))[0], carin_disc.UNKNOWN_LAYOUT)
+
+    def test_a_disc_that_lists_suburbs_where_the_builder_has_no_room_to(self):
+        roomy = {**ORDINARY, carin_layout.SEARCH_HEADER: 48, carin_layout.PLACE: 24, carin_layout.STREET: 6}
+        self.warning(whole_map(roomy, suburbs_listed=True))
+        for kind in (carin_layout.SEARCH_HEADER, carin_layout.PLACE, carin_layout.STREET):
+            sizes = {**roomy, kind: ORDINARY[kind]}
+            self.warning(whole_map(sizes))
+            self.assertEqual(self.refused(whole_map(sizes, suburbs_listed=True))[0], carin_disc.UNKNOWN_LAYOUT)
+
+    def test_which_discs_list_suburbs(self):
+        for listed, release, expected in ((True, 29, True), (True, 28, False), (False, 29, False)):
+            db = bytearray(whole_map(suburbs_listed=listed))
+            struct.pack_into(">H", db, 0x1A, release)
+            self.assertEqual(carin_layout.Layout.of(bytes(db)).suburbs_listed, expected)
 
     def test_kinds_of_place_the_builder_has_none_of(self):
         for changes in ({"kinds": KINDS[1:]}, {"kinds": ()}, {"nationwide": 0x36}):

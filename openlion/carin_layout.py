@@ -6,7 +6,7 @@ the builder follows whichever disc it is given, and those two units stay true of
 
 Between the 2004 disc and the later ones the street, zoomed-out, place and POI tiles are the same.
 The directory, place list, street search and POI search grew, and from 2007 on the search's
-house numbers have a table of their own (0x29).
+house numbers have a table of their own (0x29), and a place lists the suburbs its streets are in.
 """
 import struct
 from dataclasses import dataclass
@@ -17,6 +17,8 @@ from . import carin
 LAYER, PLACE, COUNTRY, SEARCH_HEADER, STREET, TRAFFIC_PLACE = 0x18, 0x1F, 0x20, 0x2B, 0x41, 0x46
 NUMBER_TABLE = 0x29
 HEADER_WITH_NUMBERS_APART = 48  # bytes before the first record of a search unit: it says where the numbers are
+LAYERS = 12                     # map layers in the root
+LISTS_SUBURBS, FROM_RELEASE = 0x0100, 29    # what bits 8 and 9 of a word in the root are then, and the first release it counts from
 SPLIT_STREET = 8                # bytes of a street record where the numbers have their own table
 
 
@@ -34,6 +36,7 @@ class Layout:
     street_size: int
     traffic_size: int           # bytes of a place traffic messages speak of (table 0x17)
     numbers_apart: bool         # house-number ranges are in table 0x29
+    suburbs_listed: bool        # of a place's streets, the unit offers only those whose suburb's number the place lists
     world: tuple                # (x, y, size) of the square the grids cover
     kinds: frozenset            # the kinds of place it has (carin_poi)
 
@@ -51,9 +54,15 @@ class Layout:
         if x1 - x0 != y1 - y0:
             raise carin.DamagedTable("the map area in the root unit isn't a square")
         apart = NUMBER_TABLE in tables
+        suburbs_listed = _suburbs_listed(first, root, layers + LAYERS * sizes[LAYER] + 8)
         return cls(where[0x07].off, where[0x0B].off, where[0x0A].off, where[0x0D].off, layers, sizes[LAYER],
                    sizes[SEARCH_HEADER], sizes[PLACE], sizes[COUNTRY], SPLIT_STREET if apart else sizes[STREET],
-                   sizes[TRAFFIC_PLACE], apart, (x0, y0, x1 - x0), kinds_of_place(root))
+                   sizes[TRAFFIC_PLACE], apart, suburbs_listed, (x0, y0, x1 - x0), kinds_of_place(root))
+
+
+def _suburbs_listed(first, root, at):
+    (release,), (word,) = struct.unpack_from(">H", first, 0x1A), struct.unpack_from(">H", root, at)
+    return release >= FROM_RELEASE and word & 0x0300 == LISTS_SUBURBS
 
 
 def record_sizes(unit):
@@ -98,7 +107,7 @@ SAME_ON_ALL = {                 # {record type: bytes}
     0x74: 8, 0x75: 12, 0x76: 20, 0x77: 4, 0x78: 8, 0x79: 6, 0x7a: 2, 0x7b: 20, 0x7c: 4, 0x7d: 8, 0x7e: 6, 0x7f:
     6, 0x80: 20, 0x81: 4, 0x82: 8, 0x83: 6}
 ORIGINAL = Layout(root=0xC00, country_index=0xE00, country=0x1000, start=0x1200, layers=0x10, layer_size=24, header=0x28,
-                  place_size=20, country_size=44, street_size=4, traffic_size=56, numbers_apart=False,
+                  place_size=20, country_size=44, street_size=4, traffic_size=56, numbers_apart=False, suburbs_listed=False,
                   world=(0x2A518800, 0xEE924000 - (1 << 32), 0x18000000),
                   kinds=frozenset([*range(0x0C, 0x0F), *range(0x14, 0x18), 0x19, 0x1A, 0x1D, *range(0x1F, 0x36),
                                    *range(0x37, 0x3A), 0x3C, 0x3D]))

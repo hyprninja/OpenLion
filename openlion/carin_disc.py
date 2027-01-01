@@ -146,6 +146,9 @@ def _follow(db):
     if sizes:
         raise ValueError("sizes of records: " + ", ".join(f"{kind:#x} {size}" for kind, size in sizes))
     factory = carin_build.Factory(db)
+    layout = factory.layout
+    if layout.suburbs_listed and (layout.header < 48 or layout.place_size < 24 or layout.street_size < 6):
+        raise ValueError("places list the suburbs of their streets, and there is no room for it")
     carin_country.check_lists(factory.demands, factory)
     _check_kinds_of_place(factory.layout.kinds, [kind for kind, _where in factory.demands.lists])
     for layer in carin_kept.MAP_LAYERS:
