@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows.Input;
 using OpenLion.Core;
 using OpenLion.Core.Drives;
@@ -20,18 +21,22 @@ public sealed class MainViewModel : ObservableObject
     DiscSession? _discSession;
     int _index;
 
+    /// <summary>The project's merch store.</summary>
+    const string ShopUrl = "https://hyprninja.redbubble.com";
+
     /// <summary>The steps in the list. Only the opening ones until there's something to work from.</summary>
     public IReadOnlyList<StepViewModel> Steps { get; private set; }
     public StepViewModel Current => Steps[_index];
     public int Index => _index;
     public bool HasBack => _index > 0;
     public bool HasNext => Steps == _opening || _index < Steps.Count - 1;
-    /// <summary>The new card is written: show Quit.</summary>
+    /// <summary>The new card is written or the new disc saved: show Quit, and the link to the shop.</summary>
     public bool HasQuit => Current.IsFinished;
     /// <summary>Why Next is greyed out, shown beside it.</summary>
     public string NextHint => Current.CanGoNext ? "" : Current.NextHint;
     public ICommand NextCommand { get; }
     public ICommand BackCommand { get; }
+    public ICommand SupportCommand { get; } = new RelayCommand(() => Process.Start(new ProcessStartInfo(ShopUrl) { UseShellExecute = true }));
 
     /// <param name="readDrives">Reads the drives connected right now (tests give their own).</param>
     /// <param name="discTools">The disc drives, the map engine and the burner, for a map disc.</param>

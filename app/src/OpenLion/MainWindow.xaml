@@ -1300,6 +1300,10 @@
                     <Button Style="{StaticResource Primary}" Content="Quit" Click="OnQuit" Margin="10,0,0,0"
                             Visibility="{Binding HasQuit, Converter={StaticResource BoolToVis}}"/>
                 </StackPanel>
+                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center"
+                           Visibility="{Binding HasQuit, Converter={StaticResource BoolToVis}}">
+                    <Hyperlink Command="{Binding SupportCommand}">Support OpenLion</Hyperlink>
+                </TextBlock>
                 <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}" Text="{Binding NextHint}"
                            VerticalAlignment="Center" Margin="0,0,16,0"/>
             </DockPanel>

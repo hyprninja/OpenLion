@@ -1120,6 +1120,8 @@
                             IsVisible="{Binding HasNext}"/>
                     <Button Classes="accent" Content="Quit" Click="OnQuit" Margin="10,0,0,0" IsVisible="{Binding HasQuit}"/>
                 </StackPanel>
+                <HyperlinkButton DockPanel.Dock="Left" Content="Support OpenLion" Command="{Binding SupportCommand}" Padding="0"
+                                 VerticalAlignment="Center" IsVisible="{Binding HasQuit}"/>
                 <TextBlock Classes="wrap muted" Text="{Binding NextHint}" VerticalAlignment="Center" Margin="0,0,16,0"/>
             </DockPanel>
         </Border>
