@@ -30,6 +30,8 @@ GitHub runs the same check on every push.
 | `tools/extract_suburbs.py`, `make_maps.py` | Make `maps.js` from OpenStreetMap extracts |
 | `tools/check_site.py` | The check |
 
+`docs/CNAME` holds the web address, [openlion.io](https://openlion.io). Its DNS is at Cloudflare: `openlion.io` and `www` both point to `hyprninja.github.io`.
+
 There is no build step. Edit the files and push.
 
 **Download links** are written into the page for one release. When the page opens, it asks GitHub for the newest release and uses that instead, once it has both the Windows and the Mac installer. A new release needs no change here.

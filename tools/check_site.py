@@ -24,7 +24,8 @@ class Page(html.parser.HTMLParser):
             self.anchors.append(attrs["href"][1:])
         if "data-download" in attrs:
             self.downloads.setdefault(attrs["data-download"], set()).add(attrs["href"])
-        self.loaded += [attrs[a] for t, a in LOADED if t == tag and a in attrs]
+        if attrs.get("rel") != "canonical":     # names the page's own address, loads nothing
+            self.loaded += [attrs[a] for t, a in LOADED if t == tag and a in attrs]
 
 
 def problems(site):
