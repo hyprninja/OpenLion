@@ -1,0 +1,47 @@
+name: Ask about my car
+description: Find out whether OpenLion works with your car, or get help before you start.
+title: "Question about my car: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If OpenLion has already stopped with an error, use the **Card not supported / app error** form instead, so you can attach the report it saved.
+  - type: input
+    id: car
+    attributes:
+      label: Car
+      description: Make, model, series and year, e.g. "VE Commodore Series II SV6, 2012".
+    validations:
+      required: true
+  - type: dropdown
+    id: maps
+    attributes:
+      label: What does the navigation read its maps from?
+      options:
+        - SD card
+        - CD
+        - DVD
+        - Something else
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Navigation system
+      description: Who made it, if you know, e.g. "Holden iQ", "Siemens VDO" or "Blaupunkt".
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: A photo of the navigation screen or the map card can help. Drag it in here.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you post
+      options:
+        - label: I understand GitHub issues are public, and I haven't shared anything I want to keep private.
+          required: true

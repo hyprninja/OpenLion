@@ -1,0 +1,57 @@
+name: Offer a map disc or firmware
+description: Help OpenLion support another car by sharing what you have for its navigation system.
+title: "Add a car: "
+labels: ["new card format"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for offering. Any make or model is welcome. Not every system will turn out to be possible, but a disc is where it starts.
+        **Please don't attach copies of discs, cards or firmware here**, because this page is public. Say what you have and we'll work out the rest.
+  - type: input
+    id: car
+    attributes:
+      label: Car
+      description: Make, model, series and year, e.g. "Holden VE Commodore Series I Calais, 2008".
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Navigation system
+      description: Who made it, and any part number on its label, e.g. "Blaupunkt". Write "not sure" if you don't know.
+    validations:
+      required: true
+  - type: checkboxes
+    id: have
+    attributes:
+      label: What do you have?
+      options:
+        - label: The original map disc or card
+        - label: A firmware or update disc for the navigation unit
+        - label: A spare navigation unit
+        - label: Something else (say what below)
+  - type: textarea
+    id: details
+    attributes:
+      label: Tell us about it
+      description: The name, year and version printed on each disc or card. Photos of the unit, its label and the discs help a lot, so drag them in here.
+    validations:
+      required: true
+  - type: dropdown
+    id: testing
+    attributes:
+      label: Could you test a new map in the car?
+      options:
+        - "Yes"
+        - Maybe
+        - "No"
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you post
+      options:
+        - label: I understand GitHub issues are public. I haven't attached a copy of a disc, card or firmware, and my photos show nothing I don't want to share.
+          required: true
