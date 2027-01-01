@@ -8,7 +8,7 @@ using OpenLion.Core.Reports;
 
 namespace OpenLion.ViewModels;
 
-/// <summary>One way to fill the card: Australia, New Zealand, or both (the factory card had both).</summary>
+/// <summary>One way to fill the card or disc: Australia, New Zealand, or both (the factory card had both).</summary>
 public sealed record CountryChoice(string Label, string Note, IReadOnlyList<MapCountry> Countries);
 
 /// <summary>One country's OpenStreetMap extract: what's on this PC and what Geofabrik has.</summary>
@@ -61,23 +61,18 @@ public sealed class CountryOsm : ObservableObject
 /// (or a file the user has).</summary>
 public sealed class GetOsmStep : ActivityStep
 {
-    readonly Session _session;
+    readonly MapSession _session;
     readonly HttpClient _http;
     readonly Dictionary<string, CountryOsm> _all = [];
     CountryChoice _choice;
 
-    public GetOsmStep(Session session) : base("Maps", "osm")
+    public GetOsmStep(MapSession session) : base("Maps", "osm")
     {
         _session = session;
         _http = OsmDownloader.CreateClient(ErrorReport.AppVersion);
         foreach (var c in MapCountry.All)
             _all[c.Code] = new CountryOsm(this, c, _http);
-        Choices =
-        [
-            new("Australia", "About 1 GB to download", [MapCountry.Australia]),
-            new("New Zealand", "About 400 MB to download", [MapCountry.NewZealand]),
-            new("Australia and New Zealand", "Both, like the factory card. About 1.4 GB to download", [MapCountry.Australia, MapCountry.NewZealand]),
-        ];
+        Choices = session.CountryChoices;
         var saved = MapCountry.FromCodes(session.State.Countries);
         _choice = Choices.FirstOrDefault(ch => ch.Countries.SequenceEqual(saved)) ?? Choices[0];
         session.Countries = _choice.Countries;
@@ -88,6 +83,8 @@ public sealed class GetOsmStep : ActivityStep
     }
 
     public IReadOnlyList<CountryChoice> Choices { get; }
+    public bool HasChoices => Choices.Count > 1;
+    public bool NoChoices => !HasChoices;
     /// <summary>The selected countries' extracts, in card order.</summary>
     public ObservableCollection<CountryOsm> Rows { get; }
 

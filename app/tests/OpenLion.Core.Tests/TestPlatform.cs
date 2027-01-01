@@ -21,6 +21,8 @@ namespace OpenLion.ViewModels
         public static void CopyText(string text) { }
         public static void RevealFile(string path) { }
         public static Task<string?> PickFileAsync(string title, string filter) => Task.FromResult<string?>(null);
+        public static Task<string?> SaveFileAsync(string title, string name, string filter) => Task.FromResult<string?>(null);
+        public static Core.Discs.IDiscBurner? Burner => null;
         public static Stream? OpenVoiceSample(string packId) => null;
         public static void PlaySound(Stream wav) => wav.Dispose();
         public static void StopSound() { }

@@ -28,10 +28,12 @@ body:
       options:
         - Factory Maps (a map disc or an image of one)
         - Copy Card (including the map format check)
+        - Copy Disc
         - Maps, Speed Limits, House Numbers or Voice (a download)
         - Build Maps
         - Write Card
-        - The unit didn't accept the new card
+        - Save Disc
+        - The unit didn't accept the new card or disc
         - Something else
     validations:
       required: true

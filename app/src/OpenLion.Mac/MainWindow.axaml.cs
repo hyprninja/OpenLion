@@ -32,23 +32,24 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
-        if (!_closeConfirmed && DataContext is MainViewModel { Current.IsWorking: true })
+        if (!_closeConfirmed && DataContext is MainViewModel { Current: { IsWorking: true } step })
         {
             e.Cancel = true;
-            _ = ConfirmCloseAsync();
+            _ = ConfirmCloseAsync(step);
             return;
         }
         base.OnClosing(e);
     }
 
-    async Task ConfirmCloseAsync()
+    async Task ConfirmCloseAsync(StepViewModel step)
     {
         var r = await Dialogs.ShowAsync(this,
-            "OpenLion is still working. If you close it now, this step stops and has to start again next time.\n\nClose anyway?",
+            $"OpenLion is still working. {step.CloseWarning}\n\nClose anyway?",
             "Close", "Keep Working");
         if (r == 0)
         {
             _closeConfirmed = true;
+            step.OnClosing();
             Close();
         }
     }

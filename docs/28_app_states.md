@@ -80,9 +80,34 @@ stateDiagram-v2
     Cancelled --> Copying
 ```
 
+## copy disc
+
+Copy Disc: read every sector of the factory disc (an image goes straight on to Checking), then check that it can be built from. A copy from an earlier run goes straight to Verified, or to Failed if it has gone. Only Verified lets the wizard go on.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> Copying
+    Waiting --> Verified
+    Waiting --> Failed
+    Copying --> Checking
+    Copying --> Failed
+    Copying --> Cancelled
+    Checking --> Verified
+    Checking --> Failed
+    Checking --> Cancelled
+    Verified --> Copying
+    Verified --> Failed
+    Failed --> Copying
+    Failed --> Verified
+    Cancelled --> Copying
+    Cancelled --> Verified
+    Cancelled --> Failed
+```
+
 ## build
 
-Build Maps: run the engine. Entering the step lands on Done (an earlier build still matches), Ready, or Blocked (the copy or the OSM data is missing). Only Done lets the wizard go on.
+Build Maps, for a card and for a disc: run the engine. Entering the step lands on Done (an earlier build still matches), Ready, or Blocked (the copy or the OSM data is missing). Only Done lets the wizard go on.
 
 ```mermaid
 stateDiagram-v2
@@ -134,4 +159,23 @@ stateDiagram-v2
     Ejected --> None
     Failed --> None
     Failed --> Ejecting
+```
+
+## save
+
+Save Disc: save the new disc's image to a file, or burn it to a blank CD and read the CD back (Comparing). The burner is looked at again right before Burning. Opening the page again starts over at Choosing.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Choosing
+    Choosing --> Saving
+    Choosing --> Burning
+    Saving --> Done
+    Saving --> Failed
+    Burning --> Comparing
+    Burning --> Failed
+    Comparing --> Done
+    Comparing --> Failed
+    Done --> Choosing
+    Failed --> Choosing
 ```

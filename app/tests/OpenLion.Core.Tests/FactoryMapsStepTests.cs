@@ -39,8 +39,7 @@ public sealed class FactoryMapsStepTests : IDisposable
         _image = _t.File("Pat's disc.iso", "an image");
         Directory.CreateDirectory(AppPaths.Root);
         File.Delete(AppLog.FilePath);
-        if (Directory.Exists(ErrorReport.DefaultFolder))
-            Directory.Delete(ErrorReport.DefaultFolder, true);
+        ErrorReport.DefaultFolder = _t.Sub("reports");
     }
 
     public void Dispose()
@@ -73,7 +72,7 @@ public sealed class FactoryMapsStepTests : IDisposable
         _drives.Clear();
         _discs.Add(Disc);
         await Look();
-        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, false), Now);
+        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, true), Now);
         Assert.Equal(("VY/VZ map disc, 2012", "Disc number 21373, in the drive NAV_DB"), (_step.Selected!.Heading, _step.Selected.Version));
     }
 
@@ -96,7 +95,7 @@ public sealed class FactoryMapsStepTests : IDisposable
 
         _drives.Clear();                // until the card is pulled out: the disc is then only chosen because it's alone
         await Look();
-        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, false), Now);
+        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, true), Now);
         _drives.Add(Card);
         await Look();
         Assert.Equal((MapsPhase.Choosing, null, false), Now);
@@ -128,11 +127,11 @@ public sealed class FactoryMapsStepTests : IDisposable
         _drives.Add(Card);
         await Look();
         await _step.UseImageAsync(_image);
-        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, false), Now);
+        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, true), Now);
         Assert.Equal(("VY/VZ map disc, 2004", "Disc number 11175, from the image Pat's disc.iso"), (_step.Selected!.Heading, _step.Selected.Version));
         Assert.False(_step.HasWarning);
         await Look();
-        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, false), Now);
+        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, true), Now);
 
         File.Delete(_image);            // the USB stick with the image on it was pulled out
         await Look();
@@ -157,7 +156,7 @@ public sealed class FactoryMapsStepTests : IDisposable
         _check = _ => Task.FromResult(Good with { Number = 16000, Warning = UnseenWarning });
         await Look();
         await _step.UseImageAsync(_image);
-        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, false), Now);
+        Assert.Equal((MapsPhase.Chosen, MapKind.Disc, true), Now);
         Assert.Equal((true, UnseenWarning, false), (_step.HasWarning, _step.Warning, _step.HasProblem));
         await Look();
         Assert.Equal(UnseenWarning, _step.Warning);

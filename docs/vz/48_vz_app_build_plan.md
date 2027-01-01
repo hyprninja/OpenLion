@@ -29,7 +29,7 @@ The owner opens OpenLion, puts in a card or a disc (or picks a disc image), and 
 2. **Factory Maps**. Insert an SD card or CD, or pick a disc image. This is the only step in the left-hand list at first.
 3. Then the list fills in:
    - iQ card: today's steps, unchanged.
-   - VY/VZ disc: **Copy Disc → Maps → House Numbers → Build Maps → Burn Disc**.
+   - VY/VZ disc: **Copy Disc → Maps → House Numbers → Build Maps → Save Disc**.
 
 There are no numbers in the list. A finished step gets a tick.
 
@@ -49,7 +49,7 @@ There are no numbers in the list. A finished step gets a tick.
 
 - **Settled 31 December: the all-Australia 2004 disc (Fresh Start 11) works** in the PC5400 tester's unit, software 0910. Its small streets in Hobart, Sydney and Perth all sit past the disc's licensing block, so this unit reads our map there. House numbers and a drive with guidance haven't been reported yet.
 - **A note at start-up.** Fresh Start 10 and 11 make the unit say "The activation period for one or more products has expired". OK clears it and everything works. The tester says the original disc doesn't show it. Every licensing and start-up block is the original's, and software 9.80 answers licence questions the same for all three discs (measured), so the unit's own clock or memory after the power cut is suspected, not proven.
-- **The all-Australia V19 disc** (built 30 December, SHA-256 `1fb1ae42…`) loads in the V19 tester's unit, draws streets the original disc doesn't have, and guided a four-hour drive from suburb to suburb. But no street can be chosen: "Road" is greyed out after a town (see "Fixes to come back to"). Not reported yet: whether the activation note appears.
+- **The all-Australia V19 disc** (built 30 December, SHA-256 `1fb1ae42…`) loads in the V19 tester's unit, draws streets the original disc doesn't have, and guided a four-hour drive from suburb to suburb. But no street can be chosen on it: "Road" is greyed out after a town. Fixed in the builder on 2 January (see "Fixes to come back to"); a repaired disc hasn't been in a unit yet. Not reported yet: whether the activation note appears.
 - **A disc built by the app itself** has to work in a unit before release. It won't be the same disc as Fresh Start 11, because the road data under it is changing (Phase 0).
 
 Phases 0 to 4 can go ahead without the rest. The state groups in "If a car test fails" aren't needed for the 2004 layout. V12 and V14 also go past the licensing block and haven't been in a unit.
@@ -70,7 +70,7 @@ The new session should ask these before the phase that needs them. My pick comes
 | 3 | How does OpenLion recognise its own discs? | **Settled 31 December, the owner's idea:** by a place called OpenLion HQ, alone on the Oodnadatta Track (1d). It's also an easter egg | Done |
 | 4 | Put the unit's 40-byte public key in the public repo? | **Settled 31 December: yes.** OpenLion needs it to check a disc before anyone burns it. It can only check a signature, not make one | Phase 2 |
 | 5 | What happens with a factory version we've never seen? | **Settled 1 January 2027, the owner's decision:** VDO put out a new version about every six months and nobody knows how many there are, so OpenLion uses any disc whose structure it can follow, with a warning. The warning asks the owner to raise an issue on GitHub and offer a copy of the disc, so the next version of OpenLion can know it. Only a disc it can't follow is refused | Done |
-| 6 | Wording for New Zealand | "New Zealand is planned" rather than "is coming", because the only factory disc whose signed country list has New Zealand is V19. Owners of older discs may never get it | Phase 4 |
+| 6 | Wording for New Zealand | **Settled 2 January:** "New Zealand is planned" rather than "is coming", because the only factory disc whose signed country list has New Zealand is V19. Owners of older discs may never get it | Done |
 | 7 | Credit on the disc itself? | No. It was going to share a line of hidden text with the mark, and the mark doesn't need one now. No screen on the unit would show it. The credit goes in the app and README | Phase 2 |
 | 8 | If the disc build can't fit in 8 GB of memory? | Get it as low as it will go first. If that is still over 8 GB, ask for the measured amount in the app and README, for VY/VZ discs only, and leave iQ at 8 GB. It peaked at 20.3 GB, and since 31 December at 7.8 GB, most of the build at 6 GB or less. That should fit, but nobody has tried it on an 8 GB computer (see "Time and memory") | Phase 1 |
 | 9 | How the two testers want to be named in the README | Ask them. The agreed wording is in the project's memory notes, and you see the final text first | Phase 6 |
@@ -125,7 +125,7 @@ Agree these with the owner before writing tests. Each needs a test that has been
 ### Not known
 
 - What makes the unit show the activation note at start-up (see "What waits for a car").
-- Whether a V12 or V14 rebuild works in a unit, and whether V19 works once streets can be chosen (it loads, draws and guides).
+- Whether a V12 or V14 rebuild works in a unit, and whether streets can be chosen on V19 in the car now (it loads, draws and guides; fixed and checked on software 9.80).
 - House-number search, street search and a driven route with guidance on any rebuild.
 - Whether macOS lets an ordinary app read a CD drive block by block, and whether burning works from the app on either system.
 
@@ -369,7 +369,7 @@ A version we haven't seen is laid out Melbourne first, as the 2004 disc is, beca
 
 The random trips that weren't planned ran out of time, not off the road. VDO's own V19 misses house numbers the same way, 3 of 1,135: a number at one end of a stretch whose two ends mix odd and even. The other years never did. None of these three discs has been in a car, though an earlier V19 build has.
 
-**V14 and V19 discs aren't usable yet.** The tests typed street names without handing over the town, as a driver does, so they missed that no street comes up. A version we haven't seen is affected too if it has the same switch on. See "Fixes to come back to".
+The tests typed street names without handing over the town, as a driver does, so they missed that no street comes up on V14 and V19. That was fixed on 2 January, and all four discs were built again. See Phase 5 for how they came out.
 
 *What can still stop a build late:* the country record wants more first letters in a nationwide list than we have places for. The build then says to report it.
 
@@ -389,7 +389,6 @@ Found in Phase 2, not made, because the map is locked.
 
 | What | Where | What it would change |
 |---|---|---|
-| **Most urgent: on V14 and V19 no street can be chosen in any Australian town.** Found in the V19 tester's unit and confirmed here on both new discs; on VDO's own, all 2,311 and 1,455 towns tried bring up streets. Each place has a list of the suburb numbers its streets can have (docs/vz/40), and ours are empty. 2004 and V12 have the switch off and don't use it | `carin_search.py`, place records and their size estimate. Every place with streets needs the bytes `01 00`, only where the disc has the switch on. Add the rule to `carin_check`, and `filter98.py` to the full check | Streets can be chosen on V14, V19 and unseen versions like them. 2004 and V12 stay the same byte for byte |
 | 41 driveways with names like "… Access Road" are on the disc as streets | `is_street_name` in `carin_build.py` | They'd come off, or lose their names |
 | Three banned turns count as all day though they aren't. One is mapped twice, all day and with hours (20361069). Two give their hours only in a mapper's note | OpenStreetMap itself, or `restriction_hours` | Those turns would be allowed |
 | One ban that doesn't apply to some vehicles at some hours (`except:conditional`, 17811815) isn't read as such | `restriction_hours` | That turn |
@@ -445,7 +444,7 @@ How it came out, where the plan left it open:
 | **Maps** | Australia, download or use the saved one. "New Zealand is planned" | `GetOsmStep`, told which countries to offer |
 | **House Numbers** | G-NAF, ticked | `HouseNumbersStep` |
 | **Build Maps** | Progress, time left, Stop, then what's on the disc | `BuildMapsStep`'s pattern and `BuildPhase` |
-| **Burn Disc** | "Burn to CD" and "Save Disc Image…". Shows how many MB are needed. After a burn, reads it back | New |
+| **Save Disc** | "Burn to CD" and "Save Disc Image…". Shows how many MB are needed. After a burn, reads it back | New |
 
 The last page has to tell the owner two things, because otherwise a good disc looks broken:
 
@@ -461,9 +460,39 @@ Use a slow burn speed the blank is rated for. That's what the discs that worked 
 - The old computer may be too old to run OpenLion, so the image has to burn with ordinary software. It's a plain ISO, as the test discs that worked were.
 - OpenLion can't read that disc back.
 - "Done" after saving means the image is saved and checked. It doesn't claim a disc was made.
-- "Burn Disc" is a working name for the step. "Your New Disc" may suit both routes better.
+- The step is called "Save Disc" (the owner, 2 January). It was "Burn Disc" while planning.
 
 **Check:** go through it as an owner would, with a disc and with an image, on both systems. Do it once on a computer with no disc drive, and burn the saved image on another one. Then go wrong on purpose: pull the disc out while copying, stop the build, fill the disk, put in a used CD, put in a DVD, unplug the burner, go Back and change from disc to card.
+
+**Built 2 January 2027**, in both windows. *Not tried:* a real disc drive, a real burner, and the Windows app, which is only compiled here. **The app can't be released until Burn to CD has been tried on a real burner.** The owner chose to write it now, without one.
+
+*Gone through in the real Mac window with the real engine* (measured; only Tasmania with all its streets, to save time):
+
+| | 2004, mounted as a disc | V19, from an image, in the smallest window |
+|---|---|---|
+| Copy | the same as the factory image, byte for byte | the same |
+| Build | 13 to 15 min, 96 MB, passed its checks | 15 min, 305 MB, passed its checks |
+| Saved image | the same as the build | the same |
+| Saving over the factory image | refused, untouched | refused, untouched |
+
+*Gone wrong on purpose*, with the 2004 disc: the build stopped after 25 seconds (no image, no engine left running); the disc taken out halfway through the copy (says so; reads were made to fail as a drive's would, because macOS won't let go of an image that's being read); the copy stopped; the disk full while copying and while saving (says so, leaves nothing); the app opened again (copy and build offered again); house numbers turned off and on again (the build is only offered with them on). Used CDs, DVDs and an unplugged burner have only been tried with a made-up burner, in the tests.
+
+About 95 rules broken on purpose, each caught by a test but one, which only Windows can show. Two independent reviews found no harm to a factory disc. What they did find is fixed.
+
+How it came out, where the plan left it open:
+
+- *Copies* are kept in `discs/` in OpenLion's folder, named by the disc's number and the start of its fingerprint, so two cars' discs don't replace each other. A copy has a temporary name until it has passed the check. What a crash leaves is cleared by the next copy.
+- *Scratches:* the drive is asked for a big piece at a time, then sector by sector where that fails, three times each. Stop works at once even if the drive doesn't answer; the file goes when it does.
+- *"Use This Copy"* means that copy, whatever disc is in the drive.
+- *The disc build has its own folder,* `disc-build/`. Someone who makes a card and a disc therefore reads the OpenStreetMap file twice.
+- *The old image is deleted when a new build starts,* so it can't be taken for the new one.
+- *An earlier build is offered again* only if it came from the same factory disc, the same downloads and the same version of OpenLion. "The same downloads" means the same files, by when they were added: Geofabrik's newest file always has the same name. iQ builds went by the name alone, and now do this too. An iQ build saved by an earlier version is still offered.
+- *Saving* writes beside the chosen file under a temporary name, reads it back, and only then gives it the name. It won't replace the factory disc's image, known by its place or by its content, nor any file that isn't an `.iso`. Stop works, and so does closing the window: neither leaves half a file.
+- *Burning on the Mac* uses `drutil` to look and `hdiutil` to burn, at 8x, with everything off that would change the image to suit a Mac. It only burns to a blank CD, looked at again right before. With two burners connected it asks for one to be unplugged, because there's no telling which one macOS would use. Stop works, the burn is ended after an hour, and the page says whether the CD is spoiled. Closing the window during a burn warns about that first.
+- *The burned disc* is the one that wasn't there before the burn, because the factory disc in another drive gives the same number. If the factory disc turns up instead, it's recognised by its content, and the wait for the new one goes on.
+- *"Done" after saving* means every byte was written out to the disk and read back the same. The reading can come from the computer's memory instead of the disk, so a failing USB stick isn't always caught. (For a card, OpenLion reads from the card itself.)
+- *Logs and reports* leave out the names and folders of the owner's own files, also where the engine's error names them.
+- *Windows* has no burn button, and its page doesn't mention one.
 
 ### Phase 5. Every factory year
 
@@ -471,9 +500,25 @@ For each of 2004, V12, V14 and V19: build the whole country with `make_disc`, ru
 
 The V12 and V14 images made earlier are out of date. None of their signatures fit (measured), because they were built before we knew what is signed. Nor does the V19 image in the folder "Newer layouts - not for his unit yet": the good one is in the V19 tester's own folder. None of them is worth sending to anyone.
 
-The owner's rule for years without a car test: if the oldest and newest both work in a unit, V12 and V14 are supported on the checks alone. Until V19 has worked, the app offers only years that have. It loads, draws and guides in a unit now, but no street can be chosen on it yet. *To settle in Phase 5:* a version we've never seen is now used with a warning, so V12, V14 and V19 could be too, instead of being held back.
+The owner's rule for years without a car test: if the oldest and newest both work in a unit, V12 and V14 are supported on the checks alone. Until V19 has worked, the app offers only years that have. It loads, draws and guides in a unit, but the disc tried there has no streets to choose. The fixed one hasn't been in a unit yet. *To settle in Phase 5:* a version we've never seen is now used with a warning, so V12, V14 and V19 could be too, instead of being held back.
 
 **Check:** a table in the docs with each year, each check and its result.
+
+**The whole country on all four, 2 January 2027** (measured, on the build with streets that can be chosen; none of these has been in a car):
+
+| | 2004 | V12 | V14 | V19 |
+|---|---|---|---|---|
+| Build time, peak memory | 28 min, 5.2 GB | 23 min, 5.3 GB | 24 min, 5.6 GB | 24 min, 6.0 GB |
+| Size | 159 MB | 157 MB | 180 MB | 305 MB |
+| `carin_check` | as before | as before | nothing wrong, 73,655 blocks | nothing wrong, 72,488 blocks |
+| Named trips planned | as before | not run | 32 of 32 | 32 of 32 |
+| Trips followed (7,788 roads) | as before | not run | 22, none wrong | 22, none wrong |
+| Random city trips | as before | not run | 89 of 91 | 155 of 157 |
+| House numbers | as before | as before | 1,339 of 1,339 | 1,098 of 1,098 |
+| Names typed in | as before | not run | 84,159, all right | 87,495, all right |
+| **Towns where a street can be chosen** | doesn't use the switch | doesn't use the switch | **all 1,903** | **all 2,306 tried** |
+
+"As before": the disc is the same byte for byte as the one checked in Phase 2, so the fix didn't touch it. The random trips that weren't planned ran out of time. *Still to do:* the trips and typed names on V12, and the 9.41 map reads on 2004 and V14.
 
 ### Phase 6. Cars, then release
 
@@ -527,18 +572,18 @@ Could get stuck: a scratched disc makes the drive retry for minutes. Show progre
 
 **Build Maps:** the existing `BuildPhase` table. "Done" must also mean the image still exists and matches the source and choices.
 
-**Burn Disc** (new)
+**Save Disc** (new)
 
 | State | Moves to | Always true |
 |---|---|---|
 | Choosing | Burning, Saving | The image passed every check |
-| Burning | Comparing, Failed | Back and closing the window are off. The disc was blank just before |
+| Burning | Comparing, Failed | Back is off. The disc was blank just before. Stop works, and says it spoils the CD |
 | Comparing | Done, Failed | |
 | Saving | Done, Failed | Written under a temporary name first |
 | Failed | Choosing | Says whether the CD is spoiled |
 | Done | Choosing | Shows the "cut the power" step |
 
-Could get stuck: the burner is unplugged during Burning. The burn command needs a time limit and a way to be stopped.
+Could get stuck: the burner is unplugged during Burning. The burn has Stop, and is ended after an hour.
 
 **Whole workflow:** going Back to Factory Maps and choosing the other kind returns every later step to its first state. Choosing the same source again keeps everything.
 

@@ -5,19 +5,15 @@ using OpenLion.Core.Drives;
 
 namespace OpenLion.ViewModels;
 
-/// <summary>State shared between the steps for a factory card.</summary>
-public sealed class Session
+/// <summary>What the steps that choose and download maps share, for a card and for a disc.</summary>
+public abstract class MapSession(AppState state)
 {
-    public AppState State { get; }
-    public DriveSnapshot? FactoryDrive { get; set; }
-    public NavigationCard? FactoryCard { get; set; }
+    public AppState State { get; } = state;
 
-    /// <summary>Set by the copy step once every file is hash-verified and the map format check passed.
-    /// Starts as the card verified in an earlier run, if any.</summary>
-    public FactoryCardRecord? FactoryRecord { get; set; }
-    public CopyResult? FactoryCopy { get; set; }
+    /// <summary>The countries to choose from on the Maps step; more than one way is offered as a list.</summary>
+    public abstract IReadOnlyList<CountryChoice> CountryChoices { get; }
 
-    /// <summary>The countries to put on the card (chosen on the Maps step).</summary>
+    /// <summary>The countries to put on the card or disc (chosen on the Maps step).</summary>
     public IReadOnlyList<OpenLion.Core.Osm.MapCountry> Countries { get; set; } = [OpenLion.Core.Osm.MapCountry.Australia];
 
     /// <summary>One OSM extract per country in <see cref="Countries"/>, in the same order (set by the
@@ -28,13 +24,42 @@ public sealed class Session
     public string DescribeOsm() => string.Join(" and ", Countries.Zip(Osm ?? [], (c, e) =>
         e.DataDate is { } d ? $"{c.Title} ({d:d MMMM yyyy})" : c.Title));
 
+    /// <summary>The House Numbers tick box, as saved.</summary>
+    public abstract bool WantsHouseNumbers { get; set; }
+
+    /// <summary>The G-NAF release to add house numbers from (set by the House Numbers step; null when
+    /// not wanted, or when Australia isn't included).</summary>
+    public OpenLion.Core.Addresses.GnafData? Gnaf { get; set; }
+
+    /// <summary>"G-NAF August 2026", or "" when not used.</summary>
+    public string DescribeGnaf() => Gnaf is null ? "" :
+        OpenLion.Core.Addresses.GnafDownloader.Describe(Gnaf.FileName);
+}
+
+/// <summary>State shared between the steps for a factory card.</summary>
+public sealed class Session : MapSession
+{
+    public override IReadOnlyList<CountryChoice> CountryChoices { get; } =
+    [
+        new("Australia", "About 1 GB to download", [OpenLion.Core.Osm.MapCountry.Australia]),
+        new("New Zealand", "About 400 MB to download", [OpenLion.Core.Osm.MapCountry.NewZealand]),
+        new("Australia and New Zealand", "Both, like the factory card. About 1.4 GB to download",
+            [OpenLion.Core.Osm.MapCountry.Australia, OpenLion.Core.Osm.MapCountry.NewZealand]),
+    ];
+
+    public override bool WantsHouseNumbers { get => State.HouseNumbers ?? true; set => State.HouseNumbers = value; }
+
+    public DriveSnapshot? FactoryDrive { get; set; }
+    public NavigationCard? FactoryCard { get; set; }
+
+    /// <summary>Set by the copy step once every file is hash-verified and the map format check passed.
+    /// Starts as the card verified in an earlier run, if any.</summary>
+    public FactoryCardRecord? FactoryRecord { get; set; }
+    public CopyResult? FactoryCopy { get; set; }
+
     /// <summary>Prepared speed zone data to add (set by the Speed Limits step; empty when none is chosen,
     /// or when Australia isn't on the card).</summary>
     public IReadOnlyList<OpenLion.Core.Speed.SpeedZoneData> SpeedZones { get; set; } = [];
-
-    /// <summary>The G-NAF release to add house numbers from (set by the House Numbers step; null when
-    /// not wanted, or when Australia isn't on the card).</summary>
-    public OpenLion.Core.Addresses.GnafData? Gnaf { get; set; }
 
     /// <summary>The voice pack to install and its zip (set by the Voice step; null keeps the factory voice).</summary>
     public (OpenLion.Core.Voices.VoicePack Pack, string Path)? Voice { get; set; }
@@ -62,19 +87,14 @@ public sealed class Session
     /// <summary>When the files a build uses were added (<see cref="BuildRecord.AddedKey"/>).</summary>
     public string? FilesAdded() => Osm is { } osm ? BuildRecord.AddedKey(osm, SpeedZones, Gnaf) : null;
 
-    /// <summary>"G-NAF August 2026", or "" when not used.</summary>
-    public string DescribeGnaf() => Gnaf is null ? "" :
-        OpenLion.Core.Addresses.GnafDownloader.Describe(Gnaf.FileName);
-
     /// <summary>The finished map build to write (set by the Build Maps step).</summary>
     public BuildRecord? Build { get; set; }
 
     /// <summary>Reads the drives connected right now.</summary>
     public Func<List<DriveSnapshot>> ReadDrives { get; }
 
-    public Session(Func<List<DriveSnapshot>>? readDrives = null, AppState? state = null)
+    public Session(Func<List<DriveSnapshot>>? readDrives = null, AppState? state = null) : base(state ?? AppState.Load())
     {
-        State = state ?? AppState.Load();
         ReadDrives = readDrives ?? DriveService.GetDrives;
         FactoryRecord = State.UsableFactoryCopy();
     }
@@ -112,10 +132,14 @@ public abstract class StepViewModel(string title) : ObservableObject
     public virtual string NextHint => "";
     /// <summary>True while the step runs something that must not be left half-done (Back is disabled).</summary>
     public virtual bool IsWorking => false;
+    /// <summary>What closing OpenLion would do while the step is working.</summary>
+    public virtual string CloseWarning => "If you close it now, this step stops and has to start again next time.";
     /// <summary>There's nothing left to do in the app: Quit is shown where Next was.</summary>
     public virtual bool IsFinished => false;
     public virtual void OnEnter() { }
     public virtual void OnLeave() { }
+    /// <summary>OpenLion is being closed while the step is working.</summary>
+    public virtual void OnClosing() { }
 }
 
 public sealed class WelcomeStep() : StepViewModel("Welcome")
@@ -124,12 +148,6 @@ public sealed class WelcomeStep() : StepViewModel("Welcome")
     public bool Accepted { get => _accepted; set => Set(ref _accepted, value); }
     public override bool CanGoNext => Accepted;
     public override string NextHint => "Tick the box to continue.";
-}
-
-/// <summary>A step for map discs that isn't built yet: it's in the list, but there's no way to it.</summary>
-public sealed class PlannedStep(string title) : StepViewModel(title)
-{
-    public override bool CanGoNext => false;
 }
 
 public sealed record TargetCandidate(GuardResult Guard, bool WrittenByOpenLion)

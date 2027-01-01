@@ -73,7 +73,7 @@ Same area, same car, same 500 m scale. The original disc has open land south of 
 
 - **Working in the car so far:** maps in Melbourne, Hobart, Sydney and Perth, from single streets out to the whole country, and planning long routes, such as 550 km to Mildura.
 - **Still being tested:** house numbers, a full drive with voice guidance, and the other editions of the map CD.
-- **How it will work:** you give OpenLion your original map CD, or an image of it. It builds a new disc from OpenStreetMap, then burns it to a CD or saves it as an image. The original disc isn't changed.
+- **How it will work:** you give OpenLion your original map CD, or an image of it. It builds a new disc from OpenStreetMap, then burns it to a CD or saves it as an image.
 
 It isn't in the app yet, and there's no release date. Australia comes first, with New Zealand planned for later. This work wouldn't exist without the people in [Thanks](#thanks).
 

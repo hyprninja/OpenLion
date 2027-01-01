@@ -109,6 +109,23 @@ public class ErrorReportTests
             Assert.Equal("%USERPROFILE%/Desktop", ErrorReport.Sanitize("/Users/Sam Citizen/Desktop"));
     }
 
+    /// <summary>As Python quotes a path, with its backslashes doubled, and as it's typed.</summary>
+    [Fact]
+    public void AnOwnersFileAndItsFolderAreRemoved()
+    {
+        var file = Path.GetFullPath("/cars/Pat Lee's/disc.cue");
+        var beside = Path.Combine(Path.GetDirectoryName(file)!, "Pat Lee (Track 1).bin");
+        foreach (var (text, clean) in new[]
+        {
+            ($"PermissionError: \"{file.Replace("\\", "\\\\")}\", again", "PermissionError: \"%FILE%\", again"),
+            ($"no '{beside.Replace("\\", "\\\\")}' here", "no '%FILE%' here"),
+            ($"no {beside.Replace('\\', '/')}", "no %FILE%"),
+            ("disc.bin in make_disc.py", "%FILE%.bin in make_disc.py"),
+            ("a compact disc, nothing else", "a compact disc, nothing else"),
+        })
+            Assert.Equal(clean, ErrorReport.WithoutFile(text, file));
+    }
+
     [Theory]
     [InlineData("CD_7606", "CD_7606")]
     [InlineData("SAM", null)]

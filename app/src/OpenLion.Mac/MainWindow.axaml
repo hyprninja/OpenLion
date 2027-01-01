@@ -223,16 +223,17 @@
                 </CheckBox>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,16,0">
-                        <TextBlock Classes="h1" Text="New Maps for Your Holden iQ"/>
+                        <TextBlock Classes="h1" Text="New Maps for Your Holden"/>
                         <TextBlock Classes="body">
-                            OpenLion makes an up-to-date map card for the Holden iQ sat-nav (VE Commodore Series II and related
-                            models) from OpenStreetMap, the free map built by volunteers.
+                            OpenLion makes up-to-date maps from OpenStreetMap, the free map built by volunteers. It makes a map card
+                            for the Holden iQ sat-nav (VE Commodore Series II and related models), or a map disc for the factory
+                            sat-nav in the VY and VZ Commodore.
                         </TextBlock>
                         <UniformGrid Columns="3" Margin="0,2,-10,0">
                             <Border Classes="card" Margin="0,0,10,10">
                                 <StackPanel>
-                                    <TextBlock Classes="wrap strong" Text="1. Copy Your Factory Card"/>
-                                    <TextBlock Classes="wrap muted" Text="OpenLion only reads it, and checks every file."/>
+                                    <TextBlock Classes="wrap strong" Text="1. Copy Your Factory Maps"/>
+                                    <TextBlock Classes="wrap muted" Text="OpenLion copies your card or disc, and checks the copy."/>
                                 </StackPanel>
                             </Border>
                             <Border Classes="card" Margin="0,0,10,10">
@@ -243,30 +244,31 @@
                             </Border>
                             <Border Classes="card" Margin="0,0,10,10">
                                 <StackPanel>
-                                    <TextBlock Classes="wrap strong" Text="3. Make Your New Card"/>
-                                    <TextBlock Classes="wrap muted" Text="On a separate, blank SD card."/>
+                                    <TextBlock Classes="wrap strong" Text="3. Make Your New Card or Disc"/>
+                                    <TextBlock Classes="wrap muted" Text="On a blank SD card, or as an image for a CD."/>
                                 </StackPanel>
                             </Border>
                         </UniformGrid>
                         <TextBlock Classes="h2" Text="What You'll Need"/>
                         <TextBlock Classes="body">
-                            • Your factory navigation SD card<LineBreak/>
-                            • A blank full-size SD card (or a microSD card in an adapter), 2 to 32 GB<LineBreak/>
-                            • Your Mac's SD card slot or a card reader, about 10 GB of free disk space and an internet connection
+                            • <Bold>Holden iQ:</Bold> your factory navigation SD card, a blank full-size SD card (or a microSD card in an
+                            adapter), 2 to 32 GB, and your Mac's SD card slot or a card reader<LineBreak/>
+                            • <Bold>VY or VZ Commodore:</Bold> your factory map disc and a disc drive, or an image of the disc<LineBreak/>
+                            • About 10 GB of free disk space and an internet connection
                         </TextBlock>
                         <Border Classes="card bad">
                             <StackPanel>
                                 <TextBlock Classes="body strong bad" Text="Read This Before You Continue"/>
                                 <TextBlock Classes="body">
-                                    Your factory card is the only way back to the original maps, and it can't be replaced. OpenLion only reads
-                                    it and refuses to write to any card that looks like a factory card, but no software can rule out every
-                                    mistake or hardware fault. Before you insert it, slide the factory card's lock switch to "locked", and keep
-                                    the card safe once it has been copied. (On a Mac this matters even more: macOS puts hidden index folders
-                                    on any unlocked card it sees.)
+                                    Your factory card or disc is the only way back to the original maps, and it can't be replaced, so keep it
+                                    safe. <Bold>Holden iQ:</Bold> OpenLion only reads your factory card and refuses to write to any card that looks
+                                    like one, but no software can rule out every mistake or hardware fault. Before you insert it, slide the
+                                    card's lock switch to "locked". (On a Mac this matters even more: macOS puts hidden index folders on any
+                                    unlocked card it sees.)
                                 </TextBlock>
                                 <TextBlock Classes="wrap">
                                     OpenLion is unofficial, free software, provided "as is" without warranty of any kind. It is not made,
-                                    supported or endorsed by Holden, General Motors, Continental, HERE/Navteq or Whereis. You use it entirely
+                                    supported or endorsed by Holden, General Motors, Continental, Siemens VDO, HERE/Navteq or Whereis. You use it entirely
                                     at your own risk. The authors of OpenLion are not responsible for any damage or loss, including an erased
                                     or damaged factory card, a navigation unit that stops working, or wrong directions. Always follow road
                                     signs and drive safely; OpenStreetMap data can be incomplete or wrong.
@@ -302,6 +304,17 @@
                                 <TextBlock Classes="strong good" Text="Already Copied to This Mac"/>
                                 <TextBlock Classes="wrap" Text="{Binding SavedCopyText}" Margin="0,4,0,0"/>
                                 <TextBlock Classes="wrap muted" Text="You don't need to insert the factory card again."/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Classes="card good" IsVisible="{Binding HasSavedDisc}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Classes="accent" Content="Use This Copy" Command="{Binding UseSavedDiscCommand}"
+                                    VerticalAlignment="Center" Margin="16,0,0,0"/>
+                            <StackPanel>
+                                <TextBlock Classes="strong good" Text="Already Copied to This Mac"/>
+                                <TextBlock Classes="wrap" Text="{Binding SavedDiscText}" Margin="0,4,0,0"/>
+                                <TextBlock Classes="wrap muted" Text="You don't need the factory disc again."/>
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -422,6 +435,67 @@
             </ScrollViewer>
         </DataTemplate>
 
+        <!-- Copy Disc: OpenLion's own copy of the factory disc, and a check that it can build from it -->
+        <DataTemplate DataType="vm:CopyDiscStep">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Classes="h1" Text="Copy Your Factory Disc"/>
+                    <TextBlock Classes="body">
+                        OpenLion makes its own copy of your map disc on this Mac, then checks that it can build new maps from it. This
+                        takes a few minutes, or less for a disc image.
+                    </TextBlock>
+
+                    <Border Classes="card info" IsVisible="{Binding IsBusy}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent}" Margin="0,0,0,10" AutomationProperties.Name="Copy progress"/>
+                            <TextBlock Classes="body muted" Text="{Binding Detail}"/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="card good" IsVisible="{Binding IsSuccess}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong good" Text="{Binding Status}"/>
+                            <TextBlock Classes="wrap muted" Text="{Binding Detail}"/>
+                            <TextBlock Classes="wrap" Margin="0,10,0,0" IsVisible="{Binding CanTakeOut}"
+                                       Text="You can now take the factory disc out and put it somewhere safe. OpenLion doesn't need it again."/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card warn" IsVisible="{Binding HasWarning}">
+                        <StackPanel>
+                            <TextBlock Classes="body" Text="{Binding Warning}"/>
+                            <Button Content="Open GitHub Issues" Command="{Binding OpenIssuesCommand}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="card bad" IsVisible="{Binding IsFailed}">
+                        <StackPanel>
+                            <TextBlock Classes="wrap strong bad" Text="{Binding Status}"/>
+                            <StackPanel IsVisible="{Binding HasReport}" Margin="0,10,0,0">
+                                <TextBlock Classes="body muted" Text="{Binding Detail}"/>
+                                <TextBlock Classes="body">
+                                    If trying again doesn't help, please report it: press
+                                    <Bold>Open GitHub Issue</Bold>, then <Bold>Show Report File</Bold> and drag the zip into the issue.
+                                </TextBlock>
+                                <WrapPanel>
+                                    <Button Classes="accent" Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                                </WrapPanel>
+                                <TextBlock Classes="wrap muted small">
+                                    The report holds no map data, only what went wrong. GitHub issues are public, so you can open the zip
+                                    and check it first.
+                                </TextBlock>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Classes="body" Text="{Binding Status}" IsVisible="{Binding IsCancelled}"/>
+                    <Button Content="Try Again" Command="{Binding StartCommand}" IsVisible="{Binding CanRetry}"/>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
         <!-- Maps: which countries, and their OpenStreetMap data -->
         <DataTemplate DataType="vm:GetOsmStep">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -432,9 +506,10 @@
                         it every day.
                     </TextBlock>
 
-                    <TextBlock Classes="h2" Text="Which Countries Do You Want on the Card?"/>
+                    <TextBlock Classes="h2" Text="Which Countries Do You Want on the Card?"
+                               IsVisible="{Binding HasChoices}"/>
                     <ListBox Classes="plain" ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice, Mode=TwoWay}"
-                             IsEnabled="{Binding IsIdle}" Margin="0,0,0,10"
+                             IsEnabled="{Binding IsIdle}" IsVisible="{Binding HasChoices}" Margin="0,0,0,10"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="vm:CountryChoice">
@@ -449,6 +524,11 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+
+                    <StackPanel IsVisible="{Binding NoChoices}">
+                        <TextBlock Classes="h2" Text="What Your New Disc Covers"/>
+                        <TextBlock Classes="body" Text="All of Australia. New Zealand is planned."/>
+                    </StackPanel>
 
                     <TextBlock Classes="h2" Text="Map Data"/>
                     <ItemsControl ItemsSource="{Binding Rows}">
@@ -778,6 +858,77 @@
             </ScrollViewer>
         </DataTemplate>
 
+        <!-- Build a map disc -->
+        <DataTemplate DataType="vm:BuildDiscStep">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Classes="h1" Text="Build Your New Maps"/>
+                    <TextBlock Classes="body" Text="{Binding Intro}" IsVisible="{Binding ShowStart}"/>
+
+                    <!-- Running, done, failed or stopped -->
+                    <Border Classes="card info" IsVisible="{Binding IsBusy}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent}" Margin="0,0,0,10" AutomationProperties.Name="Build progress"/>
+                            <TextBlock Classes="wrap muted">
+                                <Run Text="{Binding Detail}"/><Run Text="  ·  "/><Run Text="{Binding Elapsed}"/>
+                            </TextBlock>
+                            <TextBlock Classes="body muted"
+                                       Text="The bar moves by the usual time of each stage, so it may pause or jump."/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card good" IsVisible="{Binding IsDone}">
+                        <StackPanel>
+                            <TextBlock Classes="wrap strong good" Text="{Binding Status}"/>
+                            <TextBlock Classes="wrap" Text="{Binding Detail}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card bad" IsVisible="{Binding IsFailed}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong bad" Text="{Binding Status}"/>
+                            <TextBlock Classes="body muted" Text="{Binding Detail}"/>
+                            <TextBlock Classes="body">
+                                If it fails again, please report it: press
+                                <Bold>Open GitHub Issue</Bold>, then <Bold>Show Report File</Bold> and drag the zip into the issue.
+                                The report contains no map data.
+                            </TextBlock>
+                            <WrapPanel>
+                                <Button Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card info" IsVisible="{Binding IsCancelled}">
+                        <TextBlock Classes="wrap" Text="{Binding Status}"/>
+                    </Border>
+                    <Border Classes="card warn" IsVisible="{Binding HasWarning}">
+                        <TextBlock Classes="wrap" Text="{Binding Warning}"/>
+                    </Border>
+
+                    <!-- Every choice from the steps before -->
+                    <Border Classes="card">
+                        <StackPanel>
+                            <TextBlock Classes="h2" Margin="0,0,0,6" Text="What's Going on the Disc"/>
+                            <ItemsControl ItemsSource="{Binding Summary}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="vm:SummaryRow">
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock DockPanel.Dock="Left" Classes="muted" Width="250" LineHeight="20" Text="{Binding Label}"/>
+                                            <TextBlock Classes="wrap" Text="{Binding Value}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Button Classes="accent" Content="{Binding StartLabel}" Command="{Binding StartCommand}" IsVisible="{Binding ShowStart}"/>
+                    <Button Content="Build Again" Command="{Binding StartCommand}" IsVisible="{Binding ShowRebuild}"/>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
         <!-- Write card -->
         <DataTemplate DataType="vm:WriteCardStep">
             <DockPanel Margin="0,0,16,0">
@@ -867,6 +1018,65 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
+        </DataTemplate>
+
+        <!-- Save Disc: the new disc's image as a file, or burned to a CD -->
+        <DataTemplate DataType="vm:SaveDiscStep">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Classes="h1" Text="Save Your New Disc"/>
+
+                    <StackPanel IsVisible="{Binding IsChoosing}">
+                        <TextBlock Classes="body strong" Text="{Binding BuildText}"/>
+                        <Border Classes="card" IsVisible="{Binding HasBurner}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Classes="accent" Content="Burn to CD" Command="{Binding BurnCommand}"
+                                        VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                <StackPanel>
+                                    <TextBlock Classes="wrap strong" Text="Burn the CD Here"/>
+                                    <TextBlock Classes="wrap" Text="{Binding BurnerNote}"/>
+                                    <TextBlock Classes="wrap muted" Text="OpenLion then reads the CD back to check it."/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Button Classes.accent="{Binding !HasBurner}" Content="Save Disc Image…" Command="{Binding SaveCommand}"/>
+                        <TextBlock Classes="wrap muted small" Margin="0,12,0,0" IsVisible="{Binding OffersBurner}"
+                                   Text="OpenLion can also burn the CD for you when a CD burner is connected."/>
+                    </StackPanel>
+
+                    <Border Classes="card info" IsVisible="{Binding IsWorking}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,0,0,10"
+                                         AutomationProperties.Name="Save progress"/>
+                            <TextBlock Classes="body muted" Text="{Binding Detail}"/>
+                            <TextBlock Classes="body" Text="Leave the CD in until this finishes. Stopping now spoils it."
+                                       IsVisible="{Binding IsWriting}"/>
+                            <Button Content="Stop" Command="{Binding StopCommand}" IsVisible="{Binding CanStop}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card bad" IsVisible="{Binding IsFailed}">
+                        <StackPanel>
+                            <TextBlock Classes="body strong bad" Text="{Binding Error}"/>
+                            <Button Content="Try Again" Command="{Binding AgainCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="card good" IsVisible="{Binding IsDone}">
+                        <StackPanel>
+                            <TextBlock Classes="wrap strong good" Text="{Binding Result}"/>
+                            <TextBlock Classes="h2" Text="What to Do Next"/>
+                            <TextBlock Classes="body">
+                                1. Keep your factory disc somewhere safe: your next update is built from it.<LineBreak/>
+                                2. Cut the navigation unit's power for about a minute before you put the new disc in. Both discs have the
+                                same number, so the unit can otherwise mix the old disc's maps, still in its memory, with the new one's.<LineBreak/>
+                                3. Check a street that wasn't on your old maps, plan a route and try an address search.<LineBreak/>
+                                4. If anything is wrong, cut the power again and put the factory disc back.
+                            </TextBlock>
+                            <Button Content="Save Another Copy" Command="{Binding AgainCommand}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         </DataTemplate>
     </Window.DataTemplates>
 

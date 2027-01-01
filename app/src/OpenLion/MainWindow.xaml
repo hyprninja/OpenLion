@@ -314,18 +314,19 @@
                 </CheckBox>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="0,0,16,0">
-                        <TextBlock Style="{StaticResource H1}" Text="New Maps for Your Holden iQ"/>
+                        <TextBlock Style="{StaticResource H1}" Text="New Maps for Your Holden"/>
                         <TextBlock Style="{StaticResource Body}">
-                            OpenLion makes an up-to-date map card for the Holden iQ sat-nav (VE Commodore Series II and related
-                            models) from OpenStreetMap, the free map built by volunteers.
+                            OpenLion makes up-to-date maps from OpenStreetMap, the free map built by volunteers. It makes a map card
+                            for the Holden iQ sat-nav (VE Commodore Series II and related models), or a map disc for the factory
+                            sat-nav in the VY and VZ Commodore.
                         </TextBlock>
                         <UniformGrid Columns="3" Margin="0,2,-10,0">
                             <Border Style="{StaticResource Card}" Margin="0,0,10,10">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
-                                               Text="1. Copy Your Factory Card"/>
+                                               Text="1. Copy Your Factory Maps"/>
                                     <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
-                                               Text="OpenLion only reads it, and checks every file."/>
+                                               Text="OpenLion copies your card or disc, and checks the copy."/>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}" Margin="0,0,10,10">
@@ -339,31 +340,32 @@
                             <Border Style="{StaticResource Card}" Margin="0,0,10,10">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold"
-                                               Text="3. Make Your New Card"/>
+                                               Text="3. Make Your New Card or Disc"/>
                                     <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
-                                               Text="On a separate, blank SD card."/>
+                                               Text="On a blank SD card, or as an image for a CD."/>
                                 </StackPanel>
                             </Border>
                         </UniformGrid>
                         <TextBlock Style="{StaticResource H2}" Text="What You'll Need"/>
                         <TextBlock Style="{StaticResource Body}">
-                            • Your factory navigation SD card<LineBreak/>
-                            • A blank full-size SD card (or a microSD card in an adapter), 2 to 32 GB<LineBreak/>
-                            • An SD card reader, about 10 GB of free disk space and an internet connection
+                            • <Bold>Holden iQ:</Bold> your factory navigation SD card, a blank full-size SD card (or a microSD card in an
+                            adapter), 2 to 32 GB, and an SD card reader<LineBreak/>
+                            • <Bold>VY or VZ Commodore:</Bold> your factory map disc and a disc drive, or an image of the disc<LineBreak/>
+                            • About 10 GB of free disk space and an internet connection
                         </TextBlock>
                         <Border Style="{StaticResource CardBad}">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold"
                                            Foreground="{StaticResource Bad}" Text="Read This Before You Continue"/>
                                 <TextBlock Style="{StaticResource Body}">
-                                    Your factory card is the only way back to the original maps, and it can't be replaced. OpenLion only reads
-                                    it and refuses to write to any card that looks like a factory card, but no software can rule out every
-                                    mistake or hardware fault. Before you insert it, slide the factory card's lock switch to "locked", and keep
-                                    the card safe once it has been copied.
+                                    Your factory card or disc is the only way back to the original maps, and it can't be replaced, so keep it
+                                    safe. <Bold>Holden iQ:</Bold> OpenLion only reads your factory card and refuses to write to any card that looks
+                                    like one, but no software can rule out every mistake or hardware fault. Before you insert it, slide the
+                                    card's lock switch to "locked".
                                 </TextBlock>
                                 <TextBlock Style="{StaticResource Wrap}">
                                     OpenLion is unofficial, free software, provided "as is" without warranty of any kind. It is not made,
-                                    supported or endorsed by Holden, General Motors, Continental, HERE/Navteq or Whereis. You use it entirely
+                                    supported or endorsed by Holden, General Motors, Continental, Siemens VDO, HERE/Navteq or Whereis. You use it entirely
                                     at your own risk. The authors of OpenLion are not responsible for any damage or loss, including an erased
                                     or damaged factory card, a navigation unit that stops working, or wrong directions. Always follow road
                                     signs and drive safely; OpenStreetMap data can be incomplete or wrong.
@@ -403,6 +405,17 @@
                                 <TextBlock Style="{StaticResource Wrap}" Text="{Binding SavedCopyText}" Margin="0,4,0,0"/>
                                 <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}"
                                            Text="You don't need to insert the factory card again."/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardGood}" Visibility="{Binding HasSavedDisc, Converter={StaticResource BoolToVis}}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Use This Copy" Command="{Binding UseSavedDiscCommand}"
+                                    VerticalAlignment="Center" Margin="16,0,0,0"/>
+                            <StackPanel>
+                                <TextBlock FontWeight="SemiBold" Foreground="{StaticResource Good}" Text="Already Copied to This PC"/>
+                                <TextBlock Style="{StaticResource Wrap}" Text="{Binding SavedDiscText}" Margin="0,4,0,0"/>
+                                <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}" Text="You don't need the factory disc again."/>
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -552,6 +565,67 @@
             </ScrollViewer>
         </DataTemplate>
 
+        <!-- Copy Disc: OpenLion's own copy of the factory disc, and a check that it can build from it -->
+        <DataTemplate DataType="{x:Type vm:CopyDiscStep}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource H1}" Text="Copy Your Factory Disc"/>
+                    <TextBlock Style="{StaticResource Body}">
+                        OpenLion makes its own copy of your map disc on this PC, then checks that it can build new maps from it. This
+                        takes a few minutes, or less for a disc image.
+                    </TextBlock>
+
+                    <Border Style="{StaticResource CardInfo}" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent, Mode=OneWay}" Margin="0,0,0,10" AutomationProperties.Name="Copy progress"/>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Text="{Binding Detail}"/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource CardGood}" Visibility="{Binding IsSuccess, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Foreground="{StaticResource Good}" Text="{Binding Status}"/>
+                            <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}" Text="{Binding Detail}"/>
+                            <TextBlock Style="{StaticResource Wrap}" Margin="0,10,0,0" Visibility="{Binding CanTakeOut, Converter={StaticResource BoolToVis}}"
+                                       Text="You can now take the factory disc out and put it somewhere safe. OpenLion doesn't need it again."/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardWarn}" Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" Text="{Binding Warning}"/>
+                            <Button Content="Open GitHub Issues" Command="{Binding OpenIssuesCommand}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource CardBad}" Visibility="{Binding IsFailed, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Foreground="{StaticResource Bad}" Text="{Binding Status}"/>
+                            <StackPanel Visibility="{Binding HasReport, Converter={StaticResource BoolToVis}}" Margin="0,10,0,0">
+                                <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Text="{Binding Detail}"/>
+                                <TextBlock Style="{StaticResource Body}">
+                                    If trying again doesn't help, please report it: press
+                                    <Bold>Open GitHub Issue</Bold>, then <Bold>Show Report File</Bold> and drag the zip into the issue.
+                                </TextBlock>
+                                <WrapPanel>
+                                    <Button Style="{StaticResource Primary}" Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}">
+                                    The report holds no map data, only what went wrong. GitHub issues are public, so you can open the zip
+                                    and check it first.
+                                </TextBlock>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource Body}" Text="{Binding Status}" Visibility="{Binding IsCancelled, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="Try Again" Command="{Binding StartCommand}" Visibility="{Binding CanRetry, Converter={StaticResource BoolToVis}}"/>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
         <!-- Maps: which countries, and their OpenStreetMap data -->
         <DataTemplate DataType="{x:Type vm:GetOsmStep}">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -562,9 +636,15 @@
                         it every day.
                     </TextBlock>
 
-                    <TextBlock Style="{StaticResource H2}" Text="Which Countries Do You Want on the Card?"/>
+                    <TextBlock Style="{StaticResource H2}" Text="Which Countries Do You Want on the Card?"
+                               Visibility="{Binding HasChoices, Converter={StaticResource BoolToVis}}"/>
                     <ListBox Style="{StaticResource CountryList}" ItemsSource="{Binding Choices}"
-                             SelectedItem="{Binding Choice, Mode=TwoWay}" IsEnabled="{Binding IsIdle}" Margin="0,0,0,10"/>
+                             SelectedItem="{Binding Choice, Mode=TwoWay}" IsEnabled="{Binding IsIdle}" Margin="0,0,0,10"
+                             Visibility="{Binding HasChoices, Converter={StaticResource BoolToVis}}"/>
+                    <StackPanel Visibility="{Binding NoChoices, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource H2}" Text="What Your New Disc Covers"/>
+                        <TextBlock Style="{StaticResource Body}" Text="All of Australia. New Zealand is planned."/>
+                    </StackPanel>
 
                     <TextBlock Style="{StaticResource H2}" Text="Map Data"/>
                     <ItemsControl ItemsSource="{Binding Rows}">
@@ -952,6 +1032,77 @@
             </ScrollViewer>
         </DataTemplate>
 
+        <!-- Build a map disc -->
+        <DataTemplate DataType="{x:Type vm:BuildDiscStep}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource H1}" Text="Build Your New Maps"/>
+                    <TextBlock Style="{StaticResource Body}" Text="{Binding Intro}" Visibility="{Binding ShowStart, Converter={StaticResource BoolToVis}}"/>
+
+                    <!-- Running, done, failed or stopped -->
+                    <Border Style="{StaticResource CardInfo}" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent, Mode=OneWay}" Margin="0,0,0,10" AutomationProperties.Name="Build progress"/>
+                            <TextBlock Style="{StaticResource Wrap}" Foreground="{StaticResource Muted}">
+                                <Run Text="{Binding Detail, Mode=OneWay}"/><Run Text="  ·  "/><Run Text="{Binding Elapsed, Mode=OneWay}"/>
+                            </TextBlock>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
+                                       Text="The bar moves by the usual time of each stage, so it may pause or jump."/>
+                            <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardGood}" Visibility="{Binding IsDone, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Foreground="{StaticResource Good}" Text="{Binding Status}"/>
+                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding Detail}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBad}" Visibility="{Binding IsFailed, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Foreground="{StaticResource Bad}" Text="{Binding Status}"/>
+                            <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}" Text="{Binding Detail}"/>
+                            <TextBlock Style="{StaticResource Body}">
+                                If it fails again, please report it: press
+                                <Bold>Open GitHub Issue</Bold>, then <Bold>Show Report File</Bold> and drag the zip into the issue.
+                                The report contains no map data.
+                            </TextBlock>
+                            <WrapPanel>
+                                <Button Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardInfo}" Visibility="{Binding IsCancelled, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Text="{Binding Status}"/>
+                    </Border>
+                    <Border Style="{StaticResource CardWarn}" Visibility="{Binding HasWarning, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Wrap}" Text="{Binding Warning}"/>
+                    </Border>
+
+                    <!-- Every choice from the steps before -->
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H2}" Margin="0,0,0,6" Text="What's Going on the Disc"/>
+                            <ItemsControl ItemsSource="{Binding Summary}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type vm:SummaryRow}">
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock DockPanel.Dock="Left" Foreground="{StaticResource Muted}" Width="250" LineHeight="20" Text="{Binding Label}"/>
+                                            <TextBlock Style="{StaticResource Wrap}" Text="{Binding Value}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Button Style="{StaticResource Primary}" Content="{Binding StartLabel}" Command="{Binding StartCommand}" Visibility="{Binding ShowStart, Converter={StaticResource BoolToVis}}"/>
+                    <Button Content="Build Again" Command="{Binding StartCommand}" Visibility="{Binding ShowRebuild, Converter={StaticResource BoolToVis}}"/>
+                </StackPanel>
+            </ScrollViewer>
+        </DataTemplate>
+
         <!-- Write card -->
         <DataTemplate DataType="{x:Type vm:WriteCardStep}">
             <DockPanel Margin="0,0,16,0">
@@ -1056,6 +1207,49 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
             </DockPanel>
+        </DataTemplate>
+
+        <!-- Save Disc: the new disc's image as a file. OpenLion can't burn on Windows yet -->
+        <DataTemplate DataType="{x:Type vm:SaveDiscStep}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,16,0">
+                    <TextBlock Style="{StaticResource H1}" Text="Save Your New Disc"/>
+
+                    <StackPanel Visibility="{Binding IsChoosing, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding BuildText}"/>
+                        <Button Style="{StaticResource Primary}" Content="Save Disc Image…" Command="{Binding SaveCommand}"/>
+                    </StackPanel>
+
+                    <Border Style="{StaticResource CardInfo}" Visibility="{Binding IsWorking, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Text="{Binding Status}"/>
+                            <ProgressBar Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" Margin="0,0,0,10"
+                                         AutomationProperties.Name="Save progress"/>
+                            <Button Content="Stop" Command="{Binding StopCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBad}" Visibility="{Binding IsFailed, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Body}" FontWeight="SemiBold" Foreground="{StaticResource Bad}" Text="{Binding Error}"/>
+                            <Button Content="Try Again" Command="{Binding AgainCommand}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardGood}" Visibility="{Binding IsDone, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Wrap}" FontWeight="SemiBold" Foreground="{StaticResource Good}" Text="{Binding Result}"/>
+                            <TextBlock Style="{StaticResource H2}" Text="What to Do Next"/>
+                            <TextBlock Style="{StaticResource Body}">
+                                1. Keep your factory disc somewhere safe: your next update is built from it.<LineBreak/>
+                                2. Cut the navigation unit's power for about a minute before you put the new disc in. Both discs have the
+                                same number, so the unit can otherwise mix the old disc's maps, still in its memory, with the new one's.<LineBreak/>
+                                3. Check a street that wasn't on your old maps, plan a route and try an address search.<LineBreak/>
+                                4. If anything is wrong, cut the power again and put the factory disc back.
+                            </TextBlock>
+                            <Button Content="Save Another Copy" Command="{Binding AgainCommand}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
         </DataTemplate>
     </Window.Resources>
 

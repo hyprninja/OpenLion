@@ -77,7 +77,8 @@ public sealed class FactoryMapsStep : StepViewModel
     DiscCheckResult? _refused;
     string _refusedImage = "";
     MapKind? _kind;
-    bool _usesSavedCopy, _ownerChose, _refreshing;
+    MapKind? _savedCopy;
+    bool _ownerChose, _refreshing;
 
     /// <param name="checkImage">Asks the engine about a disc image (tests give their own).</param>
     public FactoryMapsStep(AppState state, Func<List<DriveSnapshot>> readDrives, Func<List<MapDisc>>? readDiscs = null,
@@ -88,7 +89,8 @@ public sealed class FactoryMapsStep : StepViewModel
         readDiscs ??= MapDiscs.InDrives;
         _poller = new(() => (readDrives(), readDiscs()));
         _poller.Updated += Refresh;
-        UseSavedCopyCommand = new RelayCommand(UseSavedCopy, () => HasSavedCopy && !IsChecking);
+        UseSavedCopyCommand = new RelayCommand(() => UseSavedCopy(MapKind.Card), () => HasSavedCopy && !IsChecking);
+        UseSavedDiscCommand = new RelayCommand(() => UseSavedCopy(MapKind.Disc), () => HasSavedDisc && !IsChecking);
         ChooseImageCommand = new RelayCommand(() => _ = ChooseImageAsync(), () => !IsChecking);
         CancelCommand = new RelayCommand(() => _check?.Cancel(), () => IsChecking);
         SaveReportCommand = new RelayCommand(SaveReport, () => CanReport);
@@ -97,6 +99,7 @@ public sealed class FactoryMapsStep : StepViewModel
     }
 
     public ICommand UseSavedCopyCommand { get; }
+    public ICommand UseSavedDiscCommand { get; }
     public ICommand ChooseImageCommand { get; }
     public ICommand CancelCommand { get; }
     public ICommand SaveReportCommand { get; }
@@ -126,11 +129,10 @@ public sealed class FactoryMapsStep : StepViewModel
     public bool IsWaiting => NoneFound && !IsChecking;
     public bool IsChecking => Phase == MapsPhase.Checking;
     public override bool IsWorking => IsChecking;
-    public override bool CanGoNext => Phase == MapsPhase.Chosen && Kind == MapKind.Card;
+    public override bool CanGoNext => Phase == MapsPhase.Chosen;
     public override string NextHint => Phase switch
     {
         MapsPhase.Checking => "",
-        MapsPhase.Chosen => "The next steps for a map disc aren't built yet.",
         _ => NoneFound ? "Insert your factory card or map disc, or choose a disc image, to continue." : "Choose your factory maps to continue.",
     };
 
@@ -160,12 +162,19 @@ public sealed class FactoryMapsStep : StepViewModel
         ? $"{CardNames.Display(f.CardVersion) ?? "Factory card"}{(f.Label.Length > 0 ? $" (label {f.Label})" : "")}, {f.TotalBytes / 1e9:N1} GB card, copied and checked."
         : "";
 
-    /// <summary>Raised when the user picks the card copied in an earlier run: go straight to the Maps step.</summary>
+    /// <summary>A checked copy of a map disc from an earlier run is still on this PC.</summary>
+    public bool HasSavedDisc => _state.UsableDiscCopy() is not null;
+    public string SavedDiscText => _state.DiscCopy is { } copy ? copy.Describe() + ", copied and checked." : "";
+
+    /// <summary>The owner chose the copy from an earlier run, whatever is in the drives.</summary>
+    public bool UsesSavedCopy => _savedCopy is not null;
+
+    /// <summary>Raised when the user picks the card or disc copied in an earlier run: go straight to the Maps step.</summary>
     public event Action? SkipCopyRequested;
 
-    void UseSavedCopy()
+    void UseSavedCopy(MapKind kind)
     {
-        _usesSavedCopy = true;
+        _savedCopy = kind;
         Settle();
         SkipCopyRequested?.Invoke();
     }
@@ -284,10 +293,10 @@ public sealed class FactoryMapsStep : StepViewModel
             }
         }
         _flow.Move(_check is not null ? MapsPhase.Checking
-            : Selected is not null || _usesSavedCopy ? MapsPhase.Chosen
+            : Selected is not null || UsesSavedCopy ? MapsPhase.Chosen
             : HasProblem ? MapsPhase.NotUsable
             : NoneFound ? MapsPhase.Looking : MapsPhase.Choosing);
-        Kind = _usesSavedCopy ? MapKind.Card : Selected?.Kind;
+        Kind = _savedCopy ?? Selected?.Kind;
         Raise(nameof(Phase)); Raise(nameof(IsChecking)); Raise(nameof(NoneFound)); Raise(nameof(IsWaiting)); Raise(nameof(Warning)); Raise(nameof(HasWarning));
         Raise(nameof(CanReport)); Raise(nameof(CanGoNext));
     }
@@ -321,7 +330,7 @@ public sealed class FactoryMapsStep : StepViewModel
     /// <summary>People name files after themselves, and logs and reports end up on GitHub. What the engine says to the
     /// owner can name files too, so neither ever holds that.</summary>
     string WithoutNames(string text) =>
-        ErrorReport.Sanitize(text.Replace(_refusedImage, "%IMAGE%").Replace(RefusedImage, "%IMAGE%"));
+        ErrorReport.Sanitize(ErrorReport.WithoutFile(text, _refusedImage, "%IMAGE%"));
 
     static NavigationCard? SafeRead(string root)
     {
@@ -336,7 +345,8 @@ public sealed class FactoryMapsStep : StepViewModel
 
     public override void OnEnter()
     {
-        _usesSavedCopy = false;
+        _savedCopy = null;
+        Raise(nameof(HasSavedDisc)); Raise(nameof(SavedDiscText));
         Forget();
         Settle();
         _poller.Start();

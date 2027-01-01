@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace OpenLion.Core.Engine;
 
 /// <summary>What the engine says about a disc image.</summary>
@@ -8,6 +6,9 @@ public sealed record DiscCheckResult
     public bool Ok { get; init; }
     public int Number { get; init; }
     public int? Year { get; init; }
+    /// <summary>Of the image as a plain ISO.</summary>
+    public string Sha256 { get; init; } = "";
+    public long Bytes { get; init; }
     /// <summary>For the owner of a disc that can be used but that we haven't seen before; "" for one we know.</summary>
     public string Warning { get; init; } = "";
     /// <summary>Why it can't be used, for the owner.</summary>
@@ -21,24 +22,28 @@ public sealed record DiscCheckResult
 }
 
 /// <summary>Runs <c>python -m openlion.carin_disc --json</c>: whether an image is a VY/VZ map disc that OpenLion can build from.
-/// It only reads the image.</summary>
+/// It never changes the image.</summary>
 public static class DiscCheck
 {
     static readonly string[] NothingToReport = ["not_a_map_disc", "ours"];
 
-    public static async Task<DiscCheckResult> RunAsync(string image, CancellationToken ct = default)
+    public static Task<DiscCheckResult> RunAsync(string image, CancellationToken ct = default) => RunAsync([image], ct);
+
+    /// <summary>Checks the image, and if it passes saves it as a plain ISO. <paramref name="copy"/> must not exist yet.</summary>
+    public static Task<DiscCheckResult> SaveAsync(string image, string copy, CancellationToken ct = default) => RunAsync([image, "--save", copy], ct);
+
+    static async Task<DiscCheckResult> RunAsync(string[] arguments, CancellationToken ct)
     {
-        var engine = await Task.Run(() => EngineLocator.Locate(), ct) ?? throw new InvalidOperationException(
-            "The map engine (Python) wasn't found. Please reinstall OpenLion.");
+        var engine = await Task.Run(EngineLocator.LocateOrThrow, ct);
         var log = new List<string>();
-        int code = await EngineRunner.RunAsync(engine, ["-m", "openlion.carin_disc", image, "--json"], log.Add, ct);
+        int code = await EngineRunner.RunAsync(engine, ["-m", "openlion.carin_disc", .. arguments, "--json"], log.Add, ct);
         return Read(log, code);
     }
 
     /// <summary>Turns the engine's output lines into a result. Public for tests.</summary>
     public static DiscCheckResult Read(IReadOnlyList<string> log, int exitCode)
     {
-        if (Result(log) is not { } r || (r.GetProperty("ok").GetBoolean() && exitCode != 0))
+        if (EngineResult.Find(log) is not { } r || (r.GetProperty("ok").GetBoolean() && exitCode != 0))
             return new DiscCheckResult
             {
                 Error = $"The map engine stopped without a result (exit code {exitCode}).",
@@ -50,34 +55,15 @@ public static class DiscCheck
         return new DiscCheckResult
         {
             Ok = ok,
-            Number = Number(r, "disc_id") ?? 0,
-            Year = Number(r, "year"),
-            Warning = Text(r, "warning"),
-            Error = Text(r, "error"),
-            Reason = $"{Text(r, "reason")}: {Text(r, "detail")}",
-            WorthReporting = !ok && !NothingToReport.Contains(Text(r, "reason")),
+            Number = EngineResult.Number(r, "disc_id") ?? 0,
+            Year = EngineResult.Number(r, "year"),
+            Sha256 = EngineResult.Text(r, "sha256"),
+            Bytes = EngineResult.Number(r, "bytes") ?? 0,
+            Warning = EngineResult.Text(r, "warning"),
+            Error = EngineResult.Text(r, "error"),
+            Reason = $"{EngineResult.Text(r, "reason")}: {EngineResult.Text(r, "detail")}",
+            WorthReporting = !ok && !NothingToReport.Contains(EngineResult.Text(r, "reason")),
             Log = [.. log.Where(l => !l.StartsWith('{'))],
         };
     }
-
-    static JsonElement? Result(IEnumerable<string> log)
-    {
-        foreach (var line in log.Where(l => l.StartsWith('{')).Reverse())
-        {
-            try
-            {
-                var e = JsonDocument.Parse(line).RootElement;
-                if (Text(e, "event") == "result")
-                    return e;
-            }
-            catch (JsonException) { }
-        }
-        return null;
-    }
-
-    static string Text(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
-
-    static int? Number(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
 }

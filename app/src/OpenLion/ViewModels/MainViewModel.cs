@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Windows.Input;
 using OpenLion.Core;
 using OpenLion.Core.Drives;
-using OpenLion.Core.Engine;
 
 namespace OpenLion.ViewModels;
 
@@ -11,12 +10,14 @@ public sealed class MainViewModel : ObservableObject
 {
     readonly AppState _state = AppState.Load();
     readonly Func<List<DriveSnapshot>> _readDrives;
+    readonly DiscTools _discTools;
     readonly IReadOnlyList<StepViewModel> _opening;
     readonly FactoryMapsStep _maps;
     /// <summary>The steps for each kind of maps chosen so far. A card pulled out and put back finds the choices made
     /// for it, until the owner goes on with the other kind.</summary>
     readonly Dictionary<MapKind, StepViewModel[]> _workflows = [];
     Session? _cardSession;
+    DiscSession? _discSession;
     int _index;
 
     /// <summary>The steps in the list. Only the opening ones until there's something to work from.</summary>
@@ -33,19 +34,19 @@ public sealed class MainViewModel : ObservableObject
     public ICommand BackCommand { get; }
 
     /// <param name="readDrives">Reads the drives connected right now (tests give their own).</param>
-    /// <param name="readDiscs">Reads the map discs in the disc drives.</param>
-    /// <param name="checkImage">Asks the engine about a disc image.</param>
-    public MainViewModel(Func<List<DriveSnapshot>>? readDrives = null, Func<List<MapDisc>>? readDiscs = null,
-        Func<string, CancellationToken, Task<DiscCheckResult>>? checkImage = null)
+    /// <param name="discTools">The disc drives, the map engine and the burner, for a map disc.</param>
+    public MainViewModel(Func<List<DriveSnapshot>>? readDrives = null, DiscTools? discTools = null)
     {
         _readDrives = readDrives ?? DriveService.GetDrives;
-        _maps = new FactoryMapsStep(_state, _readDrives, readDiscs, checkImage);
+        _discTools = discTools ?? new DiscTools();
+        _maps = new FactoryMapsStep(_state, _readDrives, _discTools.ReadDiscs, _discTools.Check);
         Steps = _opening = [new WelcomeStep(), _maps];
         foreach (var step in _opening)
             step.PropertyChanged += OnStepChanged;
         _maps.SkipCopyRequested += () =>
         {
-            _cardSession!.UseSavedFactoryCopy();
+            if (_maps.Kind == MapKind.Card)
+                _cardSession!.UseSavedFactoryCopy();
             GoTo(Steps.ToList().FindIndex(st => st is GetOsmStep));
         };
         NextCommand = new RelayCommand(() => GoTo(_index + 1), () => _index < Steps.Count - 1 && Current.CanGoNext);
@@ -66,22 +67,22 @@ public sealed class MainViewModel : ObservableObject
         new WriteCardStep(s),
     ];
 
-    static StepViewModel[] DiscSteps() =>
+    static StepViewModel[] DiscSteps(DiscSession s) =>
     [
-        new PlannedStep("Copy Disc"),
-        new PlannedStep("Maps") { Section = "What to Include" },
-        new PlannedStep("House Numbers"),
-        new PlannedStep("Build Maps") { Section = "Your New Disc" },
-        new PlannedStep("Burn Disc"),
+        new CopyDiscStep(s),
+        new GetOsmStep(s) { Section = "What to Include" },
+        new HouseNumbersStep(s),
+        new BuildDiscStep(s) { Section = "Your New Disc" },
+        new SaveDiscStep(s),
     ];
 
     void ListSteps()
     {
         if (_maps.Kind is { } kind && !_workflows.ContainsKey(kind))
         {
-            if (kind == MapKind.Card)
-                _cardSession = new Session(_readDrives, _state);
-            _workflows[kind] = kind == MapKind.Card ? CardSteps(_cardSession!) : DiscSteps();
+            _workflows[kind] = kind == MapKind.Card
+                ? CardSteps(_cardSession = new Session(_readDrives, _state))
+                : DiscSteps(_discSession = new DiscSession(_state, _discTools));
             foreach (var step in _workflows[kind])
                 step.PropertyChanged += OnStepChanged;
         }
@@ -95,8 +96,14 @@ public sealed class MainViewModel : ObservableObject
     {
         foreach (var other in _workflows.Keys.Where(k => k != _maps.Kind).ToList())
             _workflows.Remove(other);
-        if (_maps.Kind != MapKind.Card)
+        if (_maps.Kind == MapKind.Disc)
+        {
+            if (_maps.UsesSavedCopy)
+                _discSession!.UseSavedCopy();
+            else
+                _discSession!.Source = _maps.Selected as DiscCandidate;
             return;
+        }
         var card = _maps.Selected as CardCandidate;
         _cardSession!.FactoryDrive = card?.Drive;
         _cardSession.FactoryCard = card?.Card;

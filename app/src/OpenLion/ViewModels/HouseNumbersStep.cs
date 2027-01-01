@@ -9,21 +9,21 @@ using OpenLion.Core.Reports;
 namespace OpenLion.ViewModels;
 
 /// <summary>Optional step: house numbers from G-NAF, the Australian government's address file, for
-/// streets OpenStreetMap has none on. Only for cards with Australia on them.</summary>
+/// streets OpenStreetMap has none on. Only for cards and discs with Australia on them.</summary>
 public sealed class HouseNumbersStep : ActivityStep
 {
-    readonly Session _session;
+    readonly MapSession _session;
     readonly GnafDownloader _downloader;
     bool _wanted;
     GnafData? _cached;
     GnafRemote? _remote;
     string _remoteText = "";
 
-    public HouseNumbersStep(Session session) : base("House Numbers", "gnaf")
+    public HouseNumbersStep(MapSession session) : base("House Numbers", "gnaf")
     {
         _session = session;
         _downloader = new GnafDownloader(OsmDownloader.CreateClient(ErrorReport.AppVersion), AppPaths.GnafFolder);
-        _wanted = session.State.HouseNumbers ?? true;
+        _wanted = session.WantsHouseNumbers;
         // Download waits for a running check: it needs the release the check is still fetching.
         DownloadCommand = new RelayCommand(() => _ = DownloadAsync(), () => !IsBusy && !IsChecking && WantsDownload);
         CheckCommand = new RelayCommand(() => _ = CheckAsync(), () => !IsBusy && !IsChecking && Wanted);
@@ -45,7 +45,7 @@ public sealed class HouseNumbersStep : ActivityStep
         set
         {
             if (IsBusy || !Set(ref _wanted, value)) return;
-            _session.State.HouseNumbers = value;
+            _session.WantsHouseNumbers = value;
             try { _session.State.Save(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Write("gnaf: state not saved: " + e.Message); }
             AppLog.Write("gnaf: wanted " + value);

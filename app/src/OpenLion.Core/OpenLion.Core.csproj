@@ -17,7 +17,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-windows'">
-    <Compile Remove="Authenticode.cs;KeepAwake.cs;Drives\DriveService.cs;Drives\NativeMethods.cs" />
+    <Compile Remove="Authenticode.cs;KeepAwake.cs;Drives\DriveService.cs;Drives\DiscDevice.cs;Drives\NativeMethods.cs" />
   </ItemGroup>
 
   <ItemGroup>
