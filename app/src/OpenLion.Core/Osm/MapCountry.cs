@@ -14,6 +14,11 @@ public sealed record MapCountry(string Code, string Title, string GeofabrikPath,
 
     public Uri LatestUrl => new($"https://download.geofabrik.de/{GeofabrikPath}-latest.osm.pbf");
 
+    /// <summary>The country Geofabrik's file name is for ("new-zealand-latest.osm.pbf"), or null when it isn't named
+    /// after one of these. People's own extracts can have any name.</summary>
+    public static MapCountry? ByFileName(string fileName) =>
+        All.FirstOrDefault(c => fileName.StartsWith(c.GeofabrikPath.Split('/')[^1] + "-", StringComparison.OrdinalIgnoreCase));
+
     public static MapCountry? ByCode(string? code) =>
         All.FirstOrDefault(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase));
 

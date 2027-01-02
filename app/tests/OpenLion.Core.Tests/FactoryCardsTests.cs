@@ -51,11 +51,19 @@ public class FactoryCardsTests
         Assert.Null(state.UsableFactoryCopy());                       // no card_root/: made before 1.3
 
         Directory.CreateDirectory(t.Sub("copy", "card_root"));
+        Assert.Null(state.UsableFactoryCopy());                       // nothing says what its files should be
+        t.File("copy/manifest.tsv", "");
+        Assert.Null(state.UsableFactoryCopy());
+        t.ListCardRoot("copy/card_root");
         Assert.Equal(state.Factory, state.UsableFactoryCopy());
 
         Assert.Null(new AppState { Factory = Record(verified: false), FactoryCopyPath = t.Sub("copy") }.UsableFactoryCopy());
         Assert.Null(new AppState { Factory = Record(), FactoryCopyPath = t.Sub("gone") }.UsableFactoryCopy());
         Assert.Null(new AppState { Factory = null, FactoryCopyPath = t.Sub("copy") }.UsableFactoryCopy());
         Assert.Null(new AppState { Factory = Record(), FactoryCopyPath = null }.UsableFactoryCopy());
+
+        state.DistrustFactoryCopy();
+        Assert.Null(state.UsableFactoryCopy());
+        Assert.Equal(Record().VolumeSerial, state.Factory!.VolumeSerial);       // still the card that's never written to
     }
 }

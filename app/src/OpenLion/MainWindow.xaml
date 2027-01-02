@@ -525,7 +525,7 @@
                                        Foreground="{StaticResource Good}" Text="{Binding Status}"/>
                             <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
                                        Text="{Binding Detail}"/>
-                            <TextBlock Style="{StaticResource Wrap}"
+                            <TextBlock Style="{StaticResource Wrap}" Visibility="{Binding CanTakeOut, Converter={StaticResource BoolToVis}}"
                                        Text="You can now take the factory card out and put it somewhere safe. OpenLion doesn't need it again."/>
                         </StackPanel>
                     </Border>
@@ -537,23 +537,25 @@
                                        Foreground="{StaticResource Bad}" Text="{Binding Status}"/>
                             <TextBlock Style="{StaticResource Body}" Foreground="{StaticResource Muted}"
                                        Text="{Binding Detail}"/>
-                            <TextBlock Style="{StaticResource Body}"
-                                       Text="Your factory card has not been changed. Please report this so OpenLion can support your card:"/>
-                            <TextBlock Style="{StaticResource Body}" Margin="16,0,0,10">
-                                1. Press <Bold>Open GitHub Issue</Bold> (you'll need a free GitHub account).<LineBreak/>
-                                2. Fill in your car and card version.<LineBreak/>
-                                3. Press <Bold>Show Report File</Bold> and drag the zip into the issue.
-                            </TextBlock>
-                            <WrapPanel>
-                                <Button Style="{StaticResource Primary}" Content="Open GitHub Issue"
-                                        Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
-                                <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
-                                <Button Content="Copy Summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,8"/>
-                            </WrapPanel>
-                            <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}">
-                                The report contains no map data: only your card's version files, a list of file names and
-                                checksums, and what went wrong. GitHub issues are public, so you can open the zip and check it first.
-                            </TextBlock>
+                            <StackPanel Visibility="{Binding CanReport, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Style="{StaticResource Body}"
+                                           Text="Your factory card has not been changed. Please report this so OpenLion can support your card:"/>
+                                <TextBlock Style="{StaticResource Body}" Margin="16,0,0,10">
+                                    1. Press <Bold>Open GitHub Issue</Bold> (you'll need a free GitHub account).<LineBreak/>
+                                    2. Fill in your car and card version.<LineBreak/>
+                                    3. Press <Bold>Show Report File</Bold> and drag the zip into the issue.
+                                </TextBlock>
+                                <WrapPanel>
+                                    <Button Style="{StaticResource Primary}" Content="Open GitHub Issue"
+                                            Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="Copy Summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,8"/>
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource Wrap}" FontSize="12" Foreground="{StaticResource Muted}">
+                                    The report contains no map data: only your card's version files, a list of file names and
+                                    checksums, and what went wrong. GitHub issues are public, so you can open the zip and check it first.
+                                </TextBlock>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

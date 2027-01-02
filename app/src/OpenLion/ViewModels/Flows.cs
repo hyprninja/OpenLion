@@ -32,14 +32,15 @@ public static class Flows
 
     public static readonly StateFlow<CopyPhase> Copy = new("copy",
         "Copy Card: copy the factory card and check every file, then check OpenLion can re-create its map " +
-        "tables byte for byte. Only Verified lets the wizard go on.",
+        "tables byte for byte. A copy from an earlier run goes straight to Verified, or to Failed if it can't be used any " +
+        "more. Only Verified lets the wizard go on.",
         CopyPhase.Waiting,
-        (CopyPhase.Waiting, [CopyPhase.Copying]),
+        (CopyPhase.Waiting, [CopyPhase.Copying, CopyPhase.Verified, CopyPhase.Failed]),
         (CopyPhase.Copying, [CopyPhase.Checking, CopyPhase.Failed, CopyPhase.Cancelled]),
         (CopyPhase.Checking, [CopyPhase.Verified, CopyPhase.Failed, CopyPhase.Cancelled]),
-        (CopyPhase.Verified, [CopyPhase.Copying]),
-        (CopyPhase.Failed, [CopyPhase.Copying]),
-        (CopyPhase.Cancelled, [CopyPhase.Copying]));
+        (CopyPhase.Verified, [CopyPhase.Copying, CopyPhase.Failed]),
+        (CopyPhase.Failed, [CopyPhase.Copying, CopyPhase.Verified]),
+        (CopyPhase.Cancelled, [CopyPhase.Copying, CopyPhase.Verified, CopyPhase.Failed]));
 
     public static readonly StateFlow<CopyPhase> CopyDisc = new("copy disc",
         "Copy Disc: read every sector of the factory disc (an image goes straight on to Checking), then check that it can be " +
@@ -54,11 +55,12 @@ public static class Flows
 
     public static readonly StateFlow<BuildPhase> Build = new("build",
         "Build Maps, for a card and for a disc: run the engine. Entering the step lands on Done (an earlier build still matches), " +
-        "Ready, or Blocked (the copy or the OSM data is missing). Only Done lets the wizard go on.",
+        "Ready, or Blocked (the copy or the OSM data is missing). A build checks the factory copy first: a damaged one is " +
+        "Blocked too, until the card is copied again. Only Done lets the wizard go on.",
         BuildPhase.Ready,
         (BuildPhase.Ready, [BuildPhase.Building, BuildPhase.Done, BuildPhase.Blocked]),
         (BuildPhase.Blocked, [BuildPhase.Ready, BuildPhase.Done]),
-        (BuildPhase.Building, [BuildPhase.Done, BuildPhase.Failed, BuildPhase.Cancelled]),
+        (BuildPhase.Building, [BuildPhase.Done, BuildPhase.Failed, BuildPhase.Cancelled, BuildPhase.Blocked]),
         (BuildPhase.Done, [BuildPhase.Ready, BuildPhase.Building]),
         (BuildPhase.Failed, [BuildPhase.Ready, BuildPhase.Done, BuildPhase.Building]),
         (BuildPhase.Cancelled, [BuildPhase.Ready, BuildPhase.Done, BuildPhase.Building]));

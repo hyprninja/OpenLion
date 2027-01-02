@@ -141,10 +141,10 @@ public sealed class BuildMapsStep : StepViewModel
     public override string NextHint => IsIdleOrFailed ? "Build the maps to continue." : "";
     public override bool IsWorking => IsBusy;
 
-    string? FactoryNavigation => _session.FactoryCopy?.NavigationPath ??
-                                 (_session.State.FactoryCopyPath is { } p ? Path.Combine(p, "navigation") : null);
-    string? FactoryManifest => _session.FactoryCopy?.ManifestPath ??
-                               (_session.State.FactoryCopyPath is { } p ? Path.Combine(p, "manifest.tsv") : null);
+    string? FactoryNavigation => _session.FactoryNavigation;
+    string? FactoryManifest => _session.FactoryManifest;
+    string CopyDamaged => $"OpenLion's copy of your factory card on this {Os.Computer} has been damaged. Go back to Factory Maps, " +
+                          "put the card in and copy it again.";
 
     public override void OnEnter()
     {
@@ -155,7 +155,7 @@ public sealed class BuildMapsStep : StepViewModel
         Summary = Summarise();
         var osm = _session.Osm;
         var build = _session.State.Build;
-        if (build is not null && osm is not null && build.Matches(_session.FactoryRecord, _session.BuildKey(), _session.FilesAdded()))
+        if (build is not null && osm is not null && build.Matches(_session.FactoryRecord, _session.BuildKey(), _session.FilesAdded(), _session.FactoryFiles()))
         {
             _session.Build = build;
             _session.RequiredBytes = build.Bytes;
@@ -178,7 +178,7 @@ public sealed class BuildMapsStep : StepViewModel
                 ? $" The new card only covers {Places}."
                 : "");
         Warning = CheckResources();
-        if (FactoryNavigation is null || !Directory.Exists(FactoryNavigation) || osm is null)
+        if (_session.FactoryRecord is null || FactoryNavigation is null || !Directory.Exists(FactoryNavigation) || osm is null)
         {
             Warning = "Go back and finish copying your factory card and downloading the maps first.";
             Phase = BuildPhase.Blocked;
@@ -306,7 +306,6 @@ public sealed class BuildMapsStep : StepViewModel
         _progress = null;
         _session.Build = null;
         Percent = 0;
-        Status = "Starting the map engine…";
         Detail = "";
         FailedDownloads = "";
         Warning = CheckResources();
@@ -319,6 +318,17 @@ public sealed class BuildMapsStep : StepViewModel
         BuildResult? result = null;
         try
         {
+            Status = "Checking the copy of your factory card…";
+            if (await Task.Run(() => DamageToCopy(ct), ct) is { } damage)
+            {
+                AppLog.Write("build: the factory copy is damaged: " + damage);
+                _session.DistrustFactoryCopy();
+                Status = "";
+                Warning = CopyDamaged;
+                Phase = BuildPhase.Blocked;
+                return;
+            }
+            Status = "Starting the map engine…";
             var engine = EngineLocator.Locate() ?? throw new InvalidOperationException(
                 "The map engine (Python) wasn't found. Please reinstall OpenLion.");
             // Old output goes first: it belongs to OpenLion and is rebuilt every time.
@@ -327,6 +337,7 @@ public sealed class BuildMapsStep : StepViewModel
                 foreach (var d in new[] { AppPaths.BuildOutput, AppPaths.BuildOutput + ".partial" })
                     if (Directory.Exists(d))
                         Directory.Delete(AppPaths.EnsureInside(d, AppPaths.Root), true);
+                File.Delete(FileManifest.PathFor(AppPaths.BuildOutput));
             }, ct);
             _session.State.Build = null;
             _session.State.Save();
@@ -334,7 +345,7 @@ public sealed class BuildMapsStep : StepViewModel
             var bbox = MapBuild.BboxFromEnvironment();
             var extracts = _session.Countries.Zip(osm, (c, e) => (c.Code, e.Path)).ToList();
             var zones = _session.SpeedZones.Select(z => z.Path).ToList();
-            var req = new BuildRequest(extracts, nav, FactoryManifest is { } m && File.Exists(m) ? m : null,
+            var req = new BuildRequest(extracts, nav, FactoryManifest,
                 AppPaths.BuildWorkFolder, AppPaths.BuildOutput, bbox, zones, AppPaths.CamerasFolder, _session.Gnaf?.Path,
                 _session.Voice?.Path, AppPaths.GovDataFolder, _session.RepairMapProgram, _session.SpeedCameras, _session.RoadAlerts);
             AppLog.Write($"build: engine {engine.Python} ({(engine.Bundled ? "bundled" : "dev")}), " +
@@ -379,9 +390,12 @@ public sealed class BuildMapsStep : StepViewModel
                 Fail(result.Error ?? "unknown error", result, null);
                 return;
             }
-            var record = new BuildRecord(result.CardPath ?? AppPaths.BuildOutput, _session.FactoryRecord?.VolumeSerial ?? 0,
+            // The engine has just checked these files. Their list shows later whether they're still the same.
+            var built = result.CardPath ?? AppPaths.BuildOutput;
+            await Task.Run(() => FileManifest.Write(FileManifest.PathFor(built), FileManifest.Of(built, FileManifest.Navigation, ct)), ct);
+            var record = new BuildRecord(built, _session.FactoryRecord?.VolumeSerial ?? 0,
                 _session.BuildKey()!, osm.Min(e => e.DataDate), result.Files, result.Bytes, DateTime.UtcNow, bbox is not null,
-                Failures(result.Cameras, result.GovData), ErrorReport.AppVersion, _session.FilesAdded());
+                Failures(result.Cameras, result.GovData), ErrorReport.AppVersion, _session.FilesAdded(), _session.FactoryFiles());
             FailedDownloads = record.FailedDownloads ?? "";
             _session.State.Build = record;
             _session.State.Save();
@@ -409,6 +423,18 @@ public sealed class BuildMapsStep : StepViewModel
         {
             _timer.Stop();
             _clock.Stop();
+        }
+    }
+
+    string? DamageToCopy(CancellationToken ct)
+    {
+        try
+        {
+            return CardCopier.Damage(_session.State.FactoryCopyPath!, ct);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return e.Message;
         }
     }
 

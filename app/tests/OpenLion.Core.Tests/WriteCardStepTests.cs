@@ -19,10 +19,10 @@ public sealed class WriteCardStepTests : IDisposable
     {
         Directory.CreateDirectory(AppPaths.Root);
         File.Delete(AppPaths.StateFile);
-        _t.File("copy/navigation/cdrom.txt", "Volume: CD_TEST");
-        _t.File("copy/card_root/config/create_cd", "config");
+        _t.FactoryCopy("copy");
         _t.File("build/navigation/cdrom.txt", "Volume: CD_TEST");
         _t.File("build/navigation/db_aunz/db/auz.mp0", new string('m', 5_000_000));
+        _t.ListMaps("build/navigation");
         Directory.CreateDirectory(_t.Sub("card"));
         _session = new Session(Drives);
         _session.State.FactoryCopyPath = _t.Sub("copy");
@@ -79,6 +79,18 @@ public sealed class WriteCardStepTests : IDisposable
         await Until(() => !_step.IsBusy);
     }
 
+    /// <summary>The maps are checked and the card is allowed, then a file can't be read: the write fails after it has
+    /// started on the card.</summary>
+    async Task WriteThatFailsPartway(string file)
+    {
+        FileStream? locked = null;
+        _beforeGate = () => locked ??= new FileStream(Path.Combine(_t.Sub("build", "navigation"), file), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        await Write();
+        _beforeGate = () => { };
+        Assert.NotNull(locked);
+        locked.Dispose();
+    }
+
     async Task WriteAgainWorks()
     {
         _step.AgainCommand.Execute(null);
@@ -119,11 +131,7 @@ public sealed class WriteCardStepTests : IDisposable
     [InlineData("openlion.partial/config/create_cd")]
     public async Task WhateverAFailedWriteLeavesCanBeWrittenAgain(string leftOver)
     {
-        _beforeGate = () => _beforeGate = () => { };
-        var plan = _t.Sub("build", "navigation", "db_aunz", "db", "auz.mp0");
-        // locked for reading: the write fails after it has started on the card
-        using (new FileStream(plan, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            await Write();
+        await WriteThatFailsPartway("db_aunz/db/auz.mp0");
         Assert.Equal(WriteStepPhase.Failed, _step.Phase);
         _t.File("card/" + leftOver, "left over");
         await WriteAgainWorks();
@@ -132,8 +140,7 @@ public sealed class WriteCardStepTests : IDisposable
     [Fact]
     public async Task ACardIsRememberedAcrossRestartsBeforeTheWriteStarts()
     {
-        using (new FileStream(_t.Sub("build", "navigation", "cdrom.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            await Write();
+        await WriteThatFailsPartway("cdrom.txt");
         Assert.Equal(WriteStepPhase.Failed, _step.Phase);
         Assert.Contains(CardSerial, AppState.Load().WrittenByOpenLion);
     }
@@ -146,6 +153,41 @@ public sealed class WriteCardStepTests : IDisposable
         Assert.Equal(WriteStepPhase.Failed, _step.Phase);
         Assert.Empty(_session.State.WrittenByOpenLion);
         Assert.True(File.Exists(_t.Sub("card", "holiday.jpg")));
+    }
+
+    [Fact]
+    public async Task ACardSwappedAtTheLastMomentIsNotRemembered()
+    {
+        _beforeGate = () => _serial = 0x5A5A_0002;
+        await Write();
+        Assert.Equal(WriteStepPhase.Failed, _step.Phase);
+        Assert.Contains("A different card", _step.Error);
+        Assert.Empty(_session.State.WrittenByOpenLion);
+        Assert.Empty(Directory.GetFileSystemEntries(_t.Sub("card")));
+    }
+
+    [Fact]
+    public async Task DamagedMapsAreForgottenAndHaveToBeBuiltAgain()
+    {
+        _session.State.Build = _session.Build;
+        _t.Damage("build/navigation/db_aunz/db/auz.mp0");
+        await Write();
+        Assert.Equal((WriteStepPhase.Failed, false), (_step.Phase, _step.HasBuild));
+        Assert.Contains("Go back to Build Maps and build it again.", _step.Error);
+        Assert.Null(AppState.Load().Build);
+        Assert.Empty(_session.State.WrittenByOpenLion);
+        Assert.Empty(Directory.GetFileSystemEntries(_t.Sub("card")));
+    }
+
+    [Fact]
+    public async Task ADamagedFactoryCopyHasToBeCopiedAgain()
+    {
+        _t.Damage("copy/card_root/config/create_cd");
+        await Write();
+        Assert.Equal((WriteStepPhase.Failed, true), (_step.Phase, _step.HasBuild));
+        Assert.Contains("copy your factory card again", _step.Error);
+        Assert.Null(_session.FactoryRecord);
+        Assert.Empty(Directory.GetFileSystemEntries(_t.Sub("card")));
     }
 
     [Fact]

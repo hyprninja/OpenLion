@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
+using OpenLion.Core.Drives;
 
 namespace OpenLion.Core.Cards;
 
@@ -12,6 +14,62 @@ public static class FileManifest
 {
     const string Header = "path\tsize\tmtime\tsha256";
     const string TimeFormat = "yyyy-MM-dd HH:mm:ss";
+
+    /// <summary>What the paths of a navigation/ folder's files start with.</summary>
+    public const string Navigation = "navigation/";
+
+    /// <summary>Where the list of a folder's files is kept: beside it, so that it never ends up on a card.</summary>
+    public static string PathFor(string folder) => folder + ".tsv";
+
+    /// <summary>Lists a folder's files with their hashes.</summary>
+    /// <param name="prefix">What goes in front of each path: <see cref="Navigation"/>, or "".</param>
+    public static List<ManifestEntry> Of(string folder, string prefix, CancellationToken ct = default)
+    {
+        var list = new List<ManifestEntry>();
+        foreach (var (path, file) in FilesIn(folder, prefix))
+        {
+            ct.ThrowIfCancellationRequested();
+            list.Add(new ManifestEntry(path, file.Length, file.LastWriteTime, CardCopier.Sha256File(file.FullName)));
+        }
+        return list;
+    }
+
+    /// <summary>The first thing in a folder that isn't as listed, or null. What the system itself puts in folders
+    /// (.DS_Store) doesn't matter.</summary>
+    /// <param name="checkContents">Reads every file. Otherwise only names and sizes are compared, which is quick.</param>
+    public static string? Damage(IReadOnlyCollection<ManifestEntry> expected, string folder, string prefix, bool checkContents,
+        CancellationToken ct = default)
+    {
+        if (!Directory.Exists(folder))
+            return "the folder is missing";
+        if (expected.Count == 0 && prefix == Navigation)
+            return "the list of its files is empty";
+        var there = FilesIn(folder, prefix).ToDictionary(f => f.Path, f => f.File, StringComparer.Ordinal);
+        foreach (var e in WithoutSystemItems(expected))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!there.Remove(e.Path, out var file))
+                return $"{e.Path} is missing";
+            if (file.Length != e.Size)
+                return $"{e.Path} has the wrong size";
+            if (checkContents && CardCopier.Sha256File(file.FullName) != e.Sha256)
+                return $"{e.Path} has changed";
+        }
+        return there.Keys.FirstOrDefault() is { } extra ? $"{extra} doesn't belong there" : null;
+    }
+
+    public static IEnumerable<ManifestEntry> WithoutSystemItems(IEnumerable<ManifestEntry> entries) =>
+        entries.Where(e => !SystemItems.IncludesPath(e.Path));
+
+    /// <summary>The same for two folders only when every file in them is.</summary>
+    public static string Fingerprint(IEnumerable<ManifestEntry> entries) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+            string.Concat(entries.OrderBy(e => e.Path, StringComparer.Ordinal).Select(e => $"{e.Path}\t{e.Sha256}\n")))));
+
+    static IEnumerable<(string Path, FileInfo File)> FilesIn(string folder, string prefix) =>
+        new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+            .Select(f => (Path: prefix + Path.GetRelativePath(folder, f.FullName).Replace('\\', '/'), File: f))
+            .Where(f => !SystemItems.IncludesPath(f.Path));
 
     public static void Write(string tsvPath, IEnumerable<ManifestEntry> entries)
     {

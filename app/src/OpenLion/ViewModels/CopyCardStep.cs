@@ -51,7 +51,7 @@ public sealed class CopyCardStep : StepViewModel
         {
             if (!_flow.Move(value)) return;
             Raise(); Raise(nameof(IsBusy)); Raise(nameof(IsFailed)); Raise(nameof(IsSuccess));
-            Raise(nameof(CanRetry)); Raise(nameof(IsCancelled)); Raise(nameof(CanGoNext));
+            Raise(nameof(CanRetry)); Raise(nameof(CanReport)); Raise(nameof(CanTakeOut)); Raise(nameof(IsCancelled)); Raise(nameof(CanGoNext));
         }
     }
 
@@ -60,7 +60,11 @@ public sealed class CopyCardStep : StepViewModel
     public bool IsBusy => Phase is CopyPhase.Copying or CopyPhase.Checking;
     public bool IsFailed => Phase is CopyPhase.Failed;
     public bool IsSuccess => Phase is CopyPhase.Verified;
-    public bool CanRetry => Phase is CopyPhase.Failed or CopyPhase.Cancelled;
+    public bool CanRetry => _session.FactoryDrive is not null && Phase is CopyPhase.Failed or CopyPhase.Cancelled;
+    /// <summary>A card was copied or checked and that failed, so there's something to report.</summary>
+    public bool CanReport => _session.FactoryDrive is not null && IsFailed;
+    /// <summary>A card was copied just now, rather than in an earlier run.</summary>
+    public bool CanTakeOut => _session.FactoryDrive is not null && IsSuccess;
     public double Percent { get => _percent; private set => Set(ref _percent, value); }
     public string Status { get => _status; private set => Set(ref _status, value); }
     public string Detail { get => _detail; private set => Set(ref _detail, value); }
@@ -71,10 +75,33 @@ public sealed class CopyCardStep : StepViewModel
 
     public override void OnEnter()
     {
-        var drive = _session.FactoryDrive;
-        if (drive is not null && _doneForSerial == drive.VolumeSerial && IsSuccess)
-            return; // already copied and checked this card in this session
-        _ = RunAsync();
+        if (_session.FactoryDrive is not { } drive)
+            ShowSavedCopy();
+        else if (!IsSuccess || !IsSameCard(_doneForSerial, drive))
+            _ = RunAsync();
+    }
+
+    /// <summary>The card in the drive is the one that was copied. Without a serial it could be any card.</summary>
+    internal static bool IsSameCard(uint? copied, DriveSnapshot drive) => copied == drive.VolumeSerial && drive.VolumeSerial != 0;
+
+    /// <summary>The owner chose the copy from an earlier run.</summary>
+    void ShowSavedCopy()
+    {
+        _doneForSerial = null;
+        if (_session.FactoryRecord is { } saved)
+        {
+            Percent = 100;
+            Status = "OpenLion is using the copy from an earlier run.";
+            Detail = $"{CardNames.Display(saved.CardVersion) ?? "Factory card"}, copied and checked. To copy another card, go back to Factory Maps.";
+            Phase = CopyPhase.Verified;
+        }
+        else
+        {
+            Status = $"The copy of your factory card on this {Os.Computer} can't be used any more. Go back to Factory Maps and choose your card.";
+            Detail = "";
+            Phase = CopyPhase.Failed;
+        }
+        Raise(nameof(CanRetry)); Raise(nameof(CanReport)); Raise(nameof(CanTakeOut));
     }
 
     public override void OnLeave() => _cts?.Cancel();

@@ -189,8 +189,7 @@ public partial class AppFlowTests
     /// <summary>A factory card copied in an earlier run.</summary>
     static void SaveCopy(TempDir t)
     {
-        t.File("copy/navigation/cdrom.txt", "Volume: CD_TEST");
-        Directory.CreateDirectory(t.Sub("copy", "card_root"));
+        t.FactoryCopy("copy");
         new AppState
         {
             Factory = new FactoryCardRecord { Label = "", VolumeSerial = FactoryCard.VolumeSerial, CopyVerified = true },
@@ -420,7 +419,9 @@ public partial class AppFlowTests
             Assert.Equal(CardSteps, Titles(vm));
             Assert.Equal(["Welcome", "Factory Maps", "Copy Card"], vm.Steps.Where(s => s.IsPassed).Select(s => s.Title));
             vm.BackCommand.Execute(null);
-            Assert.IsType<CopyCardStep>(vm.Current);
+            var copy = Assert.IsType<CopyCardStep>(vm.Current);
+            Assert.Equal((CopyPhase.Verified, true, false), (copy.Phase, vm.NextCommand.CanExecute(null), copy.CanTakeOut));
+            Assert.Contains("earlier run", copy.Status);
             vm.BackCommand.Execute(null);
             await Look(vm);
             Assert.Equal(["Welcome", "Factory Maps"], Titles(vm));
@@ -430,6 +431,37 @@ public partial class AppFlowTests
         {
             File.Delete(AppPaths.StateFile);
         }
+    }
+
+    /// <summary>The copy that was chosen stays chosen, whatever card is in the reader.</summary>
+    [Fact]
+    public async Task UseThisCopyDoesntMeanTheCardInTheReader()
+    {
+        using var t = new TempDir();
+        SaveCopy(t);
+        try
+        {
+            var vm = await WizardAtFactoryMaps(FactoryCard);
+            PretendToCheckOnline(vm.Steps.OfType<GetOsmStep>().Single());
+            var maps = (FactoryMapsStep)vm.Current;
+            Assert.NotNull(maps.Selected);
+            maps.UseSavedCopyCommand.Execute(null);
+            vm.BackCommand.Execute(null);
+            Assert.Equal(CopyPhase.Verified, Assert.IsType<CopyCardStep>(vm.Current).Phase);        // and nothing is being copied
+        }
+        finally
+        {
+            File.Delete(AppPaths.StateFile);
+        }
+    }
+
+    [Fact]
+    public void ACopyThatCantBeUsedAnyMoreSaysWhatToDo()
+    {
+        var copy = new CopyCardStep(new Session(() => [], new AppState()));
+        copy.OnEnter();
+        Assert.Equal((CopyPhase.Failed, false, false, false), (copy.Phase, copy.CanGoNext, copy.CanRetry, copy.CanReport));
+        Assert.Contains("Go back to Factory Maps", copy.Status);
     }
 
     /// <summary>A disc image all the way to the Maps step, then the card's steps, which know nothing of it.</summary>

@@ -1,3 +1,4 @@
+using OpenLion.Core.Cards;
 using OpenLion.Core.Drives;
 using OpenLion.Core.Engine;
 using OpenLion.Core.Reports;
@@ -86,7 +87,9 @@ public class BuildRecordTests
     public void Matches_SameCardExtractAndVersionOnly()
     {
         using var t = new TempDir();
-        var nav = Directory.CreateDirectory(t.Sub("navigation")).FullName;
+        t.File("navigation/cdrom.txt", "Volume: CD_TEST");
+        t.File("navigation/db_aunz/db/auz.mp0", "maps");
+        var nav = t.ListMaps("navigation");
         var b = new BuildRecord(nav, 0x1CF5423A, "australia-261103.osm.pbf", new DateOnly(2026, 11, 3), 2225, 1, DateTime.UtcNow, false,
             BuiltBy: ErrorReport.AppVersion);
         Assert.True(b.Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf"));
@@ -95,7 +98,36 @@ public class BuildRecordTests
         Assert.False(b.Matches(null, "australia-261103.osm.pbf"));
         Assert.False((b with { BuiltBy = null }).Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf"));        // 1.7.0 and earlier
         Assert.False((b with { BuiltBy = "1.8.0" }).Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf"));
-        Directory.Delete(nav);
-        Assert.False(b.Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf"));
+
+        // a card whose reader gives no serial isn't the same card as another one like it
+        var noSerial = b with { FactoryVolumeSerial = 0, FactoryFiles = "one card" };
+        Assert.True(noSerial.Matches(Factory(0), "australia-261103.osm.pbf", factoryFiles: "one card"));
+        Assert.False(noSerial.Matches(Factory(0), "australia-261103.osm.pbf", factoryFiles: "another card"));
+        Assert.False(b.Matches(Factory(0x1CF5423A), "australia-261103.osm.pbf", factoryFiles: "one card"));       // built before this was kept
+    }
+
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("shortened")]
+    [InlineData("emptied")]
+    [InlineData("folder deleted")]
+    [InlineData("no list")]
+    public void Matches_OnlyWhileEveryFileIsThere(string damage)
+    {
+        using var t = new TempDir();
+        t.File("navigation/cdrom.txt", "Volume: CD_TEST");
+        var plan = t.File("navigation/db_aunz/db/auz.mp0", "maps");
+        var nav = t.ListMaps("navigation");
+        var b = new BuildRecord(nav, 5, "x.osm.pbf", null, 2, 1, DateTime.UtcNow, false, BuiltBy: ErrorReport.AppVersion);
+        Assert.True(b.Matches(Factory(5), "x.osm.pbf"));
+        switch (damage)
+        {
+            case "deleted": File.Delete(plan); break;
+            case "shortened": File.WriteAllText(plan, "map"); break;
+            case "emptied": Directory.Delete(nav, true); Directory.CreateDirectory(nav); break;
+            case "folder deleted": Directory.Delete(nav, true); break;
+            case "no list": File.Delete(FileManifest.PathFor(nav)); break;
+        }
+        Assert.False(b.Matches(Factory(5), "x.osm.pbf"));
     }
 }

@@ -72,9 +72,11 @@ public static class AppPaths
 /// <param name="FailedDownloads">Official lists the build couldn't download, and what it used instead.</param>
 /// <param name="BuiltBy">The OpenLion version that built it; null for 1.7.0 and earlier.</param>
 /// <param name="FilesAdded">When the files it was built from were added (see <see cref="AddedKey"/>); null if it wasn't kept.</param>
+/// <param name="FactoryFiles">The fingerprint of the factory copy it was built from (<see cref="Cards.FileManifest.Fingerprint"/>).
+/// The card's serial isn't enough: some readers report none.</param>
 public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial, string OsmFileName, DateOnly? OsmDate,
     int Files, long Bytes, DateTime BuiltUtc, bool Partial, string? FailedDownloads = null, string? BuiltBy = null,
-    string? FilesAdded = null)
+    string? FilesAdded = null, string? FactoryFiles = null)
 {
     /// <summary>What a build is keyed on: the extracts' file names in country order. One
     /// Australian extract gives its plain file name, as OpenLion 1.0 stored it.</summary>
@@ -112,14 +114,34 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
             .. speedZones.OrderBy(d => d.Code, StringComparer.Ordinal).Select(d => $"{d.Code}:{d.AddedUtc:O}"),
             .. gnaf is null ? Array.Empty<string>() : [$"gnaf:{gnaf.AddedUtc:O}"]]);
 
-    /// <summary>Still usable: the folder exists and it was built by this version of OpenLion
-    /// from this card and extract. Another version may make different maps from the same data.</summary>
+    /// <summary>Still usable: every file is there at its right size, and it was built by this version of OpenLion
+    /// from this card and extract. Another version may make different maps from the same data. What's in the files
+    /// is checked before they're written to a card (<see cref="Cards.CardWriter"/>).</summary>
     /// <param name="filesAdded"><see cref="AddedKey"/> of the files there are now.</param>
-    public bool Matches(FactoryCardRecord? factory, string? osmFileName, string? filesAdded = null) =>
+    /// <param name="factoryFiles">The fingerprint of the factory copy there is now.</param>
+    public bool Matches(FactoryCardRecord? factory, string? osmFileName, string? filesAdded = null, string? factoryFiles = null) =>
+        FactoryFiles == factoryFiles &&
         (FilesAdded is null || filesAdded is null || FilesAdded == filesAdded) &&
         factory is not null && factory.VolumeSerial == FactoryVolumeSerial &&
         string.Equals(osmFileName, OsmFileName, StringComparison.OrdinalIgnoreCase) &&
-        BuiltBy == Reports.ErrorReport.AppVersion && Directory.Exists(NavigationPath);
+        BuiltBy == Reports.ErrorReport.AppVersion && IsWhole();
+
+    bool IsWhole()
+    {
+        try
+        {
+            var list = Cards.FileManifest.Read(Cards.FileManifest.PathFor(NavigationPath));
+            var damage = Cards.FileManifest.Damage(list, NavigationPath, Cards.FileManifest.Navigation, checkContents: false);
+            if (damage is not null)
+                AppLog.Write($"build: the finished maps can't be used again: {damage}");
+            return damage is null;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            AppLog.Write("build: the finished maps can't be used again: " + e.Message);
+            return false;
+        }
+    }
 }
 
 /// <summary>OpenLion's checked copy of a factory map disc.</summary>
@@ -152,12 +174,17 @@ public sealed class AppState
 
     /// <summary>The factory card copied in an earlier run, when its verified copy is still on this PC
     /// and was made by OpenLion 1.3 or later (older copies left out config/ and the card's other
-    /// root folders); otherwise null.</summary>
+    /// root folders); otherwise null. Its files are checked against its lists before a build and a write.</summary>
     public FactoryCardRecord? UsableFactoryCopy() =>
         Factory is { CopyVerified: true } f && FactoryCopyPath is { } p &&
-        Directory.Exists(Path.Combine(p, "navigation")) && Cards.CardCopier.CardRootOf(p) is not null
+        Directory.Exists(Path.Combine(p, "navigation")) && Cards.CardCopier.CardRootOf(p) is not null &&
+        File.Exists(Path.Combine(p, Cards.CardCopier.ManifestName)) && File.Exists(Path.Combine(p, Cards.CardCopier.CardRootManifestName))
             ? f
             : null;
+
+    /// <summary>The saved copy of the factory card turned out to be damaged, so it's never offered again. Which card
+    /// it came from is still remembered, and that card still can't be written to.</summary>
+    public void DistrustFactoryCopy() => Factory = Factory is { } f ? f with { CopyVerified = false } : null;
     /// <summary>As saved in state.json; read it through <see cref="WrittenByOpenLion"/>.</summary>
     public List<uint> WrittenVolumeSerials { get; set; } = [];
 

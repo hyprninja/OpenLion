@@ -78,11 +78,31 @@ public sealed class Session : MapSession
     public string? FactoryNavigation => FactoryCopy?.NavigationPath ??
                                         (State.FactoryCopyPath is { } p ? Path.Combine(p, "navigation") : null);
 
+    /// <summary>The list of those files and their hashes.</summary>
+    public string? FactoryManifest => FactoryCopy?.ManifestPath ??
+                                      (State.FactoryCopyPath is { } p ? Path.Combine(p, CardCopier.ManifestName) : null);
+
     /// <summary>What a build is keyed on: the OSM extracts, the speed data, the G-NAF release, the voice,
     /// the map program repair and the warnings.</summary>
     public string? BuildKey() => Osm is { } osm
         ? BuildRecord.Key(osm, SpeedZones, Gnaf, Voice?.Pack.Id, RepairMapProgram, SpeedCameras, RoadAlerts)
         : null;
+
+    /// <summary>The fingerprint of the factory copy a build starts from, or null when its list can't be read.</summary>
+    public string? FactoryFiles()
+    {
+        if (FactoryManifest is not { } path)
+            return null;
+        try
+        {
+            return FileManifest.Fingerprint(FileManifest.Read(path));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            AppLog.Write("session: the factory copy's list can't be read: " + e.Message);
+            return null;
+        }
+    }
 
     /// <summary>When the files a build uses were added (<see cref="BuildRecord.AddedKey"/>).</summary>
     public string? FilesAdded() => Osm is { } osm ? BuildRecord.AddedKey(osm, SpeedZones, Gnaf) : null;
@@ -105,6 +125,27 @@ public sealed class Session : MapSession
     {
         FactoryRecord = State.UsableFactoryCopy();
         FactoryCopy = null;
+    }
+
+    /// <summary>OpenLion's copy of the factory card turned out to be damaged: the card has to be copied again.</summary>
+    public void DistrustFactoryCopy()
+    {
+        State.DistrustFactoryCopy();
+        UseSavedFactoryCopy();
+        SaveState();
+    }
+
+    /// <summary>The finished build turned out to be damaged: the maps have to be built again.</summary>
+    public void ForgetBuild()
+    {
+        State.Build = Build = null;
+        SaveState();
+    }
+
+    void SaveState()
+    {
+        try { State.Save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Write("session: state not saved: " + e.Message); }
     }
 
     public GuardOptions GuardOptions => new() { WrittenByOpenLion = State.WrittenByOpenLion };

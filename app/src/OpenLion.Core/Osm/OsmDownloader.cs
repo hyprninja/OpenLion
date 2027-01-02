@@ -14,7 +14,12 @@ namespace OpenLion.Core.Osm;
 public sealed record OsmExtract(string Path, string FileName, DateOnly? DataDate, long Bytes, string? Md5,
     DateTime AddedUtc, string Source)
 {
-    public string Describe() =>
+    /// <summary>A file the owner chose is named, so that they can see which one it was.</summary>
+    public string Describe() => DescribeData() + (Source.StartsWith(FromFile, StringComparison.Ordinal) ? $", from your file {FileName}" : "");
+
+    internal const string FromFile = "file: ";
+
+    string DescribeData() =>
         $"{(DataDate is { } d ? "OpenStreetMap data from " + d.ToString("d MMMM yyyy", CultureInfo.CurrentCulture) : "OpenStreetMap data (date unknown)")}, {Bytes / 1e6:N0} MB";
 }
 
@@ -170,8 +175,10 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
     {
         if (!LooksLikePbf(path))
             throw new OsmDownloadException("That file isn't an OpenStreetMap .osm.pbf extract.");
-        Directory.CreateDirectory(folder);
         var name = Path.GetFileName(path);
+        if (MapCountry.ByFileName(name) is { } other && other != Country)
+            throw new OsmDownloadException($"{name} is the map of {other.Title}, not {Country.Title}. Choose a map of {Country.Title}.");
+        Directory.CreateDirectory(folder);
         var final = Path.Combine(folder, name);
         var len = new FileInfo(path).Length;
         string? md5 = null;
@@ -205,7 +212,7 @@ public sealed class OsmDownloader(HttpClient http, string folder, MapCountry? co
             md5 = await Md5Async(final, progress, ct);
             AppLog.Write($"osm import: {name} has no .md5 file; contents not verified, md5 {md5}");
         }
-        return Commit(new OsmExtract(final, name, DateFromName(name), len, md5, DateTime.UtcNow, "file: " + name));
+        return Commit(new OsmExtract(final, name, DateFromName(name), len, md5, DateTime.UtcNow, OsmExtract.FromFile + name));
     }
 
     /// <summary>OSM PBF files start with a 4-byte length and a BlobHeader of type "OSMHeader".</summary>
