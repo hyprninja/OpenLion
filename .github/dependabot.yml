@@ -1,0 +1,17 @@
+# Opens one pull request a month per group when something the app ships or is built with has a new version.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories: ["/app/src/*", "/app/tests/*"]
+    schedule: { interval: monthly }
+    groups: { app-packages: { patterns: ["*"] } }
+
+  - package-ecosystem: pip
+    directory: /packaging
+    schedule: { interval: monthly }
+    groups: { engine-packages: { patterns: ["*"] } }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { build-actions: { patterns: ["*"] } }

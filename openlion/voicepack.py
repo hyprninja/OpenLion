@@ -21,11 +21,13 @@ Installing it onto a card copy (no factory file is ever part of a pack):
 import hashlib
 import io
 import json
+import lzma
 import os
 import re
 import sys
 import wave
 import zipfile
+import zlib
 
 from . import voice_grammar
 
@@ -35,6 +37,7 @@ GRAMMAR = "Language_EnglishUK.bgl"
 CLIP_NAME = re.compile(r"^[a-z0-9_]{1,8}$")
 MAX_PACK_BYTES = 200_000_000
 MAX_CLIP_SECONDS = 10
+MAX_ENTRY_BYTES = 2_000_000       # unpacked; the longest clip is 320 KB, and the list of clips is smaller
 
 
 class VoicePackError(ValueError):
@@ -76,6 +79,17 @@ class Pack:
         return [(t, s) for t, s in self.meta.get("phrases", [])]
 
 
+def _entry(z, name):
+    """One file of the pack, unpacked, or KeyError. A small zip can unpack to far more than a PC's memory."""
+    if z.getinfo(name).file_size > MAX_ENTRY_BYTES:
+        raise VoicePackError(f"{name} in the voice pack is far bigger than it could be")
+    try:
+        with z.open(name) as f:
+            return f.read(MAX_ENTRY_BYTES)
+    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, OSError, RuntimeError):
+        raise VoicePackError(f"{name} in the voice pack is damaged") from None
+
+
 def load(path):
     """Read and check a pack. Raises VoicePackError with a plain-English reason."""
     if not os.path.isfile(path):
@@ -88,9 +102,11 @@ def load(path):
         raise VoicePackError("the voice pack is not a zip file, or the download is damaged") from None
     with z:
         try:
-            meta = json.loads(z.read("voicepack.json"))
+            listing = _entry(z, "voicepack.json")
         except KeyError:
             raise VoicePackError("the voice pack has no voicepack.json") from None
+        try:
+            meta = json.loads(listing)
         except (ValueError, UnicodeDecodeError):
             raise VoicePackError("the voice pack's voicepack.json can't be read") from None
         if meta.get("format") != FORMAT:
@@ -108,7 +124,7 @@ def load(path):
             if not CLIP_NAME.match(name):
                 raise VoicePackError(f"bad clip name in the voice pack: {name!r}")
             try:
-                b = z.read(f"{LANGUAGE}/{name}.wav")
+                b = _entry(z, f"{LANGUAGE}/{name}.wav")
             except KeyError:
                 raise VoicePackError(f"the voice pack is missing {name}.wav") from None
             if sha256(b) != digest:

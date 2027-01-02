@@ -8,6 +8,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import tracemalloc
 import unittest
 import wave
 import zipfile
@@ -137,6 +138,47 @@ class Packs(unittest.TestCase):
                 z.writestr(n, b)
         with self.assertRaisesRegex(voicepack.VoicePackError, "damaged"):
             voicepack.load(self.pack)
+
+    def test_zip_damaged_on_the_way_is_refused(self):
+        voicepack.make(self.clips, self.phrases, self.meta, self.pack)
+        with zipfile.ZipFile(self.pack) as z:
+            at = z.getinfo("en_GB/iturn.wav").header_offset + 60      # inside the packed clip
+        with open(self.pack, "r+b") as f:
+            f.seek(at)
+            f.write(b"\xff" * 8)
+        with self.assertRaisesRegex(voicepack.VoicePackError, "iturn.wav in the voice pack is damaged"):
+            voicepack.load(self.pack)
+
+    def test_locked_zip_is_refused(self):
+        voicepack.make(self.clips, self.phrases, self.meta, self.pack)
+        with open(self.pack, "rb") as f:
+            b = bytearray(f.read())
+        for mark, at in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):      # every entry's "encrypted" flag
+            i = b.find(mark)
+            while i >= 0:
+                b[i + at] |= 1
+                i = b.find(mark, i + 4)
+        with open(self.pack, "wb") as f:
+            f.write(b)
+        with self.assertRaisesRegex(voicepack.VoicePackError, "damaged"):
+            voicepack.load(self.pack)
+
+    def test_a_file_that_unpacks_to_far_more_is_refused_without_unpacking_it(self):
+        for name in ("en_GB/iturn.wav", "voicepack.json"):
+            voicepack.make(self.clips, self.phrases, self.meta, self.pack)
+            with zipfile.ZipFile(self.pack) as z:
+                items = {n: z.read(n) for n in z.namelist()}
+            items[name] = bytes(50_000_000)
+            with zipfile.ZipFile(self.pack, "w", zipfile.ZIP_DEFLATED) as z:
+                for n, b in items.items():
+                    z.writestr(n, b)
+            items.clear()
+            tracemalloc.start()
+            with self.assertRaisesRegex(voicepack.VoicePackError, "far bigger"):
+                voicepack.load(self.pack)
+            used = tracemalloc.get_traced_memory()[1]
+            tracemalloc.stop()
+            self.assertLess(used, 10_000_000, name)
 
     def test_wrong_wav_format_is_refused(self):
         with open(os.path.join(self.clips, "iturn.wav"), "wb") as f:

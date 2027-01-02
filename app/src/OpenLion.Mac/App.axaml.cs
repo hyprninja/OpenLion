@@ -12,8 +12,20 @@ public partial class App : Application
 {
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
+    InstanceLock? _lock;
+
     public override void OnFrameworkInitializationCompleted()
     {
+        if ((_lock = InstanceLock.TryTake()) is null)
+        {
+            Dispatcher.UIThread.Post(async () =>
+            {
+                await Dialogs.ShowAsync(null, InstanceLock.AlreadyOpen, "OK");
+                (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            });
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
         AppLog.Write($"start {ErrorReport.AppVersion} on {System.Runtime.InteropServices.RuntimeInformation.OSDescription}");
         LogEnvironment();
         Dispatcher.UIThread.UnhandledException += OnUnhandled;
@@ -27,6 +39,7 @@ public partial class App : Application
             {
                 AppLog.Write($"exit, code {e.ApplicationExitCode}");
                 EngineRunner.KillAll();
+                _lock.Dispose();
             };
         }
         base.OnFrameworkInitializationCompleted();

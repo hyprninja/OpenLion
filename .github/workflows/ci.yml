@@ -4,7 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_call:      # release.yml runs these checks before it builds
+  schedule:
+    - cron: "17 20 * * 0"     # weekly, so a newly reported security hole shows up without a push
+  workflow_call:      # release.yml runs these checks, then builds its installer here
+    inputs:
+      version:
+        description: "Version to build, and keep the installer of"
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -104,3 +111,86 @@ jobs:
 
       - name: Engine tests
         run: python -m unittest discover -s tests -p "test_*.py"
+
+  advisories:
+    # Fails when a package the app ships has a published security hole. Python's own version is pinned in
+    # the packaging scripts and isn't covered: no advisory service matches those builds.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+
+      - name: Engine packages
+        run: |
+          for list in packaging/engine-requirements*.txt; do
+            pipx run pip-audit==2.10.1 --require-hashes --disable-pip -r "$list"
+          done
+
+      - name: App packages
+        run: >
+          dotnet restore app/OpenLion.slnx -p:EnableWindowsTargeting=true -p:NuGetAudit=true
+          -p:NuGetAuditMode=all -p:NuGetAuditLevel=low "-warnaserror:NU1900;NU1901;NU1902;NU1903;NU1904"
+          && dotnet restore app/OpenLion.Mac.slnx -p:NuGetAudit=true
+          -p:NuGetAuditMode=all -p:NuGetAuditLevel=low "-warnaserror:NU1900;NU1901;NU1902;NU1903;NU1904"
+
+  windows-installer:
+    # The MSI, built the way a release builds it. Kept only for a release.
+    needs: [identity, test, mac, advisories]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ inputs.version || '0.0.1' }}     # passed as data, never pasted into a script
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: WiX 6
+        shell: pwsh
+        run: |
+          dotnet tool install -g wix --version 6.0.2
+          "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+
+      - name: WiX UI extension
+        shell: pwsh
+        run: wix extension add -g WixToolset.UI.wixext/6.0.2
+
+      - name: Build the MSI
+        shell: pwsh
+        run: pwsh packaging/build-release.ps1 -Version $env:VERSION
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.version
+        with:
+          name: OpenLion-${{ inputs.version }}-windows
+          path: |
+            dist/OpenLion-${{ inputs.version }}.msi
+            dist/OpenLion-${{ inputs.version }}.msi.sha256
+          if-no-files-found: error
+
+  mac-disk-image:
+    # Proves build-mac.sh works. A release's own .dmg is built on a Mac by hand.
+    needs: [identity, test, mac, advisories]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+
+      - name: Build the disk image
+        env:
+          VERSION: ${{ inputs.version || '0.0.1' }}
+        run: packaging/build-mac.sh "$VERSION"

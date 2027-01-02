@@ -63,12 +63,14 @@ stateDiagram-v2
 
 ## copy
 
-Copy Card: copy the factory card and check every file, then check OpenLion can re-create its map tables byte for byte. Only Verified lets the wizard go on.
+Copy Card: copy the factory card and check every file, then check OpenLion can re-create its map tables byte for byte. A copy from an earlier run goes straight to Verified, or to Failed if it can't be used any more. Only Verified lets the wizard go on.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Waiting
     Waiting --> Copying
+    Waiting --> Verified
+    Waiting --> Failed
     Copying --> Checking
     Copying --> Failed
     Copying --> Cancelled
@@ -76,8 +78,12 @@ stateDiagram-v2
     Checking --> Failed
     Checking --> Cancelled
     Verified --> Copying
+    Verified --> Failed
     Failed --> Copying
+    Failed --> Verified
     Cancelled --> Copying
+    Cancelled --> Verified
+    Cancelled --> Failed
 ```
 
 ## copy disc
@@ -107,7 +113,7 @@ stateDiagram-v2
 
 ## build
 
-Build Maps, for a card and for a disc: run the engine. Entering the step lands on Done (an earlier build still matches), Ready, or Blocked (the copy or the OSM data is missing). Only Done lets the wizard go on.
+Build Maps, for a card and for a disc: run the engine. Entering the step lands on Done (an earlier build still matches), Ready, or Blocked (the copy or the OSM data is missing). A build checks the factory copy first: a damaged one is Blocked too, until the card is copied again. Only Done lets the wizard go on.
 
 ```mermaid
 stateDiagram-v2
@@ -118,6 +124,7 @@ stateDiagram-v2
     Building --> Done
     Building --> Failed
     Building --> Cancelled
+    Building --> Blocked
     Done --> Ready
     Done --> Building
     Failed --> Ready

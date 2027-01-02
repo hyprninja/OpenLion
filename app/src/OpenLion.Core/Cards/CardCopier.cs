@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using OpenLion.Core.Drives;
 
 namespace OpenLion.Core.Cards;
 
@@ -27,17 +28,12 @@ public static class CardCopier
     public const string CardRootFolder = "card_root";
     public const string CardRootManifestName = "card_root.tsv";
 
-    /// <summary>Root items that are never copied: the maps (copied on their own) and what
-    /// Windows or macOS put on any drive.</summary>
-    static readonly HashSet<string> NotCopied = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "navigation", "System Volume Information", "$RECYCLE.BIN", "RECYCLER",
-        ".Spotlight-V100", ".Trashes", ".fseventsd", "Thumbs.db", "desktop.ini",
-    };
+    /// <summary>The list of the copy's navigation/ files.</summary>
+    public const string ManifestName = "manifest.tsv";
 
-    /// <summary>Whether an item on a card's root goes along with the maps.</summary>
+    /// <summary>Whether an item on a card's root goes along with the maps, which are copied on their own.</summary>
     public static bool IsCardRootItem(string name) =>
-        !NotCopied.Contains(name) && !name.StartsWith("._", StringComparison.Ordinal);
+        !name.Equals("navigation", StringComparison.OrdinalIgnoreCase) && !SystemItems.Includes(name);
 
     /// <param name="cardRoot">Root of the card, e.g. "E:\". Read only.</param>
     /// <param name="copyRoot">Folder that will hold navigation/, card_root/ and their manifests. Replaced if it exists.</param>
@@ -88,6 +84,8 @@ public static class CardCopier
             else
                 files.Add((item, Path.Combine(dstRoot, Path.GetFileName(item)), Path.GetFileName(item), false));
         }
+        files.RemoveAll(f => SystemItems.IncludesPath(f.key));
+        dirs.RemoveAll(d => SystemItems.IncludesPath(Path.GetRelativePath(cardRoot, d.src)));
         long total = files.Sum(f => new FileInfo(f.src).Length);
 
         Directory.CreateDirectory(copyRoot);
@@ -153,14 +151,14 @@ public static class CardCopier
             Directory.SetCreationTimeUtc(d, Directory.GetCreationTimeUtc(dir));
         }
 
-        FileManifest.Write(Path.Combine(partial, "manifest.tsv"), manifest);
+        FileManifest.Write(Path.Combine(partial, ManifestName), manifest);
         FileManifest.Write(Path.Combine(partial, CardRootManifestName), rootManifest);
 
         if (Directory.Exists(copyRoot))
             Directory.Delete(copyRoot, true);
         Directory.Move(partial, copyRoot);
         progress?.Report(new CopyProgress(total, total, files.Count, files.Count, ""));
-        return new CopyResult(copyRoot, Path.Combine(copyRoot, "navigation"), Path.Combine(copyRoot, "manifest.tsv"),
+        return new CopyResult(copyRoot, Path.Combine(copyRoot, "navigation"), Path.Combine(copyRoot, ManifestName),
             manifest, total, Path.Combine(copyRoot, CardRootFolder), rootManifest);
     }
 
@@ -169,6 +167,14 @@ public static class CardCopier
         copyRoot is not null && Directory.Exists(Path.Combine(copyRoot, CardRootFolder))
             ? Path.Combine(copyRoot, CardRootFolder)
             : null;
+
+    /// <summary>What's wrong with a copy made earlier, or null when every file is still as it was on the card.</summary>
+    /// <exception cref="InvalidDataException">Its list of files is damaged.</exception>
+    public static string? Damage(string copyRoot, CancellationToken ct = default) =>
+        FileManifest.Damage(FileManifest.Read(Path.Combine(copyRoot, ManifestName)), Path.Combine(copyRoot, "navigation"),
+            FileManifest.Navigation, checkContents: true, ct) ??
+        FileManifest.Damage(FileManifest.Read(Path.Combine(copyRoot, CardRootManifestName)), Path.Combine(copyRoot, CardRootFolder),
+            "", checkContents: true, ct);
 
     public static string Sha256File(string path, byte[]? buffer = null)
     {

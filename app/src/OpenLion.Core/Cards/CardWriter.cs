@@ -5,7 +5,7 @@ using OpenLion.Core.Drives;
 
 namespace OpenLion.Core.Cards;
 
-public enum WritePhase { Checking, Writing, Verifying, Finishing }
+public enum WritePhase { CheckingMaps, Checking, Writing, Verifying, Finishing }
 
 public sealed record WriteProgress(WritePhase Phase, int FilesDone, int FilesTotal, long BytesDone, long BytesTotal);
 
@@ -17,9 +17,20 @@ public sealed record WriteResult(string NavigationPath, int Files, long Bytes, u
 
 public class WriteException(string message, Exception? inner = null) : IOException(message, inner);
 
+/// <summary>What was going to be written isn't what OpenLion built or copied. The card hasn't been touched.</summary>
+/// <param name="Folder">The damaged folder on this computer.</param>
+/// <param name="Unreadable">A file couldn't be read, which can pass.</param>
+public sealed class DamagedSourceException(string folder, string damage, Exception? inner = null, bool unreadable = false)
+    : WriteException($"{folder}: {damage}", inner)
+{
+    public string Folder => folder;
+    public bool Unreadable => unreadable;
+}
+
 /// <summary>
 /// Writes a finished navigation/ folder, and the factory card's other root items (config/ and
-/// so on), to a blank card. Every write goes through
+/// so on), to a blank card. First both are checked against the list of files kept beside them
+/// (<see cref="FileManifest.PathFor"/>), so that damaged maps never replace anything. Every write goes through
 /// <see cref="CardGuard"/> again right before it starts (via the gate), so a card swapped
 /// in the meantime is refused. Files go to navigation.partial (write-through), every file is
 /// then read back from the card itself, bypassing Windows' cache, and compared by SHA-256;
@@ -48,9 +59,15 @@ public static partial class CardWriter
     /// <param name="label">Volume label to give the card (the factory card's), or null to leave it.</param>
     /// <param name="cardRoot">The factory card's other root items (the copy's card_root/ folder), written
     /// to the card's root next to navigation/; null for none.</param>
+    /// <param name="starting">Called once it's certain the card will be written, before anything on it changes.</param>
     public static WriteResult Write(string source, DriveSnapshot target, Func<GuardResult> gate, string? label,
-        IProgress<WriteProgress>? progress = null, CancellationToken ct = default, string? cardRoot = null)
+        IProgress<WriteProgress>? progress = null, CancellationToken ct = default, string? cardRoot = null,
+        Action? starting = null)
     {
+        progress?.Report(new WriteProgress(WritePhase.CheckingMaps, 0, 0, 0, 0));
+        var maps = Checked(source, FileManifest.Navigation, ct);
+        var others = cardRoot is null ? [] : Checked(cardRoot, "", ct);
+
         progress?.Report(new WriteProgress(WritePhase.Checking, 0, 0, 0, 0));
         var check = gate();
         if (!check.Allowed)
@@ -58,27 +75,22 @@ public static partial class CardWriter
         if (!SameVolume(check.Target, target))
             throw new WriteException("A different card is now at this drive letter. Nothing was written.");
         var root = target.Root;
-        if (!Directory.Exists(source))
-            throw new WriteException($"The built maps folder is missing: {source}");
-
-        if (cardRoot is not null && !Directory.Exists(cardRoot))
-            throw new WriteException($"The factory card's other folders are missing from the copy: {cardRoot}");
-
         var partial = Path.Combine(root, PartialName);
         var rootPartial = Path.Combine(root, RootPartialName);
         var final = Path.Combine(root, FolderName);
-        var files = Files(source, partial, FolderName);
+        var files = Files(maps, source, partial, FolderName);
         var dirs = Dirs(source, partial);
-        var extras = cardRoot is null ? [] : Directory.EnumerateFileSystemEntries(cardRoot).Select(Path.GetFileName).OfType<string>().ToList();
+        var extras = cardRoot is null ? [] : Directory.EnumerateFileSystemEntries(cardRoot).Select(Path.GetFileName).OfType<string>().Where(CardCopier.IsCardRootItem).ToList();
         if (cardRoot is not null)
         {
-            files.AddRange(Files(cardRoot, rootPartial, null));
+            files.AddRange(Files(others, cardRoot, rootPartial, null));
             dirs.AddRange(Dirs(cardRoot, rootPartial));
         }
         long total = files.Sum(f => f.size);
 
         // Only reachable for an empty card or one OpenLion wrote before (CardGuard): old maps, what a
         // stopped write left, and old copies of the root items go.
+        starting?.Invoke();
         foreach (var d in new[] { partial, rootPartial, final })
             if (Directory.Exists(d))
                 Directory.Delete(d, true);
@@ -94,30 +106,24 @@ public static partial class CardWriter
             Directory.CreateDirectory(rootPartial);
         foreach (var (_, d) in dirs)
             Directory.CreateDirectory(d);
-        var hashes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var buf = new byte[Block];
         long done = 0;
         int n = 0;
-        foreach (var (path, dst, rel, _) in files)
+        foreach (var (path, dst, _, _, _) in files)
         {
             ct.ThrowIfCancellationRequested();
-            using (var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            using (var i = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, Block, FileOptions.SequentialScan))
+            using (var o = new FileStream(dst, FileMode.CreateNew, FileAccess.Write, FileShare.None, Block, FileOptions.WriteThrough))
             {
-                using (var i = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, Block, FileOptions.SequentialScan))
-                using (var o = new FileStream(dst, FileMode.CreateNew, FileAccess.Write, FileShare.None, Block, FileOptions.WriteThrough))
+                int r;
+                while ((r = i.Read(buf, 0, buf.Length)) > 0)
                 {
-                    int r;
-                    while ((r = i.Read(buf, 0, buf.Length)) > 0)
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        sha.AppendData(buf, 0, r);
-                        o.Write(buf, 0, r);
-                        done += r;
-                        progress?.Report(new WriteProgress(WritePhase.Writing, n, files.Count, done, total));
-                    }
-                    o.Flush(flushToDisk: true);
+                    ct.ThrowIfCancellationRequested();
+                    o.Write(buf, 0, r);
+                    done += r;
+                    progress?.Report(new WriteProgress(WritePhase.Writing, n, files.Count, done, total));
                 }
-                hashes[rel] = sha.GetHashAndReset();
+                o.Flush(flushToDisk: true);
             }
             File.SetCreationTimeUtc(dst, File.GetCreationTimeUtc(path));
             File.SetLastWriteTimeUtc(dst, File.GetLastWriteTimeUtc(path));
@@ -138,7 +144,7 @@ public static partial class CardWriter
         if (readRoot != root)
         {
             string Move(string p) => Path.Combine(readRoot, Path.GetRelativePath(root, p));
-            files = files.Select(f => (f.path, dst: Move(f.dst), f.rel, f.size)).ToList();
+            files = files.Select(f => f with { dst = Move(f.dst) }).ToList();
             (partial, rootPartial, final, root) = (Move(partial), Move(rootPartial), Move(final), readRoot);
         }
 #endif
@@ -152,7 +158,7 @@ public static partial class CardWriter
 #endif
         done = 0;
         n = 0;
-        foreach (var (_, dst, rel, size) in files)
+        foreach (var (_, dst, rel, size, sha256) in files)
         {
             ct.ThrowIfCancellationRequested();
             var len = new FileInfo(dst).Length;
@@ -161,7 +167,7 @@ public static partial class CardWriter
             var (h, uncached) = HashFromDevice(dst, b => progress?.Report(
                 new WriteProgress(WritePhase.Verifying, n, files.Count, done + b, total)), ct);
             readFromCard &= uncached;
-            if (!h.AsSpan().SequenceEqual(hashes[rel]))
+            if (Convert.ToHexStringLower(h) != sha256)
                 throw new WriteException($"{rel} reads back differently from what was written. The card may be faulty.");
             done += size;
             n++;
@@ -218,18 +224,39 @@ public static partial class CardWriter
         return new WriteResult(final, files.Count, total, target.VolumeSerial, labelWarning, readFromCard);
     }
 
-    /// <summary>Every file under folder and where it goes under dest. rel is its path on the card
-    /// (navigation\db_aunz\... or config\create_cd), for messages and the hash table.</summary>
-    static List<(string path, string dst, string rel, long size)> Files(string folder, string dest, string? prefix) =>
-        Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
-            .Select(f => (f, r: Path.GetRelativePath(folder, f)))
-            .Select(x => (path: x.f, dst: Path.Combine(dest, x.r), rel: prefix is null ? x.r : Path.Combine(prefix, x.r),
-                          size: new FileInfo(x.f).Length))
+    /// <summary>The list kept beside a folder, once every file in the folder is found to be as listed.</summary>
+    static List<ManifestEntry> Checked(string folder, string prefix, CancellationToken ct)
+    {
+        try
+        {
+            var list = FileManifest.Read(FileManifest.PathFor(folder));
+            return FileManifest.Damage(list, folder, prefix, checkContents: true, ct) is { } damage
+                ? throw new DamagedSourceException(folder, damage)
+                : FileManifest.WithoutSystemItems(list).ToList();
+        }
+        catch (Exception e) when (FileManifest.IsDamage(e))
+        {
+            throw new DamagedSourceException(folder, "the list of its files can't be used: " + e.Message, e);
+        }
+        catch (Exception e) when (e is IOException and not DamagedSourceException or UnauthorizedAccessException)
+        {
+            throw new DamagedSourceException(folder, e.Message, e, unreadable: true);
+        }
+    }
+
+    /// <summary>Every listed file and where it goes under dest. rel is its path on the card
+    /// (navigation\db_aunz\... or config\create_cd), for messages.</summary>
+    static List<(string path, string dst, string rel, long size, string sha256)> Files(
+        IEnumerable<ManifestEntry> list, string folder, string dest, string? prefix) =>
+        list.Select(e => (e, r: Path.Combine(e.Path[(prefix is null ? 0 : prefix.Length + 1)..].Split('/'))))
+            .Select(x => (path: Path.Combine(folder, x.r), dst: Path.Combine(dest, x.r),
+                          rel: prefix is null ? x.r : Path.Combine(prefix, x.r), size: x.e.Size, sha256: x.e.Sha256))
             .OrderBy(f => f.rel, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>Every folder under folder (empty ones too) and where it goes under dest.</summary>
     static List<(string src, string dst)> Dirs(string folder, string dest) =>
         Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories)
+            .Where(d => !SystemItems.IncludesPath(Path.GetRelativePath(folder, d)))
             .Select(d => (src: d, dst: Path.Combine(dest, Path.GetRelativePath(folder, d))))
             .OrderBy(d => d.dst.Length).ToList();
 

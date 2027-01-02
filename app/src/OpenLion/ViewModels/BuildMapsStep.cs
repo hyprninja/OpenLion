@@ -17,6 +17,17 @@ public enum BuildPhase { Ready, Building, Done, Failed, Cancelled, Blocked }
 /// <summary>One line of what's going on the card ("Voice", "Elodie").</summary>
 public sealed record SummaryRow(string Label, string Value);
 
+/// <summary>Runs the map engine: see <see cref="MapBuild.RunAsync"/>.</summary>
+public delegate Task<BuildResult> MapBuilder(EnginePaths engine, BuildRequest request, IProgress<BuildProgress>? progress,
+    CancellationToken ct, IProgress<IReadOnlyList<CameraState>>? cameras, IProgress<GovDataReport>? govData);
+
+/// <summary>What builds a card's maps. Tests give their own.</summary>
+public sealed record MapEngine
+{
+    public Func<EnginePaths?> Find { get; init; } = () => EngineLocator.Locate();
+    public MapBuilder Build { get; init; } = MapBuild.RunAsync;
+}
+
 /// <summary>Run the engine (openlion.make_card) to turn the OSM extract and the factory
 /// copy into a finished, checked navigation/ folder.</summary>
 public sealed class BuildMapsStep : StepViewModel
@@ -33,6 +44,7 @@ public sealed class BuildMapsStep : StepViewModel
     static bool FastPc => Memory >= FastMemory && Environment.ProcessorCount >= 8;
 
     readonly Session _session;
+    readonly MapEngine _engine;
     readonly IUiTimer _timer;
     readonly Stopwatch _clock = new(), _stageClock = new();
     CancellationTokenSource? _cts;
@@ -42,9 +54,10 @@ public sealed class BuildMapsStep : StepViewModel
     string _status = "", _detail = "", _elapsed = "", _summary = "", _intro = "", _warning = "", _failedDownloads = "";
     string? _reportPath;
 
-    public BuildMapsStep(Session session) : base("Build Maps")
+    public BuildMapsStep(Session session, MapEngine? engine = null) : base("Build Maps")
     {
         _session = session;
+        _engine = engine ?? new MapEngine();
         _timer = Platform.CreateTimer(TimeSpan.FromSeconds(1), Tick);
         StartCommand = new RelayCommand(() => _ = RunAsync(), () => Phase is not BuildPhase.Building and not BuildPhase.Blocked);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => IsBusy);
@@ -141,10 +154,10 @@ public sealed class BuildMapsStep : StepViewModel
     public override string NextHint => IsIdleOrFailed ? "Build the maps to continue." : "";
     public override bool IsWorking => IsBusy;
 
-    string? FactoryNavigation => _session.FactoryCopy?.NavigationPath ??
-                                 (_session.State.FactoryCopyPath is { } p ? Path.Combine(p, "navigation") : null);
-    string? FactoryManifest => _session.FactoryCopy?.ManifestPath ??
-                               (_session.State.FactoryCopyPath is { } p ? Path.Combine(p, "manifest.tsv") : null);
+    string? FactoryNavigation => _session.FactoryNavigation;
+    string? FactoryManifest => _session.FactoryManifest;
+    string CopyDamaged => $"OpenLion's copy of your factory card on this {Os.Computer} has been damaged. Go back to Factory Maps, " +
+                          "put the card in and copy it again.";
 
     public override void OnEnter()
     {
@@ -155,7 +168,7 @@ public sealed class BuildMapsStep : StepViewModel
         Summary = Summarise();
         var osm = _session.Osm;
         var build = _session.State.Build;
-        if (build is not null && osm is not null && build.Matches(_session.FactoryRecord, _session.BuildKey(), _session.FilesAdded()))
+        if (build is not null && osm is not null && build.Matches(_session.FactoryRecord, _session.BuildKey(), _session.FilesAdded(), _session.FactoryFiles()))
         {
             _session.Build = build;
             _session.RequiredBytes = build.Bytes;
@@ -178,7 +191,7 @@ public sealed class BuildMapsStep : StepViewModel
                 ? $" The new card only covers {Places}."
                 : "");
         Warning = CheckResources();
-        if (FactoryNavigation is null || !Directory.Exists(FactoryNavigation) || osm is null)
+        if (_session.FactoryRecord is null || FactoryNavigation is null || !Directory.Exists(FactoryNavigation) || osm is null)
         {
             Warning = "Go back and finish copying your factory card and downloading the maps first.";
             Phase = BuildPhase.Blocked;
@@ -306,7 +319,6 @@ public sealed class BuildMapsStep : StepViewModel
         _progress = null;
         _session.Build = null;
         Percent = 0;
-        Status = "Starting the map engine…";
         Detail = "";
         FailedDownloads = "";
         Warning = CheckResources();
@@ -319,7 +331,18 @@ public sealed class BuildMapsStep : StepViewModel
         BuildResult? result = null;
         try
         {
-            var engine = EngineLocator.Locate() ?? throw new InvalidOperationException(
+            Status = "Checking the copy of your factory card…";
+            if (await Task.Run(() => DamageToCopy(ct), ct) is { } damage)
+            {
+                AppLog.Write("build: the factory copy is damaged: " + damage);
+                _session.DistrustFactoryCopy();
+                Status = "";
+                Warning = CopyDamaged;
+                Phase = BuildPhase.Blocked;
+                return;
+            }
+            Status = "Starting the map engine…";
+            var engine = _engine.Find() ?? throw new InvalidOperationException(
                 "The map engine (Python) wasn't found. Please reinstall OpenLion.");
             // Old output goes first: it belongs to OpenLion and is rebuilt every time.
             await Task.Run(() =>
@@ -327,6 +350,8 @@ public sealed class BuildMapsStep : StepViewModel
                 foreach (var d in new[] { AppPaths.BuildOutput, AppPaths.BuildOutput + ".partial" })
                     if (Directory.Exists(d))
                         Directory.Delete(AppPaths.EnsureInside(d, AppPaths.Root), true);
+                Directory.CreateDirectory(AppPaths.BuildWorkFolder);        // on a new install nothing's there yet
+                File.Delete(FileManifest.PathFor(AppPaths.BuildOutput));
             }, ct);
             _session.State.Build = null;
             _session.State.Save();
@@ -334,7 +359,7 @@ public sealed class BuildMapsStep : StepViewModel
             var bbox = MapBuild.BboxFromEnvironment();
             var extracts = _session.Countries.Zip(osm, (c, e) => (c.Code, e.Path)).ToList();
             var zones = _session.SpeedZones.Select(z => z.Path).ToList();
-            var req = new BuildRequest(extracts, nav, FactoryManifest is { } m && File.Exists(m) ? m : null,
+            var req = new BuildRequest(extracts, nav, FactoryManifest,
                 AppPaths.BuildWorkFolder, AppPaths.BuildOutput, bbox, zones, AppPaths.CamerasFolder, _session.Gnaf?.Path,
                 _session.Voice?.Path, AppPaths.GovDataFolder, _session.RepairMapProgram, _session.SpeedCameras, _session.RoadAlerts);
             AppLog.Write($"build: engine {engine.Python} ({(engine.Bundled ? "bundled" : "dev")}), " +
@@ -371,7 +396,7 @@ public sealed class BuildMapsStep : StepViewModel
                     $"{s.Id} {s.Download ?? "-"} {s.Fetched?.ToString("yyyy-MM-dd") ?? "none"} {s.Count}")) +
                     (r.States.Count == 0 ? "" : $"; {r.States.Sum(s => s.Zones)} school zones, {r.States.Sum(s => s.Crossings)} level crossing warnings"));
             });
-            result = await MapBuild.RunAsync(engine, req, progress, ct, cameras, govData);
+            result = await _engine.Build(engine, req, progress, ct, cameras, govData);
             AppLog.Write($"build: ok={result.Ok}, exit {result.ExitCode}, {result.Files} files, {result.Bytes} bytes, " +
                          $"error {result.Error}");
             if (!result.Ok)
@@ -379,9 +404,12 @@ public sealed class BuildMapsStep : StepViewModel
                 Fail(result.Error ?? "unknown error", result, null);
                 return;
             }
-            var record = new BuildRecord(result.CardPath ?? AppPaths.BuildOutput, _session.FactoryRecord?.VolumeSerial ?? 0,
+            // The engine has just checked these files. Their list shows later whether they're still the same.
+            var built = result.CardPath ?? AppPaths.BuildOutput;
+            await Task.Run(() => FileManifest.Write(FileManifest.PathFor(built), FileManifest.Of(built, FileManifest.Navigation, ct)), ct);
+            var record = new BuildRecord(built, _session.FactoryRecord?.VolumeSerial ?? 0,
                 _session.BuildKey()!, osm.Min(e => e.DataDate), result.Files, result.Bytes, DateTime.UtcNow, bbox is not null,
-                Failures(result.Cameras, result.GovData), ErrorReport.AppVersion, _session.FilesAdded());
+                Failures(result.Cameras, result.GovData), ErrorReport.AppVersion, _session.FilesAdded(), _session.FactoryFiles());
             FailedDownloads = record.FailedDownloads ?? "";
             _session.State.Build = record;
             _session.State.Save();
@@ -409,6 +437,23 @@ public sealed class BuildMapsStep : StepViewModel
         {
             _timer.Stop();
             _clock.Stop();
+        }
+    }
+
+    string? DamageToCopy(CancellationToken ct)
+    {
+        try
+        {
+            return CardCopier.Damage(_session.State.FactoryCopyPath!, ct);
+        }
+        catch (Exception e) when (FileManifest.IsDamage(e))
+        {
+            return e.Message;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"OpenLion couldn't read its copy of your factory card on this {Os.Computer}. Try again. If it keeps " +
+                                  "happening, quit OpenLion, open it again and copy your factory card again.", e);
         }
     }
 

@@ -109,8 +109,8 @@ public sealed class MainViewModel : ObservableObject
                 _discSession!.Source = _maps.Selected as DiscCandidate;
             return;
         }
-        var card = _maps.Selected as CardCandidate;
-        _cardSession!.FactoryDrive = card?.Drive;
+        var card = _maps.UsesSavedCopy ? null : _maps.Selected as CardCandidate;
+        _cardSession!.FactoryDrive = card is null ? null : card.Drive with { };     // a choice of its own (CopyCardStep.HasCopyOf)
         _cardSession.FactoryCard = card?.Card;
     }
 

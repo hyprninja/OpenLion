@@ -9,11 +9,6 @@ namespace OpenLion.Core.Drives;
 /// <summary>Reads the current set of drives into <see cref="DriveSnapshot"/>s. Read-only.</summary>
 public static class DriveService
 {
-    static readonly HashSet<string> IgnoredRootEntries = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "System Volume Information", "$RECYCLE.BIN",
-    };
-
     /// <summary>All ready local drives (fixed and removable). Drives that fail to read are skipped.</summary>
     public static List<DriveSnapshot> GetDrives()
     {
@@ -61,7 +56,7 @@ public static class DriveService
             IsReadOnly = readOnly,
             HasNavigationFolder = NavigationCard.HasMarkers(root),
             RootEntryCount = di.RootDirectory.EnumerateFileSystemInfos()
-                .Count(e => !IgnoredRootEntries.Contains(e.Name)),
+                .Count(e => !SystemItems.Includes(e.Name)),
         };
     }
 

@@ -17,4 +17,4 @@ python tools/carin_research/check_edge_records.py "<path>/1-control-factory.iso"
 ```
 
 The factory disc and the test discs live outside the repo, in
-`Other Cards/VZ Test Discs`, because they're the owner's disc images.
+`Test discs`, because they're the owner's disc images.

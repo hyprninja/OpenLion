@@ -216,6 +216,7 @@ public sealed class WriteCardStep : StepViewModel
                 };
             Status = p.Phase switch
             {
+                WritePhase.CheckingMaps => "Checking your new maps before they go on the card…",
                 WritePhase.Checking => "Checking the card one last time…",
                 WritePhase.Writing => $"Writing the new maps to {choice.Where}…",
                 WritePhase.Verifying => "Reading every file back from the card to check it…",
@@ -224,6 +225,7 @@ public sealed class WriteCardStep : StepViewModel
             Detail = p.FilesTotal == 0 ? "" :
                 $"{p.FilesDone:N0} of {p.FilesTotal:N0} files, {p.BytesDone / 1e6:N0} of {p.BytesTotal / 1e6:N0} MB";
         });
+        bool started = false;
         // The last check before writing uses a fresh drive list, not the one on screen.
         GuardResult Gate()
         {
@@ -232,15 +234,18 @@ public sealed class WriteCardStep : StepViewModel
                       ?? throw new WriteException($"The card at {choice.Where} has been removed.");
             var r = CardGuard.CheckTarget(now, drives, _session.FactoryRecord, build.Bytes, _session.GuardOptions);
             AppLog.Write($"write: final check of {now}: {(r.Allowed ? "allowed" : string.Join("; ", r.Findings.Select(f => f.Problem)))}");
-            if (r.Allowed)
-                Remember(now);
             return r;
+        }
+        void Starting()
+        {
+            started = true;
+            Remember(target);
         }
         var label = _session.FactoryRecord?.Label;
         AppLog.Write($"write: {build.NavigationPath} and {cardRoot} -> {target} (serial {target.VolumeSerial:X8}), label '{label}'");
         try
         {
-            var result = await Task.Run(() => CardWriter.Write(build.NavigationPath, target, Gate, label, progress, _cts.Token, cardRoot));
+            var result = await Task.Run(() => CardWriter.Write(build.NavigationPath, target, Gate, label, progress, _cts.Token, cardRoot, Starting));
             AppLog.Write($"write: done, {result.Files} files, {result.Bytes} bytes verified, " +
                          $"read from the card: {result.ReadFromCard}; {result.LabelWarning}");
             Percent = 100;
@@ -262,7 +267,32 @@ public sealed class WriteCardStep : StepViewModel
         catch (OperationCanceledException)
         {
             AppLog.Write("write: cancelled");
-            Error = "Stopped. The card is incomplete and won't work in the car until it's written again.";
+            Error = started ? "Stopped. The card is incomplete and won't work in the car until it's written again."
+                : "Stopped. Nothing was written to the card.";
+            Phase = WriteStepPhase.Failed;
+        }
+        catch (DamagedSourceException e)
+        {
+            AppLog.Write("write: not started, " + e.Message);
+            if (e.Unreadable)       // it can pass, and building or copying again takes long
+                Error = e.Folder == cardRoot
+                    ? $"OpenLion couldn't read its copy of your factory card on this {Os.Computer}. Nothing was written to this card. " +
+                      "Try again. If it keeps happening, quit OpenLion, open it again and copy your factory card again."
+                    : $"OpenLion couldn't read its own copy of the new maps on this {Os.Computer}. Nothing was written to this card. " +
+                      "Try again. If it keeps happening, go back to Build Maps and build them again.";
+            else if (e.Folder == cardRoot)
+            {
+                _session.DistrustFactoryCopy();
+                Error = $"OpenLion's copy of your factory card on this {Os.Computer} has been damaged. Nothing was written to this card. " +
+                        "Go back to Factory Maps and copy your factory card again.";
+            }
+            else
+            {
+                _session.ForgetBuild();
+                Error = "OpenLion's own copy of the new maps has been damaged. Nothing was written to this card. " +
+                        "Go back to Build Maps and build it again.";
+            }
+            Raise(nameof(HasBuild)); Raise(nameof(BuildText));
             Phase = WriteStepPhase.Failed;
         }
         catch (Exception e)

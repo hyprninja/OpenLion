@@ -13,11 +13,11 @@ set -euo pipefail
 
 VERSION="${1:?Give the version to build, e.g. packaging/build-mac.sh 2.0.0}"
 PY_VERSION="3.12.16"
-PY_BUILD="20261110"
+PY_BUILD="20261124"
 PY_FILE="cpython-${PY_VERSION}+${PY_BUILD}-aarch64-apple-darwin-install_only.tar.gz"
 PY_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PY_BUILD}/cpython-${PY_VERSION}%2B${PY_BUILD}-aarch64-apple-darwin-install_only.tar.gz"
-# From the release's SHA256SUMS, pinned when this script was written.
-PY_SHA256="e956e60bc9465d577ef8062059aa05cd3a2665b4b8678a2ed24e432368330b8f"
+# From the release's SHA256SUMS. build-release.ps1 uses the same build: change both together.
+PY_SHA256="431b99a9c2cdd37ad9b06e425be0e520d2dbce0552abe454257abef592fe3634"
 BUNDLE_ID="io.github.hyprninja.openlion"
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,6 +44,8 @@ dotnet publish "$REPO/app/src/OpenLion.Mac/OpenLion.Mac.csproj" -c Release -r os
 echo "== Python $PY_VERSION ($PY_BUILD, python-build-standalone)"
 if [[ ! -f "$CACHE/$PY_FILE" ]]; then
     curl -fL --retry 3 -o "$CACHE/$PY_FILE.part" "$PY_URL"
+    echo "$PY_SHA256  $CACHE/$PY_FILE.part" | shasum -a 256 -c - >/dev/null \
+        || { echo "Python download has the wrong SHA-256: $CACHE/$PY_FILE.part" >&2; exit 1; }
     mv "$CACHE/$PY_FILE.part" "$CACHE/$PY_FILE"
 fi
 echo "$PY_SHA256  $CACHE/$PY_FILE" | shasum -a 256 -c - >/dev/null \
@@ -106,7 +108,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 echo "== Smoke test of the bundled engine"
-(cd "$TMPDIR" && PYTHONPATH="$ENGINE" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "$PY" -X utf8 -c \
+(cd "${TMPDIR:-/tmp}" && PYTHONPATH="$ENGINE" PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 "$PY" -X utf8 -c \
     "import osmium, sqlite3, zlib, openlion.make_card, openlion.compat, openlion.memory as m; import importlib.metadata as md; r = openlion.make_card.engine_release(); assert r, 'engine release not stamped'; print('engine', r, 'ok, osmium', md.version('osmium'), '-', m.gb(m.total()), 'installed')")
 
 echo "== Signing (ad hoc: runs on this Mac; not notarized)"

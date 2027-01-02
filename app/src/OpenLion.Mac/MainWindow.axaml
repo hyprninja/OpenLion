@@ -401,7 +401,7 @@
                         <StackPanel>
                             <TextBlock Classes="body strong good" Text="{Binding Status}"/>
                             <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                            <TextBlock Classes="wrap"
+                            <TextBlock Classes="wrap" IsVisible="{Binding CanTakeOut}"
                                        Text="You can now eject the factory card (in Finder, or the ⏏ button next to it) and put it somewhere safe. OpenLion doesn't need it again."/>
                         </StackPanel>
                     </Border>
@@ -410,22 +410,24 @@
                         <StackPanel>
                             <TextBlock Classes="body strong bad" Text="{Binding Status}"/>
                             <TextBlock Classes="body muted" Text="{Binding Detail}"/>
-                            <TextBlock Classes="body"
-                                       Text="Your factory card has not been changed. Please report this so OpenLion can support your card:"/>
-                            <TextBlock Classes="body" Margin="16,0,0,10">
-                                1. Press <Bold>Open GitHub Issue</Bold> (you'll need a free GitHub account).<LineBreak/>
-                                2. Fill in your car and card version.<LineBreak/>
-                                3. Press <Bold>Show Report File</Bold> and drag the zip into the issue.
-                            </TextBlock>
-                            <WrapPanel>
-                                <Button Classes="accent" Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
-                                <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
-                                <Button Content="Copy Summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,8"/>
-                            </WrapPanel>
-                            <TextBlock Classes="wrap muted small">
-                                The report contains no map data: only your card's version files, a list of file names and
-                                checksums, and what went wrong. GitHub issues are public, so you can open the zip and check it first.
-                            </TextBlock>
+                            <StackPanel IsVisible="{Binding CanReport}">
+                                <TextBlock Classes="body"
+                                           Text="Your factory card has not been changed. Please report this so OpenLion can support your card:"/>
+                                <TextBlock Classes="body" Margin="16,0,0,10">
+                                    1. Press <Bold>Open GitHub Issue</Bold> (you'll need a free GitHub account).<LineBreak/>
+                                    2. Fill in your car and card version.<LineBreak/>
+                                    3. Press <Bold>Show Report File</Bold> and drag the zip into the issue.
+                                </TextBlock>
+                                <WrapPanel>
+                                    <Button Classes="accent" Content="Open GitHub Issue" Command="{Binding OpenIssueCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="Show Report File" Command="{Binding ShowReportCommand}" Margin="0,0,8,8"/>
+                                    <Button Content="Copy Summary" Command="{Binding CopySummaryCommand}" Margin="0,0,8,8"/>
+                                </WrapPanel>
+                                <TextBlock Classes="wrap muted small">
+                                    The report contains no map data: only your card's version files, a list of file names and
+                                    checksums, and what went wrong. GitHub issues are public, so you can open the zip and check it first.
+                                </TextBlock>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 

@@ -3,6 +3,8 @@ that wrote them; env overrides are validated.
 
   python -m unittest discover -s tests -p "test_*.py"
 """
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -74,11 +76,22 @@ class CacheRelease(unittest.TestCase):
     def test_unstamped_engine_has_no_release(self):
         self.assertIsNone(make_card.engine_release())   # this checkout has no openlion/_release.py
 
+    def test_no_card_without_new_places(self):
+        # the card would otherwise keep the factory's places, and look finished
+        factory, out = os.path.join(self.dir.name, "factory"), os.path.join(self.dir.name, "card")
+        os.makedirs(os.path.join(factory, "db_aunz", "db"))
+        said = io.StringIO()
+        with mock.patch.object(pipeline, "run"), contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = make_card.run(self.pbf, factory, self.work, out)
+        self.assertEqual(code, 1)
+        self.assertIn("points of interest weren't made", said.getvalue())
+        self.assertFalse(os.path.exists(out))
+
 
 class CacheFiles(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.path = os.path.join(self.dir.name, "roads6_AU.pickle")
+        self.path = os.path.join(self.dir.name, "roads7_AU.pickle")
 
     def tearDown(self):
         self.dir.cleanup()

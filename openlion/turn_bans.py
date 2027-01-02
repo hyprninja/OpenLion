@@ -46,10 +46,11 @@ def ways_named(bans):
     return {w for _, frm, via, to in bans for w in (frm, to, *(via if isinstance(via, tuple) else ()))}
 
 
-def apply(g, si_records, bans, pieces, junction, stats):
+def apply(g, si_records, bans, pieces, junction, stats, parts, connectors):
     """Put the bans on the graph. pieces: {way id: its segments}; junction: node id -> graph node or None.
-    A ban that would leave a driver no way on is dropped."""
-    roads = _Roads(g, si_records)
+    parts: {junction that had too many roads: the junctions it was split into}; connectors: the roads between
+    those. A ban that would leave a driver no way on is dropped."""
+    roads = _Roads(g, si_records, parts, connectors)
     at_once, chains = collections.defaultdict(set), collections.defaultdict(set)
     for kind, frm, via, to in bans:
         if isinstance(via, tuple):
@@ -60,9 +61,12 @@ def apply(g, si_records, bans, pieces, junction, stats):
             stats["restrictions skipped (no such turn)"] += 1
             continue
         segs, nodes = drive
-        arms = g.node_arms[nodes[-1]]
-        banned = {segs[-1]} if kind.startswith("no_") else set(arms) - {segs[-1]}
-        (chains if len(nodes) > 1 else at_once)[segs[:-1], nodes].update(arms.index(s) for s in banned)
+        # "only" closes the other exits all through the last junction, which can be several
+        reached = max(k for k, s in enumerate(segs[:-1]) if s not in connectors)
+        for k in [len(nodes) - 1] if kind.startswith("no_") else range(reached, len(nodes)):
+            arms, on = g.node_arms[nodes[k]], segs[k + 1]
+            banned = {on} if kind.startswith("no_") else set(arms) - {on}
+            (chains if k else at_once)[segs[:k + 1], nodes[:k + 1]].update(arms.index(s) for s in banned)
     for ((came,), (n,)), exits in at_once.items():
         roads.ban_exits(came, n, exits, stats)
     for (segs, nodes), exits in chains.items():
@@ -72,8 +76,8 @@ def apply(g, si_records, bans, pieces, junction, stats):
 class _Roads:
     """The graph as a driver meets it."""
 
-    def __init__(self, g, si_records):
-        self.g, self.si = g, si_records
+    def __init__(self, g, si_records, parts, connectors):
+        self.g, self.si, self.parts, self.connectors = g, si_records, parts, connectors
 
     def leaves(self, s, n):
         """Can a car drive out of junction n along s?"""
@@ -90,11 +94,21 @@ class _Roads:
         return self.g.seg_b[s] if self.g.seg_a[s] == n else self.g.seg_a[s]
 
     def drive_through(self, came, n, to):
-        """((road in, road out), (junction,)) if exactly one pair of these roads fits, else None."""
+        """((road in, road out), (junction,)) if exactly one pair of these roads fits, else None. At a split
+        junction the connectors between the two roads are in there too."""
         ends = lambda s: (self.g.seg_a[s], self.g.seg_b[s])     # noqa: E731
-        came = [s for s in came if n in ends(s) and self.arrives(s, n)]
-        to = [s for s in to if n in ends(s) and self.leaves(s, n)]
-        return ((came[0], to[0]), (n,)) if len(came) == len(to) == 1 else None
+        parts = self.parts.get(n, [n])
+        came = [(s, p) for p in parts for s in came if p in ends(s) and self.arrives(s, p)]
+        to = [(s, p) for p in parts for s in to if p in ends(s) and self.leaves(s, p)]
+        if not len(came) == len(to) == 1:
+            return None
+        (first, start), (last, end) = came[0], to[0]
+        drives = [((first,), (start,))]
+        for segs, nodes in drives:
+            if nodes[-1] == end:
+                return segs + (last,), nodes
+            drives += [(segs + (s,), nodes + (self.far_end(s, nodes[-1]),))
+                       for s in self.g.node_arms[nodes[-1]] if s in self.connectors and s not in segs]
 
     def drive_over(self, came, via, to):
         """((first road, ... last road), (junctions between them)) of the shortest drive over the via
@@ -113,10 +127,10 @@ class _Roads:
             n = nodes[-1]
             exits = [s for s in self.g.node_arms[n] if s not in segs and self.leaves(s, n)]
             last = [s for s in exits if s in to]
-            if last and len(nodes) > 1:
+            if last and any(s in via for s in segs[1:]):
                 return [(segs + (s,), nodes) for s in last]
             for s in exits:
-                if s in via and self.far_end(s, n) not in seen:
+                if (s in via or s in self.connectors) and self.far_end(s, n) not in seen:
                     seen.add(self.far_end(s, n))
                     todo.append((segs + (s,), nodes + (self.far_end(s, n),)))
         return []

@@ -216,7 +216,7 @@ at +24 of the record that closes the list of roads, which the unit doesn't write
 
 ## Picking this up
 
-Run from `tools/carin_research` (the disc is `Other Cards/VZ test discs/1-control-factory.iso`):
+Run from `tools/carin_research` (the disc is `Test discs/1-control-factory.iso`):
 
 ```
 python check_codec_e.py FACTORY.iso         # 5,950 structure, 5,950 name tail and strings

@@ -140,6 +140,40 @@ public class CardCopierTests
         Assert.Equal(last.BytesTotal, last.BytesDone);
         Assert.Equal(4, last.FilesDone);
     }
+
+    [Fact]
+    public void WhatTheSystemPutsOnACardIsNotCopied()
+    {
+        using var t = FakeCard();
+        string[] system = ["System Volume Information", "$RECYCLE.BIN", ".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems",
+            ".DocumentRevisions-V100", ".DS_Store", ".metadata_never_index", ".apdisk", ".VolumeIcon.icns", "._config", "Thumbs.db", "desktop.ini"];
+        foreach (var name in system)
+            t.File($"card/{name}", "x");
+        foreach (var inside in new[] { "card/navigation/.DS_Store", "card/navigation/voices/en/._a.wav", "card/config/Thumbs.db", "card/config/.Trashes/old" })
+            t.File(inside, "x");
+        t.File("card/config/create_cd", "config");
+        t.File("card/.hidden but not the system's", "x");
+        var r = CardCopier.Copy(t.Sub("card"), t.Sub("copy"), null, default, allowSameDrive: true);
+        Assert.Equal([".hidden but not the system's", "config/create_cd"], r.CardRootManifest.Select(e => e.Path).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(r.Manifest, e => Drives.SystemItems.IncludesPath(e.Path));
+        Assert.DoesNotContain(Directory.EnumerateFileSystemEntries(t.Sub("copy"), "*", SearchOption.AllDirectories),
+            p => Drives.SystemItems.IncludesPath(Path.GetRelativePath(t.Sub("copy"), p)));
+        Assert.All(system, name => Assert.True(Drives.SystemItems.Includes(name)));       // so a blank card with only these is blank
+    }
+
+    [Fact]
+    public void ACopyKnowsWhenItWasDamaged()
+    {
+        using var t = FakeCard();
+        t.File("card/config/create_cd", "config");
+        CardCopier.Copy(t.Sub("card"), t.Sub("copy"), null, default, allowSameDrive: true);
+        Assert.Null(CardCopier.Damage(t.Sub("copy")));
+        t.Damage("copy/card_root/config/create_cd");
+        Assert.Equal("config/create_cd has changed", CardCopier.Damage(t.Sub("copy")));
+        t.Damage("copy/card_root/config/create_cd");        // and back
+        t.Damage("copy/navigation/voices/en/a.wav");
+        Assert.Equal("navigation/voices/en/a.wav has changed", CardCopier.Damage(t.Sub("copy")));
+    }
 }
 
 /// <summary>Progress&lt;T&gt; posts to a sync context; this one calls back immediately.</summary>

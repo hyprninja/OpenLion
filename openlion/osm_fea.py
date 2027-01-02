@@ -160,7 +160,7 @@ def read(pbf_path, bbox, margin=20000, node_index="flex_mem"):
             if not k:
                 continue
             rings = [[(round(n.lon * 1e5), round(n.lat * 1e5)) for n in r] for r in o.outer_rings()]
-            if any(inb(*p) for r in rings for p in r[:50]):
+            if any(_overlap(_bb(r), b) for r in rings):
                 c.areas.append((k, _name(t.get("name")), [Shape(r) for r in rings], [_bb(r) for r in rings]))
     return c
 
@@ -468,6 +468,10 @@ def _bb(pts):
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
     return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _overlap(a, b):
+    return a[0] <= b[2] and a[2] >= b[0] and a[1] <= b[3] and a[3] >= b[1]
 
 
 def _points(pts):

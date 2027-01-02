@@ -8,8 +8,15 @@ namespace OpenLion;
 
 public partial class App : Application
 {
+    InstanceLock? _lock;
+
     protected override void OnStartup(StartupEventArgs e)
     {
+        if ((_lock = InstanceLock.TryTake()) is null)
+        {
+            MessageBox.Show(InstanceLock.AlreadyOpen, "OpenLion", MessageBoxButton.OK, MessageBoxImage.Information);
+            Environment.Exit(0);        // before the window opens and reads the settings
+        }
         AppLog.Write($"start {ErrorReport.AppVersion}");
         LogEnvironment();
         DispatcherUnhandledException += OnUnhandled;
@@ -42,6 +49,7 @@ public partial class App : Application
     {
         AppLog.Write($"exit, code {e.ApplicationExitCode}");
         OpenLion.Core.Engine.EngineRunner.KillAll();
+        _lock?.Dispose();
         base.OnExit(e);
     }
 

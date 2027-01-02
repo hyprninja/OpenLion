@@ -4,18 +4,6 @@ namespace OpenLion.Core.Drives;
 /// diskutil. Read-only. The Windows build has its own DriveService (Drives/DriveService.cs).</summary>
 public static class DriveService
 {
-    /// <summary>What Windows and macOS put on any drive they mount. Not counted as files on a card.</summary>
-    static readonly HashSet<string> IgnoredRootEntries = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "System Volume Information", "$RECYCLE.BIN",
-        ".Spotlight-V100", ".fseventsd", ".Trashes", ".TemporaryItems", ".DS_Store", ".metadata_never_index",
-        ".apdisk", ".VolumeIcon.icns", ".DocumentRevisions-V100", ".com.apple.timemachine.donotpresent",
-    };
-
-    /// <summary>True for the hidden files and folders an operating system puts on any drive it mounts.</summary>
-    public static bool IsSystemItem(string name) =>
-        IgnoredRootEntries.Contains(name) || name.StartsWith("._", StringComparison.Ordinal);
-
     /// <summary>The startup volume and every local volume under /Volumes. Network shares and
     /// volumes that fail to read are skipped.</summary>
     public static List<DriveSnapshot> GetDrives()
@@ -79,7 +67,7 @@ public static class DriveService
     }
 
     static int CountRootEntries(string mount) =>
-        new DirectoryInfo(mount).EnumerateFileSystemInfos().Count(e => !IsSystemItem(e.Name));
+        new DirectoryInfo(mount).EnumerateFileSystemInfos().Count(e => !SystemItems.Includes(e.Name));
 
     /// <summary>Whole-disk numbers macOS runs from: the startup volume's disk (an APFS container,
     /// e.g. disk3) and the physical disks under it (disk0).</summary>

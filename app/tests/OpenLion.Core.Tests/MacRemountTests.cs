@@ -58,7 +58,7 @@ public sealed class MacRemountTests : IDisposable
     {
         var card = Card();
         _t.File("navigation/db_aunz/db/auz.mp0", new string('m', 3_000_000));
-        var r = CardWriter.Write(_t.Sub("navigation"), card, () => new GuardResult(card, []), label: null);
+        var r = CardWriter.Write(_t.ListMaps("navigation"), card, () => new GuardResult(card, []), label: null);
         Assert.True(r.ReadFromCard);
         Assert.Equal(3_000_000, new FileInfo(Path.Combine(r.NavigationPath, "db_aunz", "db", "auz.mp0")).Length);
     }
@@ -71,7 +71,7 @@ public sealed class MacRemountTests : IDisposable
         var busy = Path.Combine(card.Root, "in-use.txt");
         File.WriteAllText(busy, "x");
         using var open = File.OpenRead(busy);       // macOS won't unmount a volume with an open file
-        var r = CardWriter.Write(_t.Sub("navigation"), card, () => new GuardResult(card, []), label: null);
+        var r = CardWriter.Write(_t.ListMaps("navigation"), card, () => new GuardResult(card, []), label: null);
         Assert.False(r.ReadFromCard);
         Assert.Equal("maps", File.ReadAllText(Path.Combine(r.NavigationPath, "cdrom.txt")));
     }

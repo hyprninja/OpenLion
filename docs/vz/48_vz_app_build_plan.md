@@ -156,22 +156,22 @@ The iQ reports are in `docs/`, the disc's in `docs/vz/`. Both have a 29 and a 30
 
 ### Tools outside the repo
 
-They stay outside because they need VDO's firmware or genuine discs. Paths are relative to the folder that holds the `OpenLion-vz` checkout.
+They stay outside because they need VDO's firmware or genuine discs. Paths are relative to the folder that holds the app's checkout.
 
 | What | Where |
 |---|---|
-| Genuine 2004 image | `Other Cards/VZ test discs/1-control-factory.iso` |
-| Genuine V12, V14, V19 images | `analysis/vdo_maps/iso/` |
-| Test discs, and what each one did | `Other Cards/VZ test discs/`, `DISC RESULTS.txt` |
-| Raw image converter to move into the engine | `analysis/vdo_maps/tools/unraw.py` |
-| Plain-Python signature check to move into the engine | `analysis/vz_firmware/mine/puresig.py`, `sig160.py` |
-| Build from a frozen copy of the code | `analysis/vz_features/build_year.sh` (Fresh Start 11's code is `src/first1`) |
-| Full emulator checks, software 9.80 | `analysis/vz_firmware/mine/all98.sh`, `mine/whole.sh ISO NAME GENUINE CITIES`, then `mine/verdict.py NAME` |
-| Map reads on software 9.41 | `analysis/vz_firmware/mine/all941.py` |
+| Genuine 2004 image | `Test discs/1-control-factory.iso` |
+| Genuine V12, V14, V19 images | `Research/vdo_maps/iso/` |
+| Test discs, and what each one did | `Test discs/`, `DISC RESULTS.txt` |
+| Raw image converter to move into the engine | `Research/vdo_maps/tools/unraw.py` |
+| Plain-Python signature check to move into the engine | `Research/vz_firmware/mine/puresig.py`, `sig160.py` |
+| Build from a frozen copy of the code | `Research/vz_features/build_year.sh` (Fresh Start 11's code is `src/first1`) |
+| Full emulator checks, software 9.80 | `Research/vz_firmware/mine/all98.sh`, `mine/whole.sh ISO NAME GENUINE CITIES`, then `mine/verdict.py NAME` |
+| Map reads on software 9.41 | `Research/vz_firmware/mine/all941.py` |
 
 In-repo checks: `openlion/carin_check.py ISO`, `tools/carin_envelope.py GENUINE ISO`, `tools/carin_research/check_rules.py`.
 
-The emulator scripts run with `venv/bin/python` from `analysis/vz_firmware`.
+The emulator scripts run with `venv/bin/python` from `Research/vz_firmware`.
 
 ### Time and memory
 
@@ -236,7 +236,7 @@ Watch for two traps. The 2004 image has 47,110 sectors but its label says 46,960
 
 **1b. New road data.** Done 31 December. The builder now reads the app's own cached reads, `roads6` and `pois3`, and takes ferries, banned turns and car park lanes from them. `extract_ferries.py`, `extract_lanes.py` and `extract_restrictions.py` are gone. Airports still have their own script, because the app has no read of them.
 
-`roads6` is `roads5` plus `spare_lanes`, the ids of the driveways and car park lanes, so the builder can tell them from streets. The iQ card doesn't use it: the roads, banned turns and exits are the same as in `roads5` (measured).
+`roads6` is `roads5` plus `spare_lanes`, the ids of the driveways and car park lanes, so the builder can tell them from streets. The iQ card doesn't use it: the roads, banned turns and exits are the same as in `roads5` (measured). Since 2 January 2027 it's `roads7`, which also keeps the limits of roads that have a different one each way.
 
 *Named driveways* (owner's decision, 31 December): a driveway with a street's name is a street and goes on the disc. Any other stays off, unless it's the only way to a street, and then it has no name. Many real streets in villages and caravan parks are mapped as driveways. Of 5,196 named ones, 3,991 go in (Third Avenue, Quarter Circuit) and 1,205 don't: Hotel Car Park, Bogong Access, one Turning Lane, and about 230 house addresses such as 103 Marginata Road. `is_street_name` in `carin_build.py` decides, with the street words of the iQ card's search. (Since 2 January 34 fewer go in: see "Fixes to come back to".)
 
@@ -627,7 +627,7 @@ Could get stuck: the burner is unplugged during Burning. The burn has Stop, and 
 
 ## Part 7. Working rules for the new session
 
-- Work in the `OpenLion-vz` checkout. The other checkouts beside it belong to other sessions.
+- Work in the app's one checkout, on a branch for each piece of work.
 - Read the project's memory notes first, above all the ones about the VY/VZ disc and app.
 - `git fetch` before starting and before each phase.
 - Commit locally. Push, open pull requests, merge and release only when the owner says so.

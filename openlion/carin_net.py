@@ -115,7 +115,7 @@ def road_group(tags, urban, slip_form=None):
     highway = tags["highway"]
     if slip_form == MOTORWAY_TO_MOTORWAY:
         return GROUPS["motorway"]
-    if highway == "primary" and urban and (osm_import.parse_speed(tags.get("maxspeed")) or 0) <= SLOW_PRIMARY:
+    if highway == "primary" and urban and (osm_import.speed_limit(tags) or 0) <= SLOW_PRIMARY:
         return GROUPS["secondary"]
     return GROUPS.get(highway, LEAST_GROUP)
 
@@ -127,7 +127,7 @@ DENSITY_CELL = 0xC000
 
 
 def is_urban(tags, dense):
-    sp = osm_import.parse_speed(tags.get("maxspeed"))
+    sp = osm_import.speed_limit(tags)
     if sp is not None and (sp <= 60 or sp >= 90 and tags["highway"] != "motorway"):
         return sp <= 60
     return dense
@@ -150,7 +150,7 @@ def class_code(tags, direction, urban, slip_form=None):
     hw = tags["highway"]
     if hw == FERRY:
         return 0x830E if urban else 0x030E
-    sp = osm_import.parse_speed(tags.get("maxspeed"))
+    sp = osm_import.speed_limit(tags)
     link = hw.endswith("_link")
     if urban:
         speed = {"motorway": 0x20, "trunk": 0x11, "primary": 0x11}.get(hw, 0x0B if hw in (

@@ -24,7 +24,7 @@ public sealed class CopyCardStep : StepViewModel
     string _detail = "";
     string? _reportPath;
     string _summary = "";
-    uint? _doneForSerial;
+    DriveSnapshot? _copied;
 
     public CopyCardStep(Session session) : base("Copy Card")
     {
@@ -51,7 +51,7 @@ public sealed class CopyCardStep : StepViewModel
         {
             if (!_flow.Move(value)) return;
             Raise(); Raise(nameof(IsBusy)); Raise(nameof(IsFailed)); Raise(nameof(IsSuccess));
-            Raise(nameof(CanRetry)); Raise(nameof(IsCancelled)); Raise(nameof(CanGoNext));
+            Raise(nameof(CanRetry)); Raise(nameof(CanReport)); Raise(nameof(CanTakeOut)); Raise(nameof(IsCancelled)); Raise(nameof(CanGoNext));
         }
     }
 
@@ -60,21 +60,54 @@ public sealed class CopyCardStep : StepViewModel
     public bool IsBusy => Phase is CopyPhase.Copying or CopyPhase.Checking;
     public bool IsFailed => Phase is CopyPhase.Failed;
     public bool IsSuccess => Phase is CopyPhase.Verified;
-    public bool CanRetry => Phase is CopyPhase.Failed or CopyPhase.Cancelled;
+    public bool CanRetry => _session.FactoryDrive is not null && Phase is CopyPhase.Failed or CopyPhase.Cancelled;
+    /// <summary>A card was copied or checked and that failed, so there's something to report.</summary>
+    public bool CanReport => _session.FactoryDrive is not null && IsFailed;
+    /// <summary>A card was copied just now, rather than in an earlier run.</summary>
+    public bool CanTakeOut => _session.FactoryDrive is not null && IsSuccess;
     public double Percent { get => _percent; private set => Set(ref _percent, value); }
     public string Status { get => _status; private set => Set(ref _status, value); }
     public string Detail { get => _detail; private set => Set(ref _detail, value); }
     public string? ReportPath { get => _reportPath; private set => Set(ref _reportPath, value); }
+
+    /// <summary>The card chosen on Factory Maps.</summary>
+    internal DriveSnapshot? Card => _session.FactoryDrive;
 
     public override bool IsWorking => IsBusy;
     public override bool CanGoNext => Phase == CopyPhase.Verified;
 
     public override void OnEnter()
     {
-        var drive = _session.FactoryDrive;
-        if (drive is not null && _doneForSerial == drive.VolumeSerial && IsSuccess)
-            return; // already copied and checked this card in this session
-        _ = RunAsync();
+        if (_session.FactoryDrive is not { } drive)
+            ShowSavedCopy();
+        else if (!IsSuccess || !HasCopyOf(drive, _copied, _session.FactoryRecord))
+            _ = RunAsync();
+    }
+
+    /// <summary>The chosen card is the one that was copied: still the same choice, or a card with its serial (another
+    /// choice without a serial could be any card). There's no record once the copy turns out to be damaged.</summary>
+    internal static bool HasCopyOf(DriveSnapshot drive, DriveSnapshot? copied, FactoryCardRecord? record) =>
+        record is not null &&
+        (ReferenceEquals(copied, drive) || copied?.VolumeSerial == drive.VolumeSerial && drive.VolumeSerial != 0);
+
+    /// <summary>The owner chose the copy from an earlier run.</summary>
+    void ShowSavedCopy()
+    {
+        _copied = null;
+        if (_session.FactoryRecord is { } saved)
+        {
+            Percent = 100;
+            Status = "OpenLion is using the copy from an earlier run.";
+            Detail = $"{CardNames.Display(saved.CardVersion) ?? "Factory card"}, copied and checked. To copy another card, go back to Factory Maps.";
+            Phase = CopyPhase.Verified;
+        }
+        else
+        {
+            Status = $"The copy of your factory card on this {Os.Computer} can't be used any more. Go back to Factory Maps and choose your card.";
+            Detail = "";
+            Phase = CopyPhase.Failed;
+        }
+        Raise(nameof(CanRetry)); Raise(nameof(CanReport)); Raise(nameof(CanTakeOut));
     }
 
     public override void OnLeave() => _cts?.Cancel();
@@ -140,7 +173,7 @@ public sealed class CopyCardStep : StepViewModel
             _session.State.Factory = _session.FactoryRecord;
             _session.State.FactoryCopyPath = copy.CopyRoot;
             _session.State.Save();
-            _doneForSerial = drive.VolumeSerial;
+            _copied = drive;
             Percent = 100;
             Detail = $"{copy.Manifest.Count:N0} files, {copy.TotalBytes / 1e6:N0} MB copied and checked. " +
                      $"All {compat.Tables.Count} map tables re-created byte for byte.";

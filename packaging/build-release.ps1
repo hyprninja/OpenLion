@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the OpenLion MSI: the self-contained app, an embedded Python with osmium, and the engine.
+  Builds the OpenLion MSI: the self-contained app, its own Python with osmium, and the engine.
 
 .DESCRIPTION
   Needs: .NET 10 SDK, the WiX 6 tool (dotnet tool install -g wix --version 6.0.2;
@@ -20,10 +20,12 @@ param(
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
 
-$PyVersion = "3.12.10"
-$PyMd5 = "fe8ef205f2e9c3ba44d0cf9954e1abd3"   # from python.org's release page
-# SHA-256 of the same file, pinned when 1.2.0 was built (python.org publishes only MD5/Sigstore).
-$PySha256 = "4ACBED6DD1C744B0376E3B1CF57CE906F9DC9E95E68824584C8099A63025A3C3"
+# The same Python build as the Mac app's (build-mac.sh). python.org stopped making Windows downloads of
+# 3.12 at 3.12.10, so it never gets the security fixes made since.
+$PyVersion = "3.12.16"
+$PyBuild = "20261124"
+# From the release's SHA256SUMS.
+$PySha256 = "8152FF5B6C6C044DDBBAA3531DDA59CB9CE5BD6CB670D4C9AC2E3AB91AFA8778"
 $Osmium = "4.3.2"
 $Requirements = Join-Path $PSScriptRoot "engine-requirements.txt"   # versions + SHA-256 of every wheel
 
@@ -39,19 +41,29 @@ Write-Host "== App ($Version)"
 dotnet publish (Join-Path $repo "app\src\OpenLion\OpenLion.csproj") -c Release -r win-x64 --self-contained `
     -p:Version=$Version -p:DebugType=none -o $stage -nologo -v q
 
-Write-Host "== Python $PyVersion (embeddable)"
-$zip = Join-Path $cache "python-$PyVersion-embed-amd64.zip"
-if (-not (Test-Path $zip)) {
-    Invoke-WebRequest "https://www.python.org/ftp/python/$PyVersion/python-$PyVersion-embed-amd64.zip" -OutFile $zip
+Write-Host "== Python $PyVersion ($PyBuild, python-build-standalone)"
+$pyFile = "cpython-$PyVersion+$PyBuild-x86_64-pc-windows-msvc-install_only.tar.gz"
+$archive = Join-Path $cache $pyFile
+if (-not (Test-Path $archive)) {
+    # Checked under another name first, so a broken download is never taken for the real file.
+    $part = "$archive.part"
+    Invoke-WebRequest ("https://github.com/astral-sh/python-build-standalone/releases/download/$PyBuild/" +
+        $pyFile.Replace("+", "%2B")) -OutFile $part
+    if ((Get-FileHash $part -Algorithm SHA256).Hash -ne $PySha256) { throw "Python download has the wrong SHA-256: $part" }
+    Move-Item $part $archive
 }
-if ((Get-FileHash $zip -Algorithm MD5).Hash -ne $PyMd5) { throw "Python download has the wrong MD5: $zip" }
-if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $PySha256) { throw "Python download has the wrong SHA-256: $zip" }
-$py = Join-Path $stage "runtime\python"
-Expand-Archive $zip -DestinationPath $py
+if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $PySha256) { throw "Python download has the wrong SHA-256: $archive" }
+$runtime = Join-Path $stage "runtime"
+New-Item -ItemType Directory -Force $runtime | Out-Null
+& "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $runtime       # -> runtime\python\python.exe
+$py = Join-Path $runtime "python"
+# Debug symbols and what's only for building Python extensions or windows: over half the size.
+Get-ChildItem $py -Recurse -Filter *.pdb | Remove-Item -Force
+Remove-Item -Recurse -Force (Join-Path $py "include"), (Join-Path $py "libs"), (Join-Path $py "tcl"), (Join-Path $py "Scripts")
 # The ._pth file fixes sys.path (PYTHONPATH and the current folder are ignored): stdlib,
 # site-packages, and the engine folder two levels up.
 Set-Content (Join-Path $py "python312._pth") -Encoding ascii -Value @(
-    "python312.zip", ".", "Lib\site-packages", "..\..\engine", "import site")
+    "Lib", "DLLs", ".", "Lib\site-packages", "..\..\engine", "import site")
 
 Write-Host "== osmium $Osmium"
 $site = Join-Path $py "Lib\site-packages"
@@ -78,7 +90,7 @@ Set-Content (Join-Path $engine "openlion\_release.py") -Encoding ascii -Value "R
 Write-Host "== Smoke test of the bundled engine"
 Push-Location $env:TEMP
 try {
-    & (Join-Path $py "python.exe") -X utf8 -c "import osmium, sqlite3, zlib, openlion.make_card, openlion.compat; import importlib.metadata as m; r = openlion.make_card.engine_release(); assert r, 'engine release not stamped'; print('engine', r, 'ok, osmium', m.version('osmium'), osmium.__file__)"
+    & (Join-Path $py "python.exe") -X utf8 -c "import sys, ssl, osmium, sqlite3, zlib, openlion.make_card, openlion.make_disc, openlion.compat; import importlib.metadata as m; v = sys.version.split()[0]; assert v == '$PyVersion', v; r = openlion.make_card.engine_release(); assert r, 'engine release not stamped'; print('engine', r, 'ok, Python', v, 'osmium', m.version('osmium'), osmium.__file__)"
 } finally { Pop-Location }
 
 Write-Host "== MSI"

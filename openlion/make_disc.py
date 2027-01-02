@@ -56,7 +56,7 @@ STAGES = [
     ("layout", "Laying out the disc", 280),
     ("finish", "Writing and checking the new disc", 10),
 ]
-READS = ("roads6", "boundaries4", "pois3", "addr1")
+READS = ("roads7", "boundaries4", "pois3", "addr1")
 BAD_DOWNLOAD = ("PBF error", "failed to uncompress", "no G-NAF ADDRESS_DETAIL")      # osmium's words, and gov_addr's
 LARGEST_NEW_MAP = 200_000_000           # bytes a new image can be longer than the factory's (measured: 63 million)
 READS_ROOM = 5_000_000_000              # the reads, and on a small computer the file of where every point is
@@ -174,7 +174,7 @@ def _read_maps(pbf, addresses, work, plan):
                 pipeline.log(f"  read {name}: {seconds:.0f}s")
     numbers = (cache("addr1"), cache(pipeline.GNAF)) if addresses else (cache("addr1"),)
     airports = _in_own_process(carin_airports.read, pbf)
-    return carin_build.Sources(cache("roads6"), cache("boundaries4"), cache("pois3"), airports, numbers)
+    return carin_build.Sources(cache("roads7"), cache("boundaries4"), cache("pois3"), airports, numbers)
 
 
 @contextlib.contextmanager

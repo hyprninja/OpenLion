@@ -25,9 +25,9 @@ public sealed class MapProgramRepairTests : IDisposable
     {
         Directory.CreateDirectory(AppPaths.Root);
         File.Delete(AppPaths.StateFile);
-        Directory.CreateDirectory(_t.Sub("copy", "navigation"));
-        Directory.CreateDirectory(_t.Sub("copy", "card_root"));
-        Directory.CreateDirectory(_t.Sub("build"));
+        _t.FactoryCopy("copy");
+        _t.File("build/cdrom.txt", "Volume: CD_TEST");
+        _t.ListMaps("build");
     }
 
     public void Dispose()
@@ -100,7 +100,8 @@ public sealed class MapProgramRepairTests : IDisposable
     public void ChoosingItIsRememberedAndNeedsANewBuild()
     {
         var (step, session) = Enter(V8, V9);
-        session.State.Build = new BuildRecord(_t.Sub("build"), FactorySerial, session.BuildKey()!, null, 1, 1, DateTime.UtcNow, false, BuiltBy: ErrorReport.AppVersion);
+        session.State.Build = new BuildRecord(_t.Sub("build"), FactorySerial, session.BuildKey()!, null, 1, 1, DateTime.UtcNow, false, BuiltBy: ErrorReport.AppVersion,
+            FactoryFiles: session.FactoryFiles());
         step.OnEnter();
         Assert.Equal(BuildPhase.Done, step.Phase);
 

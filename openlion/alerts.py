@@ -395,14 +395,21 @@ def _crossings_along(a, b, rings):
     return sorted(ts)
 
 
+def _along(ring):
+    """Points all along a ring's sides, closer together than the cells of cameras.RoadIndex."""
+    for (x0, y0), (x1, y1) in zip(ring, ring[1:] + ring[:1]):
+        steps = max(abs(x1 - x0), abs(y1 - y0)) // (cameras.CELL // 2) + 1
+        for k in range(steps):
+            yield x0 + (x1 - x0) * k // steps, y0 + (y1 - y0) * k // steps
+
+
 def _zone_entries_polygon(idx, area, rings_xy):
     """Where mapped roads cross into a zone polygon: [(x, y, heading, road name)]. A
     segment can cross the boundary several times (in one side and out the other)."""
     out, seen = [], set()
     bx0, by0, bx1, by1 = area.bbox
     for ring in rings_xy:
-        for x, y in ring:
-            cx, cy = x // cameras.CELL, y // cameras.CELL
+        for cx, cy in {(x // cameras.CELL, y // cameras.CELL) for x, y in _along(ring)}:
             for gx in (cx - 1, cx, cx + 1):
                 for gy in (cy - 1, cy, cy + 1):
                     for wi, s in idx.grid.get((gx, gy), ()):
@@ -443,7 +450,7 @@ def _gov_school_zones(ways, d, bbox, stats):
         if bbox and (b[2] < bbox[0] or b[0] > bbox[2] or b[3] < bbox[1] or b[1] > bbox[3]):
             continue
         zones.append((z, a, rings))
-    pts = [p for _, _, rings in zones for r in rings for p in r[::2]]
+    pts = [p for _, _, rings in zones for r in rings for p in _along(r)]
     pts += [a.centroid() for _, a, _ in zones]
     idx = cameras.RoadIndex(ways, pts)
     out = []

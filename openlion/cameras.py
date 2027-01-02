@@ -242,7 +242,7 @@ def _snap(idx, cam, radius):
     def result(c, heads):
         d, wi, s, qx, qy = c
         tags = idx.ways[wi][0]
-        sp = osm_import.parse_speed(tags.get("maxspeed")) or cam.get("maxspeed")
+        sp = osm_import.speed_limit(tags) or cam.get("maxspeed")
         return [(round(qx), round(qy), h, sp, tags.get("name") or cam.get("road")) for h in heads]
 
     # an OSM camera node on a way: that way, at that node

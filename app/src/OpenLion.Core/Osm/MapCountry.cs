@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace OpenLion.Core.Osm;
 
 /// <summary>A country OpenLion can put on the card (mirrors openlion/countries.py).</summary>
@@ -13,6 +15,12 @@ public sealed record MapCountry(string Code, string Title, string GeofabrikPath,
     public static readonly IReadOnlyList<MapCountry> All = [Australia, NewZealand];
 
     public Uri LatestUrl => new($"https://download.geofabrik.de/{GeofabrikPath}-latest.osm.pbf");
+
+    /// <summary>The country Geofabrik's file name is for ("new-zealand-latest.osm.pbf", "new-zealand-261104.osm.pbf"), or
+    /// null when it isn't named after one of these. People's own extracts can have any name, and Geofabrik's
+    /// "australia-oceania" holds both countries.</summary>
+    public static MapCountry? ByFileName(string fileName) =>
+        All.FirstOrDefault(c => Regex.IsMatch(fileName, $"^{c.GeofabrikPath.Split('/')[^1]}-(latest|[0-9])", RegexOptions.IgnoreCase));
 
     public static MapCountry? ByCode(string? code) =>
         All.FirstOrDefault(c => string.Equals(c.Code, code, StringComparison.OrdinalIgnoreCase));

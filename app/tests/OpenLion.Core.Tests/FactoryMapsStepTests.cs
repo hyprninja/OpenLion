@@ -194,8 +194,7 @@ public sealed class FactoryMapsStepTests : IDisposable
     [Fact]
     public async Task NothingCanBeDoneDuringACheckButStopIt()
     {
-        _t.File("copy/navigation/cdrom.txt", "Volume: CD_TEST");
-        Directory.CreateDirectory(_t.Sub("copy", "card_root"));
+        _t.FactoryCopy("copy");
         _state.Factory = new FactoryCardRecord { Label = "", VolumeSerial = Card.VolumeSerial, CopyVerified = true };
         _state.FactoryCopyPath = _t.Sub("copy");
         _drives.Add(Card);
