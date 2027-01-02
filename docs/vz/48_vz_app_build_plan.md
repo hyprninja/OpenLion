@@ -156,22 +156,22 @@ The iQ reports are in `docs/`, the disc's in `docs/vz/`. Both have a 29 and a 30
 
 ### Tools outside the repo
 
-They stay outside because they need VDO's firmware or genuine discs. Paths are relative to the folder that holds the `OpenLion-vz` checkout.
+They stay outside because they need VDO's firmware or genuine discs. Paths are relative to the folder that holds the app's checkout.
 
 | What | Where |
 |---|---|
-| Genuine 2004 image | `Other Cards/VZ test discs/1-control-factory.iso` |
-| Genuine V12, V14, V19 images | `analysis/vdo_maps/iso/` |
-| Test discs, and what each one did | `Other Cards/VZ test discs/`, `DISC RESULTS.txt` |
-| Raw image converter to move into the engine | `analysis/vdo_maps/tools/unraw.py` |
-| Plain-Python signature check to move into the engine | `analysis/vz_firmware/mine/puresig.py`, `sig160.py` |
-| Build from a frozen copy of the code | `analysis/vz_features/build_year.sh` (Fresh Start 11's code is `src/first1`) |
-| Full emulator checks, software 9.80 | `analysis/vz_firmware/mine/all98.sh`, `mine/whole.sh ISO NAME GENUINE CITIES`, then `mine/verdict.py NAME` |
-| Map reads on software 9.41 | `analysis/vz_firmware/mine/all941.py` |
+| Genuine 2004 image | `Test discs/1-control-factory.iso` |
+| Genuine V12, V14, V19 images | `Research/vdo_maps/iso/` |
+| Test discs, and what each one did | `Test discs/`, `DISC RESULTS.txt` |
+| Raw image converter to move into the engine | `Research/vdo_maps/tools/unraw.py` |
+| Plain-Python signature check to move into the engine | `Research/vz_firmware/mine/puresig.py`, `sig160.py` |
+| Build from a frozen copy of the code | `Research/vz_features/build_year.sh` (Fresh Start 11's code is `src/first1`) |
+| Full emulator checks, software 9.80 | `Research/vz_firmware/mine/all98.sh`, `mine/whole.sh ISO NAME GENUINE CITIES`, then `mine/verdict.py NAME` |
+| Map reads on software 9.41 | `Research/vz_firmware/mine/all941.py` |
 
 In-repo checks: `openlion/carin_check.py ISO`, `tools/carin_envelope.py GENUINE ISO`, `tools/carin_research/check_rules.py`.
 
-The emulator scripts run with `venv/bin/python` from `analysis/vz_firmware`.
+The emulator scripts run with `venv/bin/python` from `Research/vz_firmware`.
 
 ### Time and memory
 
@@ -627,7 +627,7 @@ Could get stuck: the burner is unplugged during Burning. The burn has Stop, and 
 
 ## Part 7. Working rules for the new session
 
-- Work in the `OpenLion-vz` checkout. The other checkouts beside it belong to other sessions.
+- Work in the app's one checkout, on a branch for each piece of work.
 - Read the project's memory notes first, above all the ones about the VY/VZ disc and app.
 - `git fetch` before starting and before each phase.
 - Commit locally. Push, open pull requests, merge and release only when the owner says so.
