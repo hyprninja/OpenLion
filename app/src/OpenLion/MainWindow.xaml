@@ -316,9 +316,9 @@
                     <StackPanel Margin="0,0,16,0">
                         <TextBlock Style="{StaticResource H1}" Text="New Maps for Your Holden"/>
                         <TextBlock Style="{StaticResource Body}">
-                            OpenLion makes up-to-date maps from OpenStreetMap, the free map built by volunteers. It makes a map card
-                            for the Holden iQ sat-nav (VE Commodore Series II and related models), or a map disc for the factory
-                            sat-nav in the VY and VZ Commodore.
+                            OpenLion makes up-to-date maps from OpenStreetMap, the free map built by volunteers. It makes a card
+                            of iQ Maps for the Holden iQ sat-nav (VE Commodore Series II and related models), or a disc of VDO Maps
+                            for the Siemens VDO sat-nav in the VY and VZ Commodore.
                         </TextBlock>
                         <UniformGrid Columns="3" Margin="0,2,-10,0">
                             <Border Style="{StaticResource Card}" Margin="0,0,10,10">
@@ -348,9 +348,9 @@
                         </UniformGrid>
                         <TextBlock Style="{StaticResource H2}" Text="What You'll Need"/>
                         <TextBlock Style="{StaticResource Body}">
-                            • <Bold>Holden iQ:</Bold> your factory navigation SD card, a blank full-size SD card (or a microSD card in an
+                            • <Bold>iQ Maps:</Bold> your factory navigation SD card, a blank full-size SD card (or a microSD card in an
                             adapter), 2 to 32 GB, and an SD card reader<LineBreak/>
-                            • <Bold>VY or VZ Commodore:</Bold> your factory map disc and a disc drive, or an image of the disc<LineBreak/>
+                            • <Bold>VDO Maps:</Bold> your factory map disc and a disc drive, or an image of the disc<LineBreak/>
                             • About 10 GB of free disk space and an internet connection
                         </TextBlock>
                         <Border Style="{StaticResource CardBad}">
@@ -359,7 +359,7 @@
                                            Foreground="{StaticResource Bad}" Text="Read This Before You Continue"/>
                                 <TextBlock Style="{StaticResource Body}">
                                     Your factory card or disc is the only way back to the original maps, and it can't be replaced, so keep it
-                                    safe. <Bold>Holden iQ:</Bold> OpenLion only reads your factory card and refuses to write to any card that looks
+                                    safe. <Bold>iQ Maps:</Bold> OpenLion only reads your factory card and refuses to write to any card that looks
                                     like one, but no software can rule out every mistake or hardware fault. Before you insert it, slide the
                                     card's lock switch to "locked".
                                 </TextBlock>
@@ -385,11 +385,11 @@
                 <StackPanel Margin="0,0,16,0">
                     <TextBlock Style="{StaticResource H1}" Text="Insert Your Factory Maps"/>
                     <TextBlock Style="{StaticResource Body}">
-                        <Bold>Holden iQ:</Bold> lock the factory card first: slide its switch away from the gold contacts. Then put it
+                        <Bold>iQ Maps:</Bold> lock the factory card first: slide its switch away from the gold contacts. Then put it
                         in the card reader.
                     </TextBlock>
                     <TextBlock Style="{StaticResource Body}">
-                        <Bold>VY or VZ Commodore:</Bold> put the factory map disc in a disc drive, or choose an image of it.
+                        <Bold>VDO Maps:</Bold> put the factory map disc in a disc drive, or choose an image of it.
                     </TextBlock>
                     <Button Content="Choose a Disc Image…" Command="{Binding ChooseImageCommand}" HorizontalAlignment="Left"
                             Margin="0,2,0,14"/>

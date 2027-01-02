@@ -99,7 +99,7 @@ def look(path):
     try:
         img = carin_image.read(path)
     except carin_image.NotAnImage as e:
-        raise NotUsable(NOT_A_MAP_DISC, "This isn't a VY/VZ map disc.", str(e)) from e
+        raise NotUsable(NOT_A_MAP_DISC, "This isn't a VDO Maps disc for the VY or VZ Commodore.", str(e)) from e
     except UNREADABLE as e:
         raise _damaged(e) from e
     try:
@@ -115,7 +115,7 @@ def _damaged(why, edition=None):
 
 def _look_inside(img):
     if MAP_FILE not in {f.path for f in carin.iso_files(img)}:
-        raise NotUsable(NOT_A_MAP_DISC, "This isn't a VY/VZ map disc.", "no carindb")
+        raise NotUsable(NOT_A_MAP_DISC, "This isn't a VDO Maps disc for the VY or VZ Commodore.", "no carindb")
     edition = carin.edition(img)
     known = fingerprint(img)
     if known == KNOWN_DISCS.get(edition.disc_id):

@@ -157,7 +157,7 @@ public sealed class DiscStepsTests : IDisposable, IDiscBurner
     {
         var step = await Copy(isImage ? FromImage(Image()) : new DiscCandidate(Root, false, 11175, 2004));
         Assert.Equal((CopyPhase.Verified, true, !isImage), (step.Phase, step.CanGoNext, step.CanTakeOut));
-        Assert.Contains("VY/VZ map disc, 2004 (number 11175)", step.Detail);
+        Assert.Contains("VDO Maps disc, 2004 (number 11175)", step.Detail);
         Assert.Equal(_factory, File.ReadAllBytes(_session.Copy!.Path));
         Assert.Equal(_session.Copy, AppState.Load().UsableDiscCopy());      // and it's offered next time
         Assert.Single(InDiscsFolder());

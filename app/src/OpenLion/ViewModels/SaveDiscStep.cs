@@ -149,7 +149,7 @@ public sealed class SaveDiscStep : StepViewModel
     {
         if (_session.Build is not { } build)
             return;
-        var name = $"OpenLion VY-VZ maps{(build.OsmDate is { } d ? $" {d:yyyy-MM-dd}" : "")}.iso";
+        var name = $"OpenLion VDO Maps{(build.OsmDate is { } d ? $" {d:yyyy-MM-dd}" : "")}.iso";
         if (await Platform.SaveFileAsync("Save the new disc's image", name, "Disc image (*.iso)|*.iso") is { } path && IsChoosing && IsCurrent)
             await SaveAsync(path);
     }

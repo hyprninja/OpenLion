@@ -23,7 +23,7 @@
 
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="StartMenuShortcut">
-        <Shortcut Id="OpenLionShortcut" Name="OpenLion" Description="Make new maps for your Holden iQ navigation"
+        <Shortcut Id="OpenLionShortcut" Name="OpenLion" Description="Make new iQ Maps or VDO Maps for your Holden"
                   Target="[INSTALLFOLDER]OpenLion.exe" WorkingDirectory="INSTALLFOLDER" Icon="OpenLion.ico" />
         <RegistryValue Root="HKCU" Key="Software\OpenLion" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
