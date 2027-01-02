@@ -541,6 +541,32 @@ The V12 and V14 images made earlier are out of date. None of their signatures fi
 
 **Check:** a disc made by the released app, from a factory disc, has worked in a unit.
 
+**Where it stands, 2 January 2027:**
+
+- *Map fixes* put aside in Phase 2 are in (see "Fixes to come back to").
+- *Packaging.* `build-mac.sh` and `build-release.ps1` needed no change, because they copy the whole engine. The packaged Mac app starts and builds discs. The Windows installer hasn't been built with this version yet. Its terms (`License.rtf`) now cover both systems.
+- *Trial discs* for 2004 and V19 are ready for the two testers, with a page of steps each. V12 and V14 were built the same way.
+- *README* and the technical documents are being written on the `readme-v3` branch.
+- *App states:* `docs/28_app_states.md` was already up to date.
+
+Every disc below was built by going through the app's own pages with the packaged app's engine and Python, then checked on software 9.80 (measured; none has been in a car):
+
+| | 2004 | V12 | V14 | V19 |
+|---|---|---|---|---|
+| Built in | 27 min | 39 min | 45 min | 28 min |
+| Named trips planned | 32 of 32 | 32 of 32 | 32 of 32 | 32 of 32 |
+| Trips followed | 22, none wrong | 22, none wrong | 22, none wrong | 22, none wrong |
+| Random city trips | 129 of 131 | 148 of 150 | 153 of 155 | 138 of 140 |
+| House numbers | 1,018 of 1,018 | 1,537 of 1,537 | 1,011 of 1,011 | 849 of 849 |
+| Names typed in | 57,228, all right | 87,288, all right | 76,413, all right | 58,023, all right |
+| Towns where a street can be chosen | all 15,207 | all 15,216 | all 15,222 | all 18,445 |
+
+The two random trips that don't finish are the same on every disc, and both start in the water. One more on 2004 ran out of time while the Mac was busy, and was planned when run by itself. V12 and V14 took longer because the checks ran beside them. Software 9.41 reads all 59,383 blocks of the 2004 disc as before.
+
+SHA-256: 2004 `a7ca9767…`, V19 `6e4f43a6…`.
+
+*Before a release:* the two trial discs in cars, a real CD drive and burner (1a), the Windows installer, and an iQ card from this version in a car, because its new route planning hasn't been in one.
+
 ### If a car test fails
 
 | Result | What we do |
