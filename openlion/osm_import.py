@@ -9,6 +9,7 @@ records from tags -> arms ordered clockwise from north -> wrong-way exit masks
 """
 import array
 import collections
+import itertools
 import math
 import sys
 
@@ -83,6 +84,8 @@ def parse_speed(v):
     if not v:
         return None
     v = v.strip().lower()
+    if ";" in v:
+        return min(filter(None, map(parse_speed, v.split(";"))), default=None)
     for unit in ("km/h", "kmh", "kph"):
         if v.endswith(unit):
             v = v[:-len(unit)].strip()
@@ -92,10 +95,20 @@ def parse_speed(v):
         except ValueError:
             return None
     try:
-        s = int(float(v.split(";")[0]))
+        s = int(float(v))
     except ValueError:
         return None
     return s if 5 <= s <= 130 else None
+
+
+def speed_limit(tags):
+    """A road's limit in km/h, or None. The maps hold one for both directions, so where a car's two differ it's
+    the lower one."""
+    way = oneway_dir(tags)
+    both = parse_speed(tags.get("maxspeed"))
+    limits = [parse_speed(tags.get(key)) or both
+              for key, against in (("maxspeed:forward", -1), ("maxspeed:backward", 1)) if way != against]
+    return min(filter(None, limits), default=None)
 
 
 def road_rank(tags):
@@ -107,7 +120,7 @@ def road_rank(tags):
     rank, _ = HIGHWAY[hw]
     if rank is None:
         return LINK_RANK[hw]
-    sp = parse_speed(tags.get("maxspeed"))
+    sp = speed_limit(tags)
     if hw == "trunk":
         return 4 if (sp is None or sp >= 80) else 3
     if hw == "primary":
@@ -165,8 +178,8 @@ def bearing(p, q):
 
 
 # tags the build reads after way_ok() has passed; the rest are dropped at read time
-KEEP_TAGS = ("highway", "oneway", "junction", "maxspeed", "surface", "toll", "name", "ref", "alt_name", "bridge", "tunnel",
-             "destination", "destination:ref", "destination:street", "junction:ref")
+KEEP_TAGS = ("highway", "oneway", "junction", "maxspeed", "maxspeed:forward", "maxspeed:backward", "surface", "toll",
+             "name", "ref", "alt_name", "bridge", "tunnel", "destination", "destination:ref", "destination:street", "junction:ref")
 
 
 class WayPoints:
@@ -223,12 +236,12 @@ class _Collector:
 
 
 def _points(way, c):
-    """A way's points, or None if it has none on the map."""
+    """A way's points, or None if it has none on the map. An extract cut out by hand can lack the places of some: then
+    it's the longest piece that has them all."""
+    pieces = itertools.groupby(way.nodes, lambda nd: nd.location.valid())
     ids, xy = array.array("q"), array.array("i")
     hit = False
-    for nd in way.nodes:
-        if not nd.location.valid():
-            return None
+    for nd in max((list(nds) for valid, nds in pieces if valid), key=len, default=()):
         x, y = round(nd.location.lon * 1e5), round(nd.location.lat * 1e5)
         hit |= c.inside(x, y)
         ids.append(nd.ref)
@@ -445,7 +458,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
             fields["landmark"] = fields["landmark"] or guidance.tunnel_or_bridge(tags, length_ft([p[1:] for p in pts]) * FT)
         rec = pack_fields(fields)
         ow = oneway_dir(tags)
-        speed = parse_speed(tags.get("maxspeed"))
+        speed = speed_limit(tags)
         label = shared(label_of(tags))
         drawn = []              # this way's pieces, in order
         # split points: junctions, plus extra cuts to bound shape length / avoid self-loops
@@ -520,6 +533,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
     # The format allows at most 8 arms per node. Split bigger junctions: move arms
     # beyond 7 to a twin node beside it, joined by a short two-way connector.
     # The twins are appended to the graph, so a twin that is itself too big gets its turn too.
+    parts, connectors = collections.defaultdict(list), set()     # split junction -> the ones it is now; the roads between
     n = 0
     while n < g.n_nodes:
         if len(g.node_arms[n]) > 8:
@@ -544,6 +558,9 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
                     g.seg_a[s] = twin
                 if g.seg_b[s] == n:
                     g.seg_b[s] = twin
+            whole = next((w for w, among in parts.items() if n in among), n)
+            parts[whole] = (parts[whole] or [n]) + [twin]
+            connectors.add(con)
             g.node_arms[n] = keep + [con]
             g.node_arms[twin] = move + [con]
             for m in (n, twin):
@@ -574,7 +591,7 @@ def build_graph(c, max_shape_points=MAX_SHAPE_POINTS, consume=False, speed_fill=
     def node_of(nid):
         return nodes.get(joined.get(nid, nid))
 
-    turn_bans.apply(g, si_records, c.restrictions, segments_of, node_of, stats)
+    turn_bans.apply(g, si_records, c.restrictions, segments_of, node_of, stats, parts, connectors)
     exit_signs.place(g, si_records, signed, links, {node_of(nid): ref for nid, ref in c.exits.items()}, stats)
     if consume:
         c.ways = []

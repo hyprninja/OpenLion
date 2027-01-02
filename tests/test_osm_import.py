@@ -83,9 +83,55 @@ class ClosedRoads(unittest.TestCase):
 
 class Speeds(unittest.TestCase):
     def test_parse_speed(self):
-        for text, want in (("50", 50), ("50 km/h", 50), ("100;80", 100), ("30 mph", 48), ("5", 5), ("130", 130),
+        for text, want in (("50", 50), ("50 km/h", 50), ("100;80", 80), ("30 mph", 48), ("5", 5), ("130", 130),
                            (None, None), ("", None), ("walk", None), ("none", None), ("4", None), ("131", None)):
             self.assertEqual(osm.parse_speed(text), want, text)
+
+
+    def test_either_order_of_two_limits_is_the_lower_one(self):
+        for text in ("80;60", "60;80", "60; 80", "60 km/h;80 km/h"):
+            self.assertEqual(osm.parse_speed(text), 60, text)
+        self.assertEqual(osm.parse_speed("signals;60"), 60)
+
+    def test_a_limit_for_each_direction(self):
+        """The map holds one limit for a road, so the lower of the two is never too fast."""
+        each = {"maxspeed:forward": "60", "maxspeed:backward": "80"}
+        for tags, want in ((each, 60), ({**each, "maxspeed": "100"}, 60), ({"maxspeed:forward": "80", "maxspeed:backward": "60"}, 60),
+                           ({"maxspeed": "80", "maxspeed:forward": "60"}, 60), ({"maxspeed": "60", "maxspeed:backward": "80"}, 60),
+                           ({"maxspeed:backward": "70"}, 70), ({"maxspeed": "50"}, 50), ({}, None),
+                           ({**each, "oneway": "yes"}, 60), ({**each, "oneway": "-1"}, 80)):
+            self.assertEqual(osm.speed_limit(tags), want, tags)
+
+    def test_the_lower_limit_is_on_the_map(self):
+        g, _, _ = junction(w101={"maxspeed:forward": "60", "maxspeed:backward": "80"})
+        self.assertEqual([a["speed_kmh"] for a in g.seg_adas if a], [60])
+
+
+class Node:
+    """A node of a way as osmium gives it; place None when the extract doesn't have it."""
+    def __init__(self, ref, place):
+        self.ref, self.location = ref, self
+        self.lon, self.lat = (v / 1e5 for v in place or (0, 0))
+        self.valid = lambda: place is not None
+
+
+class CutOutExtracts(unittest.TestCase):
+    """A road that leaves an area cut out by hand can lack the places of the nodes outside."""
+
+    def points(self, *places):
+        nodes = [Node(k, place and (CENTRE[0] + place, CENTRE[1])) for k, place in enumerate(places)]
+        pts = osm._points(type("Way", (), {"nodes": nodes}), osm._Collector(None))
+        return pts and list(pts.ids)
+
+    def test_the_part_that_is_there_stays(self):
+        self.assertEqual(self.points(1, 2, 3, None), [0, 1, 2])
+        self.assertEqual(self.points(None, 2, 3, None), [1, 2])
+        self.assertEqual(self.points(1, 2, None, 4, 5, 6), [3, 4, 5])
+        self.assertEqual(self.points(1, 2, 3), [0, 1, 2])
+
+    def test_less_than_a_road(self):
+        for places in ((1, None), (None, None), (1, None, 3), ()):
+            self.assertIsNone(self.points(*places), places)
 
 
 class OneWay(unittest.TestCase):
@@ -190,6 +236,86 @@ class UTurns(unittest.TestCase):
     def test_a_split_big_junction_allows_them(self):
         g, _, _ = junction(arms=9)
         self.assertEqual([u_turns_banned(g, n) for n in range(g.n_nodes)], [[]] * g.n_nodes)
+
+
+def drives_allowed(g, place):
+    """{(road in, road out)} a car may drive at a junction that may be split over several places, however it gets
+    through, by walking the finished graph: each mask and each chain in the turn list counts."""
+    chains = set()
+    for t in g.turns:
+        if t["direction"] == 0:
+            n, chain = t["via"], [t["seg"]]
+            for arm in t["arms"]:
+                chain.append(g.node_arms[n][arm])
+                n = g.seg_b[chain[-1]] if g.seg_a[chain[-1]] == n else g.seg_a[chain[-1]]
+            chains.add(tuple(chain))
+    parts = [n for n in range(g.n_nodes) if 0 <= g.node_xy[n][0] - place[0] <= 10 and g.node_xy[n][1] == place[1]]
+    inside = {s for n in parts for s in g.node_arms[n] if g.seg_a[s] in parts and g.seg_b[s] in parts}
+    allowed = set()
+    for n in parts:
+        for came in set(g.node_arms[n]) - inside:
+            todo = [((came,), n)]
+            for drive, at in todo:
+                mask = (g.seg_restr[drive[-1]] or (0, 0))[g.seg_b[drive[-1]] == at]
+                for k, s in enumerate(g.node_arms[at]):
+                    further = drive + (s,)
+                    if s in drive[1:] or mask >> k & 1 or any(further[-len(c):] == c for c in chains):
+                        continue
+                    if s in inside:
+                        todo.append((further, g.seg_b[s] if g.seg_a[s] == at else g.seg_a[s]))
+                    else:
+                        allowed.add((came, s))
+    return allowed
+
+
+class BansAtSplitJunctions(unittest.TestCase):
+    """Nine or more roads are more than a junction holds, so it's split. Its bans go with it."""
+
+    def roads(self, arms, *restrictions):
+        g, _, stats = junction(arms=arms, restrictions=restrictions)
+        ends = {g.node_xy[n]: s for s in range(g.n_segs) for n in (g.seg_a[s], g.seg_b[s]) if len(g.node_arms[n]) == 1}
+        return g, [ends[around(k, arms)] for k in range(arms)], stats
+
+    def test_every_ban_between_two_roads_is_kept(self):
+        for arms in (8, 9, 11, 16):
+            g, road, _ = self.roads(arms)
+            free = drives_allowed(g, CENTRE)
+            self.assertEqual(len({(a, b) for a, b in free if a != b}), arms * (arms - 1))
+            for a in range(arms):
+                for b in range(arms):
+                    if a != b:
+                        g, road, stats = self.roads(arms, ("no_left_turn", 100 + a, 1, 100 + b))
+                        self.assertEqual(stats["restrictions skipped (no such turn)"], 0)
+                        self.assertEqual(free - drives_allowed(g, CENTRE), {(road[a], road[b])}, (arms, a, b))
+
+    def test_a_sign_allowing_one_direction(self):
+        for arms in (8, 9, 11, 16):
+            for a in range(arms):
+                g, road, _ = self.roads(arms, ("only_straight_on", 100 + a, 1, 100 + (a + 3) % arms))
+                left = {b for c, b in drives_allowed(g, CENTRE) if c == road[a] and b != c}
+                self.assertEqual(left, {road[(a + 3) % arms]}, (arms, a))
+
+    def test_all_of_them_at_once(self):
+        """Every second road is closed to every other one, which still leaves each of them a way on."""
+        for arms in (9, 11):
+            bans = {(a, b) for a in range(arms) for b in range(arms) if a != b and (a + b) % 2}
+            g, road, stats = self.roads(arms, *(("no_left_turn", 100 + a, 1, 100 + b) for a, b in bans))
+            self.assertEqual(stats["restrictions skipped (no such turn)"] + stats["restrictions dropped (no way on)"], 0)
+            self.assertEqual({(a, b) for a, b in drives_allowed(g, CENTRE) if a != b},
+                             {(road[a], road[b]) for a in range(arms) for b in range(arms) if a != b and (a, b) not in bans})
+
+    def test_a_u_turn_over_a_link_that_ends_at_one(self):
+        """Way 200 comes in beyond the link, way 300, whose other end is the big junction."""
+        for to in range(9):
+            c = osm._Collector(None)
+            c.ways = [way(100 + k, [(1, CENTRE), (10 + k, around(k, 9))]) for k in range(9)]
+            start, beyond = (CENTRE[0] + 40, CENTRE[1] - 700), (CENTRE[0] + 400, CENTRE[1] - 700)
+            c.ways += [way(300, [(1, CENTRE), (50, start)]), way(200, [(50, start), (51, beyond)]),
+                       way(201, [(50, start), (52, (start[0], start[1] - 300))])]
+            c.restrictions = [("no_u_turn", 200, (300,), 100 + to)]
+            g, _, stats = osm.build_graph(c)
+            self.assertEqual(stats["restrictions skipped (no such turn)"], 0, to)
+            self.assertEqual(stats["turn restrictions over other roads"], 1, to)
 
 
 class BigJunctions(unittest.TestCase):

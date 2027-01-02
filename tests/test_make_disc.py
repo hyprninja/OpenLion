@@ -343,9 +343,9 @@ class Reads(test_carin_disc.SignedByUs):
         with mock.patch.object(make_disc.futures, "ProcessPoolExecutor", Pool), contextlib.redirect_stdout(io.StringIO()), \
              mock.patch.object(make_disc, "_in_own_process", return_value=([], [])):
             both = make_disc._read_maps("australia.osm.pbf", "g-naf.zip", self.folder, plan)
-            self.assertEqual({job[0] for job in asked}, {"roads6", "boundaries4", "pois3", "addr1", "gnaf1"})
+            self.assertEqual({job[0] for job in asked}, {"roads7", "boundaries4", "pois3", "addr1", "gnaf1"})
             self.assertEqual({job[3] for job in asked}, {pipeline.AU_BBOX})
-            for name in ("roads6", "boundaries4", "pois3", "addr1"):
+            for name in ("roads7", "boundaries4", "pois3", "addr1"):
                 pipeline.save_cache(os.path.join(self.folder, f"{name}_AU.pickle"), name)
             asked.clear()
             osm_only = make_disc._read_maps("australia.osm.pbf", None, self.folder, plan)

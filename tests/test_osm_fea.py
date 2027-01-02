@@ -1,6 +1,7 @@
 """osm_fea.py: parks, water, coast and rail drawn into the background map's blocks."""
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -104,6 +105,23 @@ class Geometry(unittest.TestCase):
         ring, = osm_fea.coast_rings([b, a])
         self.assertEqual(len(list(ring)), 5)
         self.assertEqual(osm_fea.coast_rings([a]), [])      # an open end isn't an island
+
+    def test_an_area_that_reaches_into_the_map_from_outside(self):
+        """Its first 60 corners are far away, and so is every corner of the one that covers the whole map."""
+        far, near = [(0.5 + k / 1000, 0.5) for k in range(60)], [(0.001, 0.001)]
+        around = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+        out = [(2, 2), (3, 2), (3, 3)]
+        with tempfile.TemporaryDirectory() as d:
+            path, nodes, ways = os.path.join(d, "areas.osm"), [], []
+            for name, ring in (("reaches in", far + near), ("covers it", around), ("outside", out)):
+                refs = range(len(nodes) + 1, len(nodes) + len(ring) + 1)
+                nodes += [f'<node id="{i}" version="1" lon="{145 + x}" lat="{-37 + y}"/>' for i, (x, y) in zip(refs, ring)]
+                ways.append(f'<way id="{len(ways) + 1}" version="1">' + "".join(f'<nd ref="{i}"/>' for i in (*refs, refs[0])) +
+                            f'<tag k="leisure" v="park"/><tag k="name" v="{name}"/></way>')
+            with open(path, "w", encoding="utf-8") as f:
+                f.write('<osm version="0.6">' + "".join(nodes + ways) + "</osm>")
+            c = osm_fea.read(path, (14490000, -3710000, 14510000, -3690000), margin=0)
+        self.assertEqual(sorted(name for _, name, _, _ in c.areas), ["covers it", "reaches in"])
 
     def test_inside(self):
         self.assertTrue(osm_fea.point_in(self.SQUARE, 5, 5))

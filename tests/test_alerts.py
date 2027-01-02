@@ -120,6 +120,20 @@ class SchoolZones(unittest.TestCase):
         self.assertEqual(sorted(a["heading"] for a in pts), [0, 180, 270])
         self.assertTrue(all(a["speed"] == 40 for a in pts))
 
+    def test_a_road_through_the_middle_of_a_big_zone(self):
+        """A zone 1 km across, whose corners are all far from the road."""
+        roads = [way(1, [(X - 2000, Y + 30), (X + 2000, Y + 30)], name="Main Road"),
+                 way(2, [(X + 30, Y - 2000), (X + 30, Y + 2000)], name="Cross Street")]
+        ring = [(X - 500, Y - 500), (X + 500, Y - 500), (X + 500, Y + 500), (X - 500, Y + 500), (X - 500, Y - 500)]
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "NSW_school_zones.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"state": "NSW", "kind": "school_zones", "provider": "p", "fetched": "2026-11-08", "items": [
+                    {"id": 7, "name": "Big School", "speed": 40, "rings": [[(x / 1e5, y / 1e5) for x, y in ring]]}]}, f)
+            out, _ = alerts.place(roads, {"AU": {"crossings": [], "school": {}}}, [p], StateIndex(), ["AU"])
+        self.assertEqual(sorted((a["heading"], a["x"] - X, a["y"] - Y) for a in out if a["cat"] == "school_point"),
+                         [(0, 30, -500), (90, -500, 30), (180, 30, 500), (270, 500, 30)])
+
     def test_gov_polygon_entries_and_osm_zone_dropped_in_that_state(self):
         road = way(1, [(X - 1000, Y), (X + 1000, Y)], ids=[1, 2], name="Main Road")
         zone_way = way(2, [(X - 100, Y + 3000), (X + 100, Y + 3000)], ids=[7, 8])

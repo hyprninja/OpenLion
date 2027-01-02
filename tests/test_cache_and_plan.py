@@ -78,7 +78,7 @@ class CacheRelease(unittest.TestCase):
 class CacheFiles(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.path = os.path.join(self.dir.name, "roads6_AU.pickle")
+        self.path = os.path.join(self.dir.name, "roads7_AU.pickle")
 
     def tearDown(self):
         self.dir.cleanup()

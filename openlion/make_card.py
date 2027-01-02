@@ -304,7 +304,9 @@ def run(pbf, factory, work, out, manifest=None, bbox=None, as_json=False, memory
         if os.path.exists(partial):
             shutil.rmtree(partial)
         poi = os.path.join(work, "edb", "POI", "aunz_sql.db3")
-        reps = build.table_replacements(factory, os.path.join(work, "db"), poi if os.path.isfile(poi) else None)
+        if not os.path.isfile(poi):     # the card would keep the factory's places without a word
+            raise Failed("the new points of interest weren't made")
+        reps = build.table_replacements(factory, os.path.join(work, "db"), poi)
         rep = build.build(factory, partial, reps, voice, repairs)
         print(f"copied {rep['copied']} files unchanged, replaced {len(rep['replaced'])}"
               f"{', added ' + str(len(rep['added'])) if rep['added'] else ''}", flush=True)
