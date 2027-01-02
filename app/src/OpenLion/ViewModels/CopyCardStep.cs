@@ -70,6 +70,9 @@ public sealed class CopyCardStep : StepViewModel
     public string Detail { get => _detail; private set => Set(ref _detail, value); }
     public string? ReportPath { get => _reportPath; private set => Set(ref _reportPath, value); }
 
+    /// <summary>The card chosen on Factory Maps.</summary>
+    internal DriveSnapshot? Card => _session.FactoryDrive;
+
     public override bool IsWorking => IsBusy;
     public override bool CanGoNext => Phase == CopyPhase.Verified;
 

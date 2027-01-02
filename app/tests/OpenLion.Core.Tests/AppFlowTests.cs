@@ -270,6 +270,20 @@ public partial class AppFlowTests
         await Until(() => copy.Phase == CopyPhase.Cancelled);
     }
 
+    /// <summary>Two cards without a serial look the same to OpenLion, so each time one is chosen it's copied.</summary>
+    [Fact]
+    public async Task ACardChosenAgainIsAChoiceOfItsOwn()
+    {
+        var vm = await WizardAtFactoryMaps(FactoryCard);
+        var chosen = ((CardCandidate)((FactoryMapsStep)vm.Current).Selected!).Drive;
+        vm.NextCommand.Execute(null);
+        var copy = (CopyCardStep)vm.Current;
+        copy.CancelCommand.Execute(null);
+        await Until(() => copy.Phase == CopyPhase.Cancelled);
+        Assert.Equal(chosen, copy.Card);
+        Assert.NotSame(chosen, copy.Card);
+    }
+
     [Fact]
     public async Task ListIsOnlyDrawnAgainWhenItChanges()
     {

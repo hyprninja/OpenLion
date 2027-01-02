@@ -247,6 +247,24 @@ public sealed class RoadWarningsTests : IDisposable
     }
 
     [Fact]
+    public async Task ACopyThatCantBeReadRightNowIsKept()
+    {
+        var session = SavedCopy();
+        var build = new BuildMapsStep(session);
+        build.OnEnter();
+        using (new FileStream(_t.Sub("copy", "navigation", "cdrom.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            build.StartCommand.Execute(null);
+            for (var clock = System.Diagnostics.Stopwatch.StartNew(); build.IsBusy; await Task.Delay(10))
+                Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "it's still busy after 20 s");
+        }
+        Assert.Equal(BuildPhase.Failed, build.Phase);
+        Assert.Contains("Try again.", build.Status);
+        Assert.NotNull(session.FactoryRecord);
+        Assert.NotNull(session.State.UsableFactoryCopy());
+    }
+
+    [Fact]
     public async Task TheFirstBuildOnANewComputerCanBeUsedStraightAwayAndAfterARestart()
     {
         var mine = AppPaths.Root;

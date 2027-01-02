@@ -446,9 +446,14 @@ public sealed class BuildMapsStep : StepViewModel
         {
             return CardCopier.Damage(_session.State.FactoryCopyPath!, ct);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception e) when (FileManifest.IsDamage(e))
         {
             return e.Message;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException($"OpenLion couldn't read its copy of your factory card on this {Os.Computer}. Try again. If it keeps " +
+                                  "happening, quit OpenLion, open it again and copy your factory card again.", e);
         }
     }
 

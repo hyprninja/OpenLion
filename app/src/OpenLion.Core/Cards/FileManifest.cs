@@ -58,6 +58,10 @@ public static class FileManifest
         return there.Keys.FirstOrDefault() is { } extra ? $"{extra} doesn't belong there" : null;
     }
 
+    /// <summary>An error that means the files or their list are damaged or gone. Any other, such as a file another
+    /// program has open, can pass.</summary>
+    public static bool IsDamage(Exception e) => e is InvalidDataException or FileNotFoundException or DirectoryNotFoundException;
+
     public static IEnumerable<ManifestEntry> WithoutSystemItems(IEnumerable<ManifestEntry> entries) =>
         entries.Where(e => !SystemItems.IncludesPath(e.Path));
 

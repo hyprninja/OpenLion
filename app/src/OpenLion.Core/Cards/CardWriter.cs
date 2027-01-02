@@ -227,25 +227,21 @@ public static partial class CardWriter
     /// <summary>The list kept beside a folder, once every file in the folder is found to be as listed.</summary>
     static List<ManifestEntry> Checked(string folder, string prefix, CancellationToken ct)
     {
-        List<ManifestEntry> list;
         try
         {
-            list = FileManifest.Read(FileManifest.PathFor(folder));
+            var list = FileManifest.Read(FileManifest.PathFor(folder));
+            return FileManifest.Damage(list, folder, prefix, checkContents: true, ct) is { } damage
+                ? throw new DamagedSourceException(folder, damage)
+                : FileManifest.WithoutSystemItems(list).ToList();
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception e) when (FileManifest.IsDamage(e))
         {
-            throw new DamagedSourceException(folder, "the list of its files can't be read", e);
+            throw new DamagedSourceException(folder, "the list of its files can't be used: " + e.Message, e);
         }
-        string? damage;
-        try
-        {
-            damage = FileManifest.Damage(list, folder, prefix, checkContents: true, ct);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException and not DamagedSourceException or UnauthorizedAccessException)
         {
             throw new DamagedSourceException(folder, e.Message, e, unreadable: true);
         }
-        return damage is null ? FileManifest.WithoutSystemItems(list).ToList() : throw new DamagedSourceException(folder, damage);
     }
 
     /// <summary>Every listed file and where it goes under dest. rel is its path on the card

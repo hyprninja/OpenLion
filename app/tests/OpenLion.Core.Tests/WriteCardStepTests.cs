@@ -179,13 +179,18 @@ public sealed class WriteCardStepTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(_t.Sub("card")));
     }
 
-    [Fact]
-    public async Task MapsThatCantBeReadRightNowAreKept()
+    [Theory]
+    [InlineData("build/navigation/cdrom.txt")]
+    [InlineData("build/navigation.tsv")]
+    [InlineData("copy/card_root/config/create_cd")]
+    [InlineData("copy/card_root.tsv")]
+    public async Task WhatCantBeReadRightNowIsKept(string file)
     {
-        using (new FileStream(_t.Sub("build", "navigation", "cdrom.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (new FileStream(_t.Sub(file.Split('/')), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             await Write();
         Assert.Equal((WriteStepPhase.Failed, true), (_step.Phase, _step.HasBuild));
         Assert.Contains("Nothing was written to this card. Try again.", _step.Error);
+        Assert.NotNull(_session.FactoryRecord);
         Assert.Empty(Directory.GetFileSystemEntries(_t.Sub("card")));
         await WriteAgainWorks();
     }
@@ -193,11 +198,13 @@ public sealed class WriteCardStepTests : IDisposable
     [Fact]
     public async Task ADamagedFactoryCopyHasToBeCopiedAgain()
     {
+        _session.FactoryDrive = Drives()[0];
         _t.Damage("copy/card_root/config/create_cd");
         await Write();
         Assert.Equal((WriteStepPhase.Failed, true), (_step.Phase, _step.HasBuild));
         Assert.Contains("copy your factory card again", _step.Error);
         Assert.Null(_session.FactoryRecord);
+        Assert.Null(_session.FactoryDrive);         // so Back to Copy Card doesn't copy whatever is in the reader now
         Assert.Empty(Directory.GetFileSystemEntries(_t.Sub("card")));
     }
 

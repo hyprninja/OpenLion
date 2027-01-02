@@ -132,6 +132,7 @@ public sealed class Session : MapSession
     {
         State.DistrustFactoryCopy();
         UseSavedFactoryCopy();
+        (FactoryDrive, FactoryCard) = (null, null);     // the reader can hold another card by now: it's chosen again
         SaveState();
     }
 

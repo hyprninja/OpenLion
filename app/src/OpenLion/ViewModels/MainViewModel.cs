@@ -110,7 +110,7 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
         var card = _maps.UsesSavedCopy ? null : _maps.Selected as CardCandidate;
-        _cardSession!.FactoryDrive = card?.Drive;
+        _cardSession!.FactoryDrive = card is null ? null : card.Drive with { };     // a choice of its own (CopyCardStep.HasCopyOf)
         _cardSession.FactoryCard = card?.Card;
     }
 
