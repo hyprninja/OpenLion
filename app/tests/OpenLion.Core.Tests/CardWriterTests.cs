@@ -55,6 +55,27 @@ public class CardWriterTests
     }
 
     [Fact]
+    public void AFileThatReadsBackDifferentlyIsNeverMadeLive()
+    {
+        var (t, src, card) = Setup();
+        using (t)
+        {
+            bool spoiled = false;
+            var spoil = new SyncProgress<WriteProgress>(p =>
+            {
+                if (p.Phase != WritePhase.Verifying || spoiled)
+                    return;
+                spoiled = true;     // the first file is being read back: a later one goes bad
+                t.Damage("card/navigation.partial/db_aunz/db/auz.mp0");
+            });
+            var e = Assert.Throws<WriteException>(() => CardWriter.Write(src, card, Allow(card), null, spoil));
+            Assert.True(spoiled);
+            Assert.Contains("auz.mp0 reads back differently", e.Message);
+            Assert.False(Directory.Exists(t.Sub("card", "navigation")));
+        }
+    }
+
+    [Fact]
     public void RefusedCardIsNotTouched()
     {
         var (t, src, card) = Setup();

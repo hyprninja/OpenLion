@@ -36,7 +36,7 @@ Date: 2026-11-04. Code: `openlion/osm_import.py`. Test: `tests/osm_region.py`. N
 5. **Length** in feet along the polyline (haversine).
 6. **Arms** at each node: clockwise by the bearing of the first step away, starting nearest north.
 7. **Masks** (`restr_left/right`): at every node with ≥ 2 arms, forbid any exit onto a one-way against its direction. That includes the U-turn on a one-way road; on a two-way road it's allowed, as on the factory cards ([report 30](30_card_years.md)).
-8. **Speed limits** from `maxspeed` (km/h or mph) into the `adas` list.
+8. **Speed limits** from `maxspeed` (km/h or mph) into the `adas` list. The list has one limit for both directions, so a road with a different one each way (`maxspeed:forward`, `maxspeed:backward`) gets the lower. Of 2,365,271 Australian roads (January 2027), 491 have two.
 9. **Turn restrictions:** `type=restriction` relations that hold for cars at all hours. `no_*` bans the to-way's arm; `only_*` bans every other arm, the U-turn back included. Duplicates are merged. Bans at one junction go into the masks of step 7, bans over several roads into the turn list, as on the factory cards. A ban that leaves no way on is dropped ([report 45](45_route_planning.md)).
 
 ## Results: inner Melbourne (144.95–145.06°E, 37.86–37.79°S)
@@ -59,5 +59,5 @@ The render (`openlion.render` on the new mp0 + .si) closely matches the factory 
 - **Street names** and the address search (`.rd`, `.str`, cities, speller trees) for OSM data: needs suburb polygons and the city model (report 10).
 - Signposts (`destination`, `junction:ref`), lanes (`lanes`, `turn:lanes`), POIs, `.fea` background (water, parks, rail).
 - ~~Speed defaults where OSM has no `maxspeed`~~: decided 2026-11-05 not to add any. Limits come from OSM tags, plus (optionally) government speed zone registers where OSM has none: see [22](22_gov_speed_zones.md).
-- Long ways crossing many parcels are fine. Nodes with more than 8 arms are counted but not split yet.
+- Long ways crossing many parcels are fine. A node with more than 8 arms, the most the format holds, is split into several with connectors between them; turn bans are carried across. Australia has none (January 2027).
 - A full-Australia run (done in report 15).

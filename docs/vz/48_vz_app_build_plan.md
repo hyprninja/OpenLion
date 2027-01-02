@@ -236,7 +236,7 @@ Watch for two traps. The 2004 image has 47,110 sectors but its label says 46,960
 
 **1b. New road data.** Done 31 December. The builder now reads the app's own cached reads, `roads6` and `pois3`, and takes ferries, banned turns and car park lanes from them. `extract_ferries.py`, `extract_lanes.py` and `extract_restrictions.py` are gone. Airports still have their own script, because the app has no read of them.
 
-`roads6` is `roads5` plus `spare_lanes`, the ids of the driveways and car park lanes, so the builder can tell them from streets. The iQ card doesn't use it: the roads, banned turns and exits are the same as in `roads5` (measured).
+`roads6` is `roads5` plus `spare_lanes`, the ids of the driveways and car park lanes, so the builder can tell them from streets. The iQ card doesn't use it: the roads, banned turns and exits are the same as in `roads5` (measured). Since 2 January 2027 it's `roads7`, which also keeps the limits of roads that have a different one each way.
 
 *Named driveways* (owner's decision, 31 December): a driveway with a street's name is a street and goes on the disc. Any other stays off, unless it's the only way to a street, and then it has no name. Many real streets in villages and caravan parks are mapped as driveways. Of 5,196 named ones, 3,991 go in (Third Avenue, Quarter Circuit) and 1,205 don't: Hotel Car Park, Bogong Access, one Turning Lane, and about 230 house addresses such as 103 Marginata Road. `is_street_name` in `carin_build.py` decides, with the street words of the iQ card's search. (Since 2 January 34 fewer go in: see "Fixes to come back to".)
 

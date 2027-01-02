@@ -57,6 +57,10 @@ public class FactoryCardsTests
         t.ListCardRoot("copy/card_root");
         Assert.Equal(state.Factory, state.UsableFactoryCopy());
 
+        File.Delete(t.Sub("copy", "manifest.tsv"));                   // the same for its maps
+        Assert.Null(state.UsableFactoryCopy());
+        t.File("copy/manifest.tsv", "");
+
         Assert.Null(new AppState { Factory = Record(verified: false), FactoryCopyPath = t.Sub("copy") }.UsableFactoryCopy());
         Assert.Null(new AppState { Factory = Record(), FactoryCopyPath = t.Sub("gone") }.UsableFactoryCopy());
         Assert.Null(new AppState { Factory = null, FactoryCopyPath = t.Sub("copy") }.UsableFactoryCopy());
