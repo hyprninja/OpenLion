@@ -9,7 +9,7 @@ On this page: [Repository layout](#repository-layout) · [The app](#the-app) · 
 ```
 app/          the app (.NET 10): the wizard, card copy and write, downloads, engine runner; a WPF window
               for Windows and an Avalonia window for macOS, sharing everything else
-openlion/     the engine: pure-Python (3.10+) readers, writers and the OSM build (osmium for OSM reads);
+openlion/     the engine: pure-Python (3.12) readers, writers and the OSM build (osmium for OSM reads);
               the VDO Maps modules are carin*.py and make_disc.py
 tests/        engine unit tests, plus round-trip, re-tiling, region and card checks against your own card copy
 docs/         technical specifications and format reports (docs/vz for VDO Maps);
@@ -68,7 +68,7 @@ wix extension add -g WixToolset.UI.wixext/6.0.2
 pwsh packaging/build-release.ps1 -Version 3.0.0     # → dist/OpenLion-3.0.0.msi (+ .sha256)
 ```
 
-Pushing a version tag (`v3.0.0`) also builds the MSI on GitHub Actions (`.github/workflows/release.yml`), once every CI check has passed on Windows and macOS, and keeps it as the run's artifact.
+Pushing a version tag (`v3.0.0`) also builds the MSI on GitHub Actions (`.github/workflows/release.yml`), once every CI check has passed on Windows and macOS, and keeps it as the run's artifact. GitHub also records publicly which commit it was built from: `gh attestation verify OpenLion-3.0.0.msi --repo hyprninja/OpenLion` checks a download against that.
 
 To build the Mac app (on an Apple silicon Mac with the .NET 10 SDK and the Xcode command line tools):
 
@@ -78,7 +78,7 @@ packaging/build-mac.sh 3.0.0     # → dist/OpenLion-3.0.0-mac.dmg (+ .sha256) a
 
 On a Mac, the same tests run with `dotnet build app/OpenLion.Mac.slnx -c Release -warnaserror` and `packaging/engine-requirements-mac.txt`.
 
-Tests (CI runs all of these on every push and pull request, on Windows and on macOS):
+Tests (CI runs all of these on every push and pull request, on Windows and on macOS, then builds the MSI and the Mac disk image to prove they still build):
 
 ```powershell
 dotnet build app/OpenLion.slnx -c Release -warnaserror
@@ -89,7 +89,7 @@ python -m unittest discover -s tests -p "test_*.py"
 dotnet format whitespace app --folder --verify-no-changes     # without the last option, it fixes the files
 ```
 
-NuGet packages are locked in each project's `packages.lock.json` and the .NET SDK in `global.json`. After changing a package version, run `dotnet restore` and commit the new lock file: CI refuses a restore that doesn't match. The tests have one lock file per platform; `dotnet restore app/tests/OpenLion.Core.Tests -p:OS=Windows_NT -p:EnableWindowsTargeting=true` writes the Windows one from a Mac.
+NuGet packages are locked in each project's `packages.lock.json` and the .NET SDK in `global.json`. After changing a package version, run `dotnet restore` and commit the new lock file: CI refuses a restore that doesn't match. CI also fails when a package has a published security hole, and looks again every week. The bundled Python isn't covered by that: its version is at the top of both packaging scripts. The tests have one lock file per platform; `dotnet restore app/tests/OpenLion.Core.Tests -p:OS=Windows_NT -p:EnableWindowsTargeting=true` writes the Windows one from a Mac.
 
 Settings for development:
 
