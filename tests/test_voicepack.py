@@ -139,6 +139,16 @@ class Packs(unittest.TestCase):
         with self.assertRaisesRegex(voicepack.VoicePackError, "damaged"):
             voicepack.load(self.pack)
 
+    def test_zip_damaged_on_the_way_is_refused(self):
+        voicepack.make(self.clips, self.phrases, self.meta, self.pack)
+        with zipfile.ZipFile(self.pack) as z:
+            at = z.getinfo("en_GB/iturn.wav").header_offset + 60      # inside the packed clip
+        with open(self.pack, "r+b") as f:
+            f.seek(at)
+            f.write(b"\xff" * 8)
+        with self.assertRaisesRegex(voicepack.VoicePackError, "iturn.wav in the voice pack is damaged"):
+            voicepack.load(self.pack)
+
     def test_a_file_that_unpacks_to_far_more_is_refused_without_unpacking_it(self):
         for name in ("en_GB/iturn.wav", "voicepack.json"):
             voicepack.make(self.clips, self.phrases, self.meta, self.pack)
