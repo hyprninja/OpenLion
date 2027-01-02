@@ -386,13 +386,16 @@ The tests typed street names without handing over the town, as a driver does, so
 
 #### Fixes to come back to
 
-Found in Phase 2, not made, because the map is locked.
+Found in Phase 2, when the map was locked. The owner asked for all that can be fixed on 2 January, before the trial discs.
 
-| What | Where | What it would change |
-|---|---|---|
-| 41 driveways with names like "… Access Road" are on the disc as streets | `is_street_name` in `carin_build.py` | They'd come off, or lose their names |
-| Three banned turns count as all day though they aren't. One is mapped twice, all day and with hours (20361069). Two give their hours only in a mapper's note | OpenStreetMap itself, or `restriction_hours` | Those turns would be allowed |
-| One ban that doesn't apply to some vehicles at some hours (`except:conditional`, 17811815) isn't read as such | `restriction_hours` | That turn |
+| What | What was done |
+|---|---|
+| Driveways with names like "School Access Road" were on the disc as streets | 34 driveways with 29 names come off (`is_street_name` in `carin_build.py`), unless one is the only way to a street. The "41 names" first noted here came from a loose word search: it also counted Coventry Crescent, which is a street, and 11 names such as Princes Highway Service Road. Those stay |
+| A ban mapped twice, all day and with hours (20361069) | Counts as part time now, so the turn is allowed (`turn_bans.py`) |
+| A ban that's lifted for everyone at some hours (`except:conditional`, 17811815) | The same |
+| Two bans that give their hours only in a mapper's note | Still banned all day. They can only be fixed in OpenStreetMap |
+
+Measured on the 26 December map: of 57,926 turn bans in Australia only those two change. The iQ card reads turn bans with the same code, so it allows those two turns as well.
 
 ### Phase 3. Factory Maps and the left-hand list
 

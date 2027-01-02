@@ -319,13 +319,13 @@ HOUSE_NUMBER = re.compile(r"\d+(?!\d|(?:ST|ND|RD|TH)\b)")           # 103 Margin
 
 
 def is_street_name(name):
-    """Third Avenue and Mill Road North, but not Hotel Car Park, Turning Lane or 103 Marginata Road."""
+    """Third Avenue and Mill Road North, but not Hotel Car Park, School Access Road, Turning Lane or 103 Marginata Road."""
     from . import osm_names, street_names
     name = osm_names.normalise(name)
     words = name.split()
     if len(words) > 2 and words[-1] in osm_names.DIRECTIONS:
         words.pop()
-    return (len(words) > 1 and words[-1] in osm_names.TYPE_WORDS
+    return (len(words) > 1 and words[-1] in osm_names.TYPE_WORDS and words[-2] != "ACCESS"
             and not HOUSE_NUMBER.search(name) and not street_names.is_ramp_name(name))
 
 

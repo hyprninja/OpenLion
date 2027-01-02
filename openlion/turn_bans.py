@@ -20,15 +20,21 @@ def read(tags, members):
     ids. members: [(role, "n" / "w" / "r", id)]. Nothing comes of a ban that holds at certain
     hours only or that cars are exempt from: the map can't say so, and would ban the turn always."""
     kind = tags.get("restriction:motorcar") or tags.get("restriction") or ""
-    lifted = any(tags.get(k + ":conditional", "").startswith("none") for k in ("restriction", "restriction:motorcar"))
+    part_time = any(_before_hours(tags, k) & {"none", kind} for k in ("restriction", "restriction:motorcar"))
+    part_time |= bool(_before_hours(tags, "except") & (CARS | {"yes"}))
     exempt = tags.get("except", "").replace(",", ";").replace(" ", "").split(";")
     if (tags.get("type") != "restriction" or not kind.startswith(("no_", "only_")) or "@" in kind
-            or CARS.intersection(exempt) or lifted or any(k in tags for k in HOURS)):
+            or CARS.intersection(exempt) or part_time or any(k in tags for k in HOURS)):
         return []
     ways = lambda role: [i for r, t, i in members if (r, t) == (role, "w")]     # noqa: E731
     nodes = [i for r, t, i in members if (r, t) == ("via", "n")]
     via = nodes[0] if len(nodes) == 1 else tuple(ways("via"))
     return [(kind, frm, via, to) for frm, to in itertools.product(ways("from"), ways("to"))] if via else []
+
+
+def _before_hours(tags, key):
+    """What holds at certain hours only: {"bus", "motorcar"} of "bus;motorcar @ (Sa,Su)"."""
+    return {word.strip() for part in tags.get(key + ":conditional", "").split("@")[:-1] for word in part.split(";")}
 
 
 def ways_named(bans):

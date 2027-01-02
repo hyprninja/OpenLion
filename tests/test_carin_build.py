@@ -1124,9 +1124,11 @@ class Network(unittest.TestCase):
             self.assertEqual("" in on_disc, "" in found, marked)            # the way to back street, without its name
 
     def test_what_a_driveway_that_is_a_street_is_called(self):
-        for name in ("Third Avenue", "3rd Avenue", "12TH STREET", "Mill Road North", "The Avenue", "Kangaroo Loop"):
+        for name in ("Third Avenue", "3rd Avenue", "12TH STREET", "Mill Road North", "The Avenue", "Kangaroo Loop",
+                     "Coventry Crescent", "Princes Highway Service Road"):
             self.assertTrue(cb.is_street_name(name), name)
-        for name in (None, "", "Avenue", "Hotel Car Park", "Turning Lane", "Weighbridge", "Bogong Access", "103 Marginata Road",
+        for name in (None, "", "Avenue", "Hotel Car Park", "Turning Lane", "Weighbridge", "Bogong Access", "103 Marginata Road", "School Access Road",
+                     "Scout Hall access road", "Wave Hill Access Track", "Homestead Access Drive", "Mill Access Road North",
                      "1/395 Hull Road", "1A Marri Court", "Driveway 100 Rankin Road", "11-17 Mayfair Lane"):
             self.assertFalse(cb.is_street_name(name), name)
 
