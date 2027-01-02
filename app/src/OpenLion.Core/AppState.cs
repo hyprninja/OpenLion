@@ -128,8 +128,8 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
 public sealed record DiscCopyRecord(string Path, int Number, int? Year, string Sha256, long Bytes, string Warning = "")
 {
     public bool IsThere => File.Exists(Path) && new FileInfo(Path).Length == Bytes;
-    /// <summary>"VY/VZ map disc, 2012 (number 21373)".</summary>
-    public string Describe() => $"VY/VZ map disc{(Year is { } y ? $", {y}" : "")} (number {Number})";
+    /// <summary>"VDO Maps disc, 2012 (number 21373)".</summary>
+    public string Describe() => $"VDO Maps disc{(Year is { } y ? $", {y}" : "")} (number {Number})";
 }
 
 /// <summary>A finished map disc image: which factory disc and downloads it came from.</summary>

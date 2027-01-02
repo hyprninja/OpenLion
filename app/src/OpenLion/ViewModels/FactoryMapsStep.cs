@@ -56,7 +56,7 @@ public sealed record DiscCandidate(string Path, bool IsImage, int Number, int? Y
 {
     public override MapKind Kind => MapKind.Disc;
     public override string? Id => $"{Path}|{Number}";
-    public override string Heading => "VY/VZ map disc" + (Year is { } y ? $", {y}" : "");
+    public override string Heading => "VDO Maps disc" + (Year is { } y ? $", {y}" : "");
     public override string Version => $"Disc number {Number}, {(IsImage ? "from the image" : "in the drive")} {Name}";
     string Name => System.IO.Path.GetFileName(Path) is { Length: > 0 } name ? name : Path.TrimEnd('\\');
 }

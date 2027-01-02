@@ -140,5 +140,5 @@ public static class DiscReader
     static long LabelledBytes(ReadOnlySpan<byte> start) =>
         start.Length > VolumeSectors + 4 && start.Slice(VolumeLabel + 1, LabelMark.Length).SequenceEqual(LabelMark)
             ? (long)BinaryPrimitives.ReadUInt32LittleEndian(start[VolumeSectors..]) * Sector
-            : throw new DiscException("This isn't a VY/VZ map disc.");
+            : throw new DiscException("This isn't a VDO Maps disc for the VY or VZ Commodore.");
 }

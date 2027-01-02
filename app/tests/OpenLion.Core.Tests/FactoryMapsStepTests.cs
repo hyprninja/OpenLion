@@ -73,7 +73,7 @@ public sealed class FactoryMapsStepTests : IDisposable
         _discs.Add(Disc);
         await Look();
         Assert.Equal((MapsPhase.Chosen, MapKind.Disc, true), Now);
-        Assert.Equal(("VY/VZ map disc, 2012", "Disc number 21373, in the drive NAV_DB"), (_step.Selected!.Heading, _step.Selected.Version));
+        Assert.Equal(("VDO Maps disc, 2012", "Disc number 21373, in the drive NAV_DB"), (_step.Selected!.Heading, _step.Selected.Version));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class FactoryMapsStepTests : IDisposable
         await Look();
         await _step.UseImageAsync(_image);
         Assert.Equal((MapsPhase.Chosen, MapKind.Disc, true), Now);
-        Assert.Equal(("VY/VZ map disc, 2004", "Disc number 11175, from the image Pat's disc.iso"), (_step.Selected!.Heading, _step.Selected.Version));
+        Assert.Equal(("VDO Maps disc, 2004", "Disc number 11175, from the image Pat's disc.iso"), (_step.Selected!.Heading, _step.Selected.Version));
         Assert.False(_step.HasWarning);
         await Look();
         Assert.Equal((MapsPhase.Chosen, MapKind.Disc, true), Now);
@@ -293,7 +293,7 @@ public sealed class FactoryMapsStepTests : IDisposable
 
     [Fact]
     public void AScreenReaderSaysWhatItIs() =>
-        Assert.Equal("VY/VZ map disc, 2012: Disc number 21373, in the drive NAV_DB", new DiscCandidate("/Volumes/NAV_DB", false, 21373, 2012, "A long warning").ToString());
+        Assert.Equal("VDO Maps disc, 2012: Disc number 21373, in the drive NAV_DB", new DiscCandidate("/Volumes/NAV_DB", false, 21373, 2012, "A long warning").ToString());
 
     [Fact]
     public void WarningsAddressIsTheOneTheButtonOpens() =>

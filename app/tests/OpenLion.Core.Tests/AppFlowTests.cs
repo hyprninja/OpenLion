@@ -466,7 +466,7 @@ public partial class AppFlowTests
             vm.BackCommand.Execute(null);
             vm.BackCommand.Execute(null);
             await Look(vm);
-            Assert.Equal((true, "VY/VZ map disc, 2004 (number 11175), copied and checked."), (maps.HasSavedDisc, maps.SavedDiscText));
+            Assert.Equal((true, "VDO Maps disc, 2004 (number 11175), copied and checked."), (maps.HasSavedDisc, maps.SavedDiscText));
             maps.UseSavedDiscCommand.Execute(null);
             Assert.Same(osm, vm.Current);
             Assert.Equal(DiscSteps, Titles(vm));
