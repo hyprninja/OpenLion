@@ -247,6 +247,43 @@ public sealed class RoadWarningsTests : IDisposable
     }
 
     [Fact]
+    public async Task TheFirstBuildOnANewComputerCanBeUsedStraightAwayAndAfterARestart()
+    {
+        var mine = AppPaths.Root;
+        AppPaths.Root = _t.Sub("new home");
+        try
+        {
+            var session = SavedCopy();
+            var build = new BuildMapsStep(session, new MapEngine
+            {
+                Find = () => new EnginePaths("python", "engine", true),
+                Build = (_, request, _, _, _, _) =>
+                {
+                    Assert.Equal(_t.Sub("copy", "manifest.tsv"), request.Manifest);
+                    _t.File("new home/build/navigation/db_aunz/db/auz.mp0", "new maps");
+                    return Task.FromResult(new BuildResult { Ok = true, CardPath = request.OutputNavigation, Files = 1, Bytes = 8 });
+                },
+            });
+            build.OnEnter();
+            build.StartCommand.Execute(null);
+            for (var clock = System.Diagnostics.Stopwatch.StartNew(); build.IsBusy; await Task.Delay(10))
+                Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "it's still busy after 20 s");
+            Assert.Equal((BuildPhase.Done, "Your new maps are ready."), (build.Phase, build.Status));
+
+            var next = new BuildMapsStep(SavedCopy());
+            next.OnEnter();
+            Assert.Equal(BuildPhase.Done, next.Phase);
+            _t.File("new home/build/navigation/db_aunz/db/auz.mp0", "half");
+            next.OnEnter();
+            Assert.Equal(BuildPhase.Ready, next.Phase);
+        }
+        finally
+        {
+            AppPaths.Root = mine;
+        }
+    }
+
+    [Fact]
     public void ABuildFromAnotherCardWithoutASerialIsntUsedForThisOne()
     {
         var session = SavedCopy();

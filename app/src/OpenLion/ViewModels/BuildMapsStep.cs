@@ -17,6 +17,14 @@ public enum BuildPhase { Ready, Building, Done, Failed, Cancelled, Blocked }
 /// <summary>One line of what's going on the card ("Voice", "Elodie").</summary>
 public sealed record SummaryRow(string Label, string Value);
 
+/// <summary>What builds a card's maps. Tests give their own.</summary>
+public sealed record MapEngine
+{
+    public Func<EnginePaths?> Find { get; init; } = () => EngineLocator.Locate();
+    public Func<EnginePaths, BuildRequest, IProgress<BuildProgress>?, CancellationToken, IProgress<IReadOnlyList<CameraState>>?,
+        IProgress<GovDataReport>?, Task<BuildResult>> Build { get; init; } = MapBuild.RunAsync;
+}
+
 /// <summary>Run the engine (openlion.make_card) to turn the OSM extract and the factory
 /// copy into a finished, checked navigation/ folder.</summary>
 public sealed class BuildMapsStep : StepViewModel
@@ -33,6 +41,7 @@ public sealed class BuildMapsStep : StepViewModel
     static bool FastPc => Memory >= FastMemory && Environment.ProcessorCount >= 8;
 
     readonly Session _session;
+    readonly MapEngine _engine;
     readonly IUiTimer _timer;
     readonly Stopwatch _clock = new(), _stageClock = new();
     CancellationTokenSource? _cts;
@@ -42,9 +51,10 @@ public sealed class BuildMapsStep : StepViewModel
     string _status = "", _detail = "", _elapsed = "", _summary = "", _intro = "", _warning = "", _failedDownloads = "";
     string? _reportPath;
 
-    public BuildMapsStep(Session session) : base("Build Maps")
+    public BuildMapsStep(Session session, MapEngine? engine = null) : base("Build Maps")
     {
         _session = session;
+        _engine = engine ?? new MapEngine();
         _timer = Platform.CreateTimer(TimeSpan.FromSeconds(1), Tick);
         StartCommand = new RelayCommand(() => _ = RunAsync(), () => Phase is not BuildPhase.Building and not BuildPhase.Blocked);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => IsBusy);
@@ -329,7 +339,7 @@ public sealed class BuildMapsStep : StepViewModel
                 return;
             }
             Status = "Starting the map engine…";
-            var engine = EngineLocator.Locate() ?? throw new InvalidOperationException(
+            var engine = _engine.Find() ?? throw new InvalidOperationException(
                 "The map engine (Python) wasn't found. Please reinstall OpenLion.");
             // Old output goes first: it belongs to OpenLion and is rebuilt every time.
             await Task.Run(() =>
@@ -337,6 +347,7 @@ public sealed class BuildMapsStep : StepViewModel
                 foreach (var d in new[] { AppPaths.BuildOutput, AppPaths.BuildOutput + ".partial" })
                     if (Directory.Exists(d))
                         Directory.Delete(AppPaths.EnsureInside(d, AppPaths.Root), true);
+                Directory.CreateDirectory(AppPaths.BuildWorkFolder);        // on a new install nothing's there yet
                 File.Delete(FileManifest.PathFor(AppPaths.BuildOutput));
             }, ct);
             _session.State.Build = null;
@@ -382,7 +393,7 @@ public sealed class BuildMapsStep : StepViewModel
                     $"{s.Id} {s.Download ?? "-"} {s.Fetched?.ToString("yyyy-MM-dd") ?? "none"} {s.Count}")) +
                     (r.States.Count == 0 ? "" : $"; {r.States.Sum(s => s.Zones)} school zones, {r.States.Sum(s => s.Crossings)} level crossing warnings"));
             });
-            result = await MapBuild.RunAsync(engine, req, progress, ct, cameras, govData);
+            result = await _engine.Build(engine, req, progress, ct, cameras, govData);
             AppLog.Write($"build: ok={result.Ok}, exit {result.ExitCode}, {result.Files} files, {result.Bytes} bytes, " +
                          $"error {result.Error}");
             if (!result.Ok)
