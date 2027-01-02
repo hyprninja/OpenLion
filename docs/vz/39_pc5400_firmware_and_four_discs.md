@@ -207,6 +207,11 @@ The root "differs" because V9.41 keeps the first 512 bytes from start-up and ans
 In the code, the reader goes to the position it is given and reads the length it is given. No step compares the position with a limit, and the
 licensing block isn't mentioned.
 
+**V9.41 reads only the 2004 layout** (measured 2 January 2027). It gives no block at all from VDO's own V12, V14 and V19, nor from ours. `BIBLIOGR` says which software
+release a disc needs (`BSW-CA-REL`): 10 on the 2004 disc, 11 on the other three, and V9.41 stops there. With that number changed to 10 on a scratch copy it goes on, then
+misreads the start of `carindb` and crashes, because those three keep the map packed and the 2004 disc doesn't. So it says nothing about blocks past the licence
+on the newer layouts.
+
 Not run in V9.41: the signature check, drawing, searching and route planning. In 0910, which we don't have, that the same holds is an inference.
 
 ## Names and numbers

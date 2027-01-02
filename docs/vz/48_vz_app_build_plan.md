@@ -74,6 +74,7 @@ The new session should ask these before the phase that needs them. My pick comes
 | 7 | Credit on the disc itself? | No. It was going to share a line of hidden text with the mark, and the mark doesn't need one now. No screen on the unit would show it. The credit goes in the app and README | Phase 2 |
 | 8 | If the disc build can't fit in 8 GB of memory? | Get it as low as it will go first. If that is still over 8 GB, ask for the measured amount in the app and README, for VY/VZ discs only, and leave iQ at 8 GB. It peaked at 20.3 GB, and since 31 December at 7.8 GB, most of the build at 6 GB or less. That should fit, but nobody has tried it on an 8 GB computer (see "Time and memory") | Phase 1 |
 | 9 | How the two testers want to be named in the README | Ask them. The agreed wording is in the project's memory notes, and you see the final text first | Phase 6 |
+| 10 | Are V12, V14 and V19 offered before they've fully worked in a car? | **Settled 2 January, the owner's decision:** yes, with no note. The checks on the unit's own software carry them (Phase 5) | Done |
 
 ---
 
@@ -365,7 +366,7 @@ A version we haven't seen is laid out Melbourne first, as the 2004 disc is, beca
 | Random city trips | 152 of 155 | 74 of 75 | not run |
 | House numbers | 2,181 of 2,183 | 3,044 of 3,044 | 2,257 of 2,257 |
 | Names typed in, without choosing a town first | 88,920, all right | 82,464, all right | not run |
-| **Towns where a street can be chosen** | **none of 1,904 in Australia** | **none of 1,903** | not affected |
+| **Towns where a street can be chosen** | **none of 1,904 tried in Australia** (one in eight) | **none of 1,903 tried** (one in eight) | not affected |
 
 The random trips that weren't planned ran out of time, not off the road. VDO's own V19 misses house numbers the same way, 3 of 1,135: a number at one end of a stretch whose two ends mix odd and even. The other years never did. None of these three discs has been in a car, though an earlier V19 build has.
 
@@ -496,11 +497,11 @@ How it came out, where the plan left it open:
 
 ### Phase 5. Every factory year
 
-For each of 2004, V12, V14 and V19: build the whole country with `make_disc`, run the in-repo checks, then the full emulator checks on software 9.80. For 2004 and V14, also run the 9.41 map reads.
+For each of 2004, V12, V14 and V19: build the whole country with `make_disc`, run the in-repo checks, then the full emulator checks on software 9.80. For 2004, also run the 9.41 map reads. (V14 was to have them too, but 9.41 can't read any disc from V12 on, VDO's own included. See below the table.)
 
 The V12 and V14 images made earlier are out of date. None of their signatures fit (measured), because they were built before we knew what is signed. Nor does the V19 image in the folder "Newer layouts - not for his unit yet": the good one is in the V19 tester's own folder. None of them is worth sending to anyone.
 
-The owner's rule for years without a car test: if the oldest and newest both work in a unit, V12 and V14 are supported on the checks alone. Until V19 has worked, the app offers only years that have. It loads, draws and guides in a unit, but the disc tried there has no streets to choose. The fixed one hasn't been in a unit yet. *To settle in Phase 5:* a version we've never seen is now used with a warning, so V12, V14 and V19 could be too, instead of being held back.
+**Which years the app offers, settled 2 January by the owner:** all four, and V12, V14 and V19 without a note about what has been tried in a car. Only a version we've never seen gets the warning (decision 5). So far 2004 works in a unit. V19 loads, draws and guides in one, but the disc tried there had no streets to choose; the fixed one hasn't been in a unit yet. V12 and V14 haven't been in a unit at all.
 
 **Check:** a table in the docs with each year, each check and its result.
 
@@ -511,14 +512,20 @@ The owner's rule for years without a car test: if the oldest and newest both wor
 | Build time, peak memory | 28 min, 5.2 GB | 23 min, 5.3 GB | 24 min, 5.6 GB | 24 min, 6.0 GB |
 | Size | 159 MB | 157 MB | 180 MB | 305 MB |
 | `carin_check` | as before | as before | nothing wrong, 73,655 blocks | nothing wrong, 72,488 blocks |
-| Named trips planned | as before | not run | 32 of 32 | 32 of 32 |
-| Trips followed (7,788 roads) | as before | not run | 22, none wrong | 22, none wrong |
-| Random city trips | as before | not run | 89 of 91 | 155 of 157 |
-| House numbers | as before | as before | 1,339 of 1,339 | 1,098 of 1,098 |
-| Names typed in | as before | not run | 84,159, all right | 87,495, all right |
-| **Towns where a street can be chosen** | doesn't use the switch | doesn't use the switch | **all 1,903** | **all 2,306 tried** |
+| Named trips planned | as before | 32 of 32 | 32 of 32 | 32 of 32 |
+| Trips followed (about 7,800 roads each) | as before | 22, none wrong | 22, none wrong | 22, none wrong |
+| Random city trips | as before | 151 of 153 | 89 of 91 | 155 of 157 |
+| House numbers | as before | 1,079 of 1,079 | 1,339 of 1,339 | 1,098 of 1,098 |
+| Names typed in | as before | 69,810, all right | 84,159, all right | 87,495, all right |
+| **Towns where a street can be chosen** | **all 15,207** | **all 15,216** | **all 15,222** | **all 18,445** |
+| Map blocks read by software 9.41 | all 59,385, all right | can't read this layout | can't read this layout | can't read this layout |
 
-"As before": the disc is the same byte for byte as the one checked in Phase 2, so the fix didn't touch it. The random trips that weren't planned ran out of time. *Still to do:* the trips and typed names on V12, and the 9.41 map reads on 2004 and V14.
+"As before": the disc is the same byte for byte as the one checked in Phase 2, so the fix didn't touch it. The towns were run on each disc's own setting: V14 and V19 offer only the streets of the chosen town, 2004 and V12 offer any street, and so do VDO's own 2004 and V12.
+
+- **Random trips that weren't planned** ran out of time. V12's two start in the water, in Botany Bay and the Derwent, over 2 km from any road. VDO's own V12 runs out of time on the Derwent one too, but plans the Botany Bay one in 470 seconds; ours hadn't in 1,500. From 11 places on land around both, ours planned every trip.
+- **Software 9.41** is from 2003. It reads the 2004 disc whole, 21,363 blocks of it past the licensing block. (The first block "differs" for a known reason, as on VDO's own disc; see doc 39.) It can't read V12, V14 or V19, VDO's own included: those need software release 11, and it's a release 10. So whether units of that time read past the licensing block on V12 and V14 rests on software 9.80 alone, until one has been in a car.
+
+**Phase 5 is done.** What's left needs a car, or a real CD drive and burner (1a).
 
 ### Phase 6. Cars, then release
 
