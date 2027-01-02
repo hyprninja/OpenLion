@@ -21,6 +21,7 @@ Installing it onto a card copy (no factory file is ever part of a pack):
 import hashlib
 import io
 import json
+import lzma
 import os
 import re
 import sys
@@ -85,7 +86,7 @@ def _entry(z, name):
     try:
         with z.open(name) as f:
             return f.read(MAX_ENTRY_BYTES)
-    except (zipfile.BadZipFile, zlib.error):
+    except (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, OSError, RuntimeError):
         raise VoicePackError(f"{name} in the voice pack is damaged") from None
 
 

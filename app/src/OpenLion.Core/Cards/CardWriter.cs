@@ -19,10 +19,12 @@ public class WriteException(string message, Exception? inner = null) : IOExcepti
 
 /// <summary>What was going to be written isn't what OpenLion built or copied. The card hasn't been touched.</summary>
 /// <param name="Folder">The damaged folder on this computer.</param>
-public sealed class DamagedSourceException(string folder, string damage, Exception? inner = null)
+/// <param name="Unreadable">A file couldn't be read, which can pass.</param>
+public sealed class DamagedSourceException(string folder, string damage, Exception? inner = null, bool unreadable = false)
     : WriteException($"{folder}: {damage}", inner)
 {
     public string Folder => folder;
+    public bool Unreadable => unreadable;
 }
 
 /// <summary>
@@ -234,9 +236,16 @@ public static partial class CardWriter
         {
             throw new DamagedSourceException(folder, "the list of its files can't be read", e);
         }
-        return FileManifest.Damage(list, folder, prefix, checkContents: true, ct) is { } damage
-            ? throw new DamagedSourceException(folder, damage)
-            : FileManifest.WithoutSystemItems(list).ToList();
+        string? damage;
+        try
+        {
+            damage = FileManifest.Damage(list, folder, prefix, checkContents: true, ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new DamagedSourceException(folder, e.Message, e, unreadable: true);
+        }
+        return damage is null ? FileManifest.WithoutSystemItems(list).ToList() : throw new DamagedSourceException(folder, damage);
     }
 
     /// <summary>Every listed file and where it goes under dest. rel is its path on the card

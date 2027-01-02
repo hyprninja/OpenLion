@@ -346,7 +346,7 @@ public sealed class FactoryMapsStep : StepViewModel
     public override void OnEnter()
     {
         _savedCopy = null;
-        Raise(nameof(HasSavedDisc)); Raise(nameof(SavedDiscText));
+        Raise(nameof(HasSavedCopy)); Raise(nameof(SavedCopyText)); Raise(nameof(HasSavedDisc)); Raise(nameof(SavedDiscText));
         Forget();
         Settle();
         _poller.Start();

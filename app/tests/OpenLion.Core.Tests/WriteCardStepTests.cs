@@ -180,6 +180,17 @@ public sealed class WriteCardStepTests : IDisposable
     }
 
     [Fact]
+    public async Task MapsThatCantBeReadRightNowAreKept()
+    {
+        using (new FileStream(_t.Sub("build", "navigation", "cdrom.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            await Write();
+        Assert.Equal((WriteStepPhase.Failed, true), (_step.Phase, _step.HasBuild));
+        Assert.Contains("Nothing was written to this card. Try again.", _step.Error);
+        Assert.Empty(Directory.GetFileSystemEntries(_t.Sub("card")));
+        await WriteAgainWorks();
+    }
+
+    [Fact]
     public async Task ADamagedFactoryCopyHasToBeCopiedAgain()
     {
         _t.Damage("copy/card_root/config/create_cd");

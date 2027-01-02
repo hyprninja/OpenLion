@@ -422,7 +422,11 @@ public partial class AppFlowTests
             var copy = Assert.IsType<CopyCardStep>(vm.Current);
             Assert.Equal((CopyPhase.Verified, true, false), (copy.Phase, vm.NextCommand.CanExecute(null), copy.CanTakeOut));
             Assert.Contains("earlier run", copy.Status);
+            var maps = (FactoryMapsStep)vm.Steps[1];
+            var raised = new List<string?>();
+            maps.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
             vm.BackCommand.Execute(null);
+            Assert.Contains(nameof(maps.HasSavedCopy), raised);     // a copy found to be damaged meanwhile leaves the page
             await Look(vm);
             Assert.Equal(["Welcome", "Factory Maps"], Titles(vm));
             Assert.False(vm.NextCommand.CanExecute(null));

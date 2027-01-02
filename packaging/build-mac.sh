@@ -44,6 +44,8 @@ dotnet publish "$REPO/app/src/OpenLion.Mac/OpenLion.Mac.csproj" -c Release -r os
 echo "== Python $PY_VERSION ($PY_BUILD, python-build-standalone)"
 if [[ ! -f "$CACHE/$PY_FILE" ]]; then
     curl -fL --retry 3 -o "$CACHE/$PY_FILE.part" "$PY_URL"
+    echo "$PY_SHA256  $CACHE/$PY_FILE.part" | shasum -a 256 -c - >/dev/null \
+        || { echo "Python download has the wrong SHA-256: $CACHE/$PY_FILE.part" >&2; exit 1; }
     mv "$CACHE/$PY_FILE.part" "$CACHE/$PY_FILE"
 fi
 echo "$PY_SHA256  $CACHE/$PY_FILE" | shasum -a 256 -c - >/dev/null \

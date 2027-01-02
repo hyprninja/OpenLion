@@ -300,13 +300,17 @@ public sealed class RoadWarningsTests : IDisposable
     }
 
     [Fact]
-    public void OnlyACardWithASerialIsKnownToBeTheSameOne()
+    public void ACardIsCopiedOnceUnlessItCouldBeAnotherOrItsCopyIsDamaged()
     {
         var card = new DriveSnapshot { Root = "/Volumes/NO NAME", VolumeSerial = 5 };
-        Assert.True(CopyCardStep.IsSameCard(5, card));
-        Assert.False(CopyCardStep.IsSameCard(6, card));
-        Assert.False(CopyCardStep.IsSameCard(null, card));
-        Assert.False(CopyCardStep.IsSameCard(0, card with { VolumeSerial = 0 }));
+        var copied = new FactoryCardRecord { Label = "", VolumeSerial = 5, CopyVerified = true };
+        Assert.True(CopyCardStep.HasCopyOf(card, card with { }, copied));
+        Assert.False(CopyCardStep.HasCopyOf(card, card with { }, null));                // the copy turned out to be damaged
+        Assert.False(CopyCardStep.HasCopyOf(card, card with { VolumeSerial = 6 }, copied));
+        Assert.False(CopyCardStep.HasCopyOf(card, null, copied));
+        var nameless = card with { VolumeSerial = 0 };
+        Assert.True(CopyCardStep.HasCopyOf(nameless, nameless, copied));                // back from a later step
+        Assert.False(CopyCardStep.HasCopyOf(nameless, nameless with { }, copied));      // chosen again: could be any card
         Assert.True(new FactoryCardRecord { Label = "", VolumeSerial = 0 }.Matches(card with { VolumeSerial = 0 }));  // still never written to
     }
 }

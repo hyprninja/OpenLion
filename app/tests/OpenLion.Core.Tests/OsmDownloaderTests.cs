@@ -187,6 +187,7 @@ public class OsmDownloaderTests
     [Theory]
     [InlineData("new-zealand-latest.osm.pbf")]
     [InlineData("south-island.osm.pbf")]
+    [InlineData("australia-oceania-latest.osm.pbf")]     // both countries
     [InlineData("my australia trip.osm.pbf")]
     public async Task Import_TakesAnyOtherNameAndShowsIt(string name)
     {

@@ -149,6 +149,20 @@ class Packs(unittest.TestCase):
         with self.assertRaisesRegex(voicepack.VoicePackError, "iturn.wav in the voice pack is damaged"):
             voicepack.load(self.pack)
 
+    def test_locked_zip_is_refused(self):
+        voicepack.make(self.clips, self.phrases, self.meta, self.pack)
+        with open(self.pack, "rb") as f:
+            b = bytearray(f.read())
+        for mark, at in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):      # every entry's "encrypted" flag
+            i = b.find(mark)
+            while i >= 0:
+                b[i + at] |= 1
+                i = b.find(mark, i + 4)
+        with open(self.pack, "wb") as f:
+            f.write(b)
+        with self.assertRaisesRegex(voicepack.VoicePackError, "damaged"):
+            voicepack.load(self.pack)
+
     def test_a_file_that_unpacks_to_far_more_is_refused_without_unpacking_it(self):
         for name in ("en_GB/iturn.wav", "voicepack.json"):
             voicepack.make(self.clips, self.phrases, self.meta, self.pack)

@@ -280,6 +280,9 @@ public sealed class WriteCardStep : StepViewModel
                 Error = $"OpenLion's copy of your factory card on this {Os.Computer} has been damaged. Nothing was written to this card. " +
                         "Go back to Factory Maps and copy your factory card again.";
             }
+            else if (e.Unreadable)      // building again takes long, so not for something that can pass
+                Error = $"OpenLion couldn't read its own copy of the new maps on this {Os.Computer}. Nothing was written to this card. " +
+                        "Try again. If it keeps happening, go back to Build Maps and build them again.";
             else
             {
                 _session.ForgetBuild();

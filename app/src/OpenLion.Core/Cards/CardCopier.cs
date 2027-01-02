@@ -84,6 +84,8 @@ public static class CardCopier
             else
                 files.Add((item, Path.Combine(dstRoot, Path.GetFileName(item)), Path.GetFileName(item), false));
         }
+        files.RemoveAll(f => SystemItems.IncludesPath(f.key));
+        dirs.RemoveAll(d => SystemItems.IncludesPath(Path.GetRelativePath(cardRoot, d.src)));
         long total = files.Sum(f => new FileInfo(f.src).Length);
 
         Directory.CreateDirectory(copyRoot);

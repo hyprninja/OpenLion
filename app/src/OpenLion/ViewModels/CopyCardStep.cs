@@ -24,7 +24,7 @@ public sealed class CopyCardStep : StepViewModel
     string _detail = "";
     string? _reportPath;
     string _summary = "";
-    uint? _doneForSerial;
+    DriveSnapshot? _copied;
 
     public CopyCardStep(Session session) : base("Copy Card")
     {
@@ -77,17 +77,20 @@ public sealed class CopyCardStep : StepViewModel
     {
         if (_session.FactoryDrive is not { } drive)
             ShowSavedCopy();
-        else if (!IsSuccess || !IsSameCard(_doneForSerial, drive))
+        else if (!IsSuccess || !HasCopyOf(drive, _copied, _session.FactoryRecord))
             _ = RunAsync();
     }
 
-    /// <summary>The card in the drive is the one that was copied. Without a serial it could be any card.</summary>
-    internal static bool IsSameCard(uint? copied, DriveSnapshot drive) => copied == drive.VolumeSerial && drive.VolumeSerial != 0;
+    /// <summary>The chosen card is the one that was copied: still the same choice, or a card with its serial (another
+    /// choice without a serial could be any card). There's no record once the copy turns out to be damaged.</summary>
+    internal static bool HasCopyOf(DriveSnapshot drive, DriveSnapshot? copied, FactoryCardRecord? record) =>
+        record is not null &&
+        (ReferenceEquals(copied, drive) || copied?.VolumeSerial == drive.VolumeSerial && drive.VolumeSerial != 0);
 
     /// <summary>The owner chose the copy from an earlier run.</summary>
     void ShowSavedCopy()
     {
-        _doneForSerial = null;
+        _copied = null;
         if (_session.FactoryRecord is { } saved)
         {
             Percent = 100;
@@ -167,7 +170,7 @@ public sealed class CopyCardStep : StepViewModel
             _session.State.Factory = _session.FactoryRecord;
             _session.State.FactoryCopyPath = copy.CopyRoot;
             _session.State.Save();
-            _doneForSerial = drive.VolumeSerial;
+            _copied = drive;
             Percent = 100;
             Detail = $"{copy.Manifest.Count:N0} files, {copy.TotalBytes / 1e6:N0} MB copied and checked. " +
                      $"All {compat.Tables.Count} map tables re-created byte for byte.";
