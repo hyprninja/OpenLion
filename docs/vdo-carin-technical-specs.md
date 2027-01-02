@@ -1,9 +1,9 @@
-# Siemens VDO, VDO Dayton and CARiN: technical specifications
+# VDO Maps (Siemens VDO, VDO Dayton, CARiN): technical specifications
 
 How the map CD of the VY and VZ Commodore's factory navigation works, and how OpenLion builds a new one from OpenStreetMap. For developers and anyone curious, including anyone working on another car with a CARiN unit.
 
 - Just want new maps? Start with the [README](../README.md).
-- The VE Commodore's iQ cards are a different format: see [Holden iQ](iq-technical-specs.md).
+- The VE Commodore's iQ cards are a different format: see [iQ Maps](iq-technical-specs.md).
 - The app itself, and how to build and test it: [Development](development.md).
 
 On this page: [The unit and its names](#the-unit-and-its-names) · [The four discs](#the-four-discs) · [What's on a disc](#whats-on-a-disc) · [The map database](#the-map-database-carindb) · [The signature](#the-signature) · [How a disc is built](#how-a-disc-is-built) · [What's been tested](#whats-been-tested) · [The engine](#the-engine) · [Running it yourself](#running-it-yourself) · [Format reports](#format-reports) · [Other CARiN projects](#other-carin-projects)

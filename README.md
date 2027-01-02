@@ -14,11 +14,11 @@
   · <a href="#questions">Questions</a>
 </p>
 
-The sat nav in your Commodore still works. Its maps are what's out of date: Holden's last update came out in 2016 for the VE's iQ, and the newest VY/VZ disc we've seen is from 2012. Every suburb and road built since is missing.
+The sat nav in your Commodore still works. Its maps are what's out of date: Holden's last update for the VE came out in 2016, and the newest VY/VZ disc we've seen is from 2012. Every suburb and road built since is missing.
 
 OpenLion is a free app that fixes that. It takes the map card or disc that came with your car, builds new maps from today's [OpenStreetMap](https://www.openstreetmap.org), and makes you a new card or disc to put in its place. Nothing in the dash is changed.
 
-### VE Commodore Series II: Holden iQ
+### iQ Maps: VE Commodore Series II
 
 | Before: factory card | After: OpenLion card |
 |---|---|
@@ -26,7 +26,7 @@ OpenLion is a free app that fixes that. It takes the map card or disc that came 
 
 Same spot, same car. The factory map stops at Worland Road. The OpenLion card has Cruse Street and every street in the new estate.
 
-### VY and VZ Commodore: Siemens VDO
+### VDO Maps: VY and VZ Commodore
 
 | Before: factory disc | After: OpenLion disc |
 |---|---|
@@ -36,19 +36,19 @@ Same area, same car, same 500 m scale. The factory disc has open land south of S
 
 ## What's new in version 3
 
-- **VY and VZ Commodores.** OpenLion now builds new map discs for the Siemens VDO navigation, for all of Australia.
+- **VDO Maps.** OpenLion now builds new map discs for the VY and VZ Commodore, for all of Australia.
 - **One app for both.** Put in your card or your disc, and OpenLion works out which it is and shows you the right steps.
-- **Better iQ maps.** Main roads join up properly for planning long trips, and junctions, ramps and exit signs follow the factory maps much more closely.
-- **Better iQ address search.** Find a road by its route number (M1) or its second name, and a street on a suburb border under both suburbs.
+- **Better iQ Maps.** Main roads join up properly for planning long trips, and junctions, ramps and exit signs follow the factory maps much more closely.
+- **Better address search in iQ Maps.** Find a road by its route number (M1) or its second name, and a street on a suburb border under both suburbs.
 
-Already have an OpenLion iQ card? Build a new one with version 3 to get the better maps.
+Already have an OpenLion card with iQ Maps? Build a new one with version 3 to get the better maps.
 
 ## Will it work in my car?
 
 | Your car | Its navigation | Maps come on | Supported? |
 |---|---|---|---|
-| **VE Commodore Series II** (MY11–MY16) | Holden iQ | SD card in the dash | **Yes** |
-| **VY and VZ Commodore** | Siemens VDO (VDO Dayton) | CD | **Yes** |
+| **VE Commodore Series II** (MY11–MY16) | Holden iQ | SD card in the dash | **Yes: iQ Maps** |
+| **VY and VZ Commodore** | Siemens VDO (VDO Dayton) | CD | **Yes: VDO Maps** |
 | **VE Commodore Series I** | Blaupunkt | A different format again | Not yet. [You can help](https://github.com/hyprninja/OpenLion/issues/new?template=add_car.yml) |
 | **Anything else** | | | [Ask us](https://github.com/hyprninja/OpenLion/issues/new?template=car_question.yml) |
 
@@ -56,16 +56,16 @@ These are the factory cards and discs OpenLion knows:
 
 | | Year and code |
 |---|---|
-| **iQ cards** | MY10 (CD_7172) · MY12 (CD_7597) · MY13 (CD_7924) · MY15 (CD_8217) · MY17 (CD_8418) |
-| **VY/VZ discs** | 2004 (11175) · 2005, V12 (15210) · 2007, V14 (19408) · 2012, V19 (21373) |
+| **iQ Maps** (card) | MY10 (CD_7172) · MY12 (CD_7597) · MY13 (CD_7924) · MY15 (CD_8217) · MY17 (CD_8418) |
+| **VDO Maps** (disc) | 2004 (11175) · 2005, V12 (15210) · 2007, V14 (19408) · 2012, V19 (21373) |
 
 You don't need to look these up. OpenLion checks your card or disc and tells you which one it is.
 
-**Got one that isn't listed?** An iQ card OpenLion doesn't know stops before anything is built. A VY/VZ disc it doesn't know can often still be used, with a warning first. Either way, please [tell us about it](https://github.com/hyprninja/OpenLion/issues/new/choose) so it can be added.
+**Got one that isn't listed?** With iQ Maps, OpenLion stops before anything is built. With VDO Maps, it can often still use the disc, and warns you first. Either way, please [tell us about it](https://github.com/hyprninja/OpenLion/issues/new/choose) so it can be added.
 
 ## What you get
 
-| | Holden iQ | VY and VZ |
+| | iQ Maps | VDO Maps |
 |---|---|---|
 | Maps of | Australia, New Zealand or both | Australia (New Zealand is planned) |
 | Every road in OpenStreetMap | Yes | Yes |
@@ -79,11 +79,11 @@ You don't need to look these up. OpenLion checks your card or disc and tells you
 
 **House numbers** come from OpenStreetMap. In Australia you can add G-NAF, the government's national address file, which fills in most of the streets OpenStreetMap doesn't cover. New Zealand's come from LINZ as well, the government's official list.
 
-**New Zealand on a VY/VZ disc.** The 2012 disc already has New Zealand on it. Your new disc keeps that part exactly as it was.
+**New Zealand in VDO Maps.** The 2012 disc already has New Zealand on it. Your new disc keeps that part exactly as it was.
 
 **Fresh maps whenever you like.** OpenStreetMap changes every day. Run OpenLion again any time for a new card or disc.
 
-### Extras for the iQ
+### Extras for iQ Maps
 
 - **More speed limits.** Add official government limits on roads OpenStreetMap has none for. Where it has one, that's kept.
 
@@ -115,7 +115,7 @@ You don't need to look these up. OpenLion checks your card or disc and tells you
 - **8 GB of memory or more**, and **about 10 GB of free disk space**.
 - An **internet connection**. The maps are about 1 GB to download, and G-NAF house numbers about 1.9 GB more.
 
-| For a Holden iQ | For a VY or VZ |
+| For iQ Maps | For VDO Maps |
 |---|---|
 | Your **factory SD card** ([how to take it out](https://www.autoinstruct.com.au/manufacturer/holden/ve-commodore/holden-iq-navigation-upgrade/)) | Your **factory map disc** and a disc drive, or an image of the disc |
 | A **blank SD card**, 2 to 32 GB. Full-size, or a microSD in an adapter | A **blank CD** and a CD burner. It can be on another computer |
@@ -129,17 +129,17 @@ You don't need to look these up. OpenLion checks your card or disc and tells you
 3. **Choose your maps.** OpenLion downloads the latest OpenStreetMap data, then shows you the extras you can add.
 4. **Build.** This takes about half an hour on a fast computer, and up to 2 hours on an older one. You can leave it running.
 5. **Make your new card or disc.**
-   - **iQ:** put in the blank SD card. OpenLion writes the maps and reads every file back to check it.
-   - **VY/VZ:** save the new disc as an image and burn it to a CD. On a Mac with a CD burner, OpenLion can burn it for you and check the result.
+   - **iQ Maps:** put in the blank SD card. OpenLion writes the maps and reads every file back to check it.
+   - **VDO Maps:** save the new disc as an image and burn it to a CD. On a Mac with a CD burner, OpenLion can burn it for you and check the result.
 6. **Put it in the car.**
-   - **iQ:** with the car off, swap the cards. Start the car and wait for the map.
-   - **VY/VZ:** cut the navigation unit's power for about a minute, then put in the new disc. Otherwise the unit can mix up the old maps in its memory with the new ones.
+   - **iQ Maps:** with the car off, swap the cards. Start the car and wait for the map.
+   - **VDO Maps:** cut the navigation unit's power for about a minute, then put in the new disc. Otherwise the unit can mix up the old maps in its memory with the new ones.
 
-Want the original maps back? Put your factory card or disc back in. For a VY or VZ, cut the power for a minute again first.
+Want the original maps back? Put your factory card or disc back in. For VDO Maps, cut the power for a minute again first.
 
 **Keep your factory card or disc.** Your next update is built from it.
 
-## Your iQ factory card is protected
+## Your factory card is protected (iQ Maps)
 
 OpenLion only ever reads your factory card. Before it writes to any card, it checks that it isn't your factory card, that it has no navigation maps on it, and that it's a blank SD card of a sensible size. It checks again right before writing, in case the cards were swapped. The [full list of checks](docs/iq-technical-specs.md#protecting-the-factory-card) is in the technical specifications.
 
@@ -157,9 +157,9 @@ OpenLion only ever reads your factory card. Before it writes to any card, it che
 
 **What is the map program repair offered for MY13 cards?** MY13 cards have a bug in the factory's own map program: it can use up a little of the unit's memory when it looks up a road, and never give it back. OpenLion can repair that on the new card. It hasn't been shown to cause lock-ups or any other fault, and it's off unless you turn it on. It is **experimental and unsupported**: it has been checked on a computer, not in a car, and it may make no difference or stop the navigation working. You use it at your own risk, and neither OpenLion's author nor Claude, the AI that wrote the repair, accepts any liability. Your factory card isn't changed, so you can always go back to it.
 
-**My VY or VZ says an activation period has expired. What do I do?** Press OK. We've seen this when the unit starts with a new disc in. It goes away and everything works. We don't know yet why it shows.
+**VDO Maps: the unit says an activation period has expired. What do I do?** Press OK. We've seen this when the unit starts with a new disc in. It goes away and everything works. We don't know yet why it shows.
 
-**Why does my VY or VZ only list some streets under "Melbourne"?** On the new disc, streets are listed under their own suburb. Choose the suburb instead of the city.
+**VDO Maps: why are only some streets listed under "Melbourne"?** On the new disc, streets are listed under their own suburb. Choose the suburb instead of the city.
 
 **Does live traffic still work?** Not on the new maps. The factory's traffic locations point at the old map's roads. It's a small loss: SUNA, which broadcasts the traffic, is [shutting the service down](https://www.intelematics.com/connected-vehicle/roadside-safety/suna/closure.html) in Australia and New Zealand on 30 June 2027.
 
@@ -175,8 +175,8 @@ For developers, and anyone curious about how it all works:
 
 | Document | What's in it |
 |---|---|
-| **[Holden iQ](docs/iq-technical-specs.md)** | The VE's SD card: map format, supported cards, how a card is built, the engine and its commands |
-| **[Siemens VDO, VDO Dayton and CARiN](docs/vdo-carin-technical-specs.md)** | The VY/VZ's map CD: format, signature, the four discs, how a disc is built. Useful for other cars with a Philips or VDO CARiN unit too |
+| **[iQ Maps](docs/iq-technical-specs.md)** | The VE's SD card: map format, supported cards, how a card is built, the engine and its commands |
+| **[VDO Maps](docs/vdo-carin-technical-specs.md)** (Siemens VDO, VDO Dayton and CARiN) | The VY/VZ's map CD: format, signature, the four discs, how a disc is built. Useful for other cars with a Philips or VDO CARiN unit too |
 | **[Development](docs/development.md)** | The Windows and Mac apps, repository layout, building, testing, and the data policy |
 
 ## Thanks
@@ -189,7 +189,7 @@ Thanks to **cxvabc**, who sent in the report and a copy of a MY10 (CD_7172) card
 
 Thanks to **agatty88-sys**, who shared a copy of a MY13 (CD_7924) card, so MY13 cars can use OpenLion too.
 
-**For the VY and VZ discs:** huge thanks to **bsm**, who burned and tested 25 discs in his own car, lock-ups and all, until they worked. And to **Daniel B**, who supplied the other map discs and the firmware that helped us work out why the earlier ones failed. This wouldn't exist without either of them.
+**For VDO Maps:** huge thanks to **bsm**, who burned and tested 25 discs in his own car, lock-ups and all, until they worked. And to **Daniel B**, who supplied the other map discs and the firmware that helped us work out why the earlier ones failed. This wouldn't exist without either of them.
 
 Thanks also to **[OpenCarin](https://github.com/fdemusso/OpenCarin)** by Flavio De Musso and its contributors. We leaned heavily on their work: their documentation explained much of the CARiN map format, and their firmware emulator let us test discs on a computer before anyone had to burn one. **[carin6000-emu](https://github.com/lycanananas/carin6000-emu)** and **[CARiN_P38](https://github.com/daglitch/CARiN_P38)**, which build discs for other cars, taught us more of the format's rules.
 

@@ -1,9 +1,9 @@
-# Holden iQ: technical specifications
+# iQ Maps: technical specifications
 
-How the maps of the Holden iQ work (VE Commodore Series II, MY11–MY16) and how OpenLion builds a new card. For developers and anyone curious.
+How the maps of the Holden iQ navigation work (VE Commodore Series II, MY11–MY16) and how OpenLion builds a new card. For developers and anyone curious.
 
 - Just want new maps? Start with the [README](../README.md).
-- The VY and VZ Commodore's map CD is a different format: see [Siemens VDO, VDO Dayton and CARiN](vdo-carin-technical-specs.md).
+- The VY and VZ Commodore's map CD is a different format: see [VDO Maps](vdo-carin-technical-specs.md).
 - The app itself, and how to build and test it: [Development](development.md).
 
 On this page: [Map format](#the-iqs-map-format) · [Supported cards](#supported-cards) · [How a card is built](#how-a-card-is-built) · [Protecting the factory card](#protecting-the-factory-card) · [Format reports](#format-reports) · [The engine](#the-engine) · [Running it yourself](#running-it-yourself)

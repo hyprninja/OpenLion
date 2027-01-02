@@ -1,6 +1,6 @@
 # Development
 
-The app, the repository, and how to build and test them. For the map formats and the map engine, see the technical specifications for the [Holden iQ](iq-technical-specs.md) and for [Siemens VDO, VDO Dayton and CARiN](vdo-carin-technical-specs.md).
+The app, the repository, and how to build and test them. For the map formats and the map engine, see the technical specifications for [iQ Maps](iq-technical-specs.md) and for [VDO Maps](vdo-carin-technical-specs.md).
 
 On this page: [Repository layout](#repository-layout) · [The app](#the-app) · [The Mac app](#the-mac-app) · [Building and testing](#building-and-testing) · [Legal and data policy](#legal-and-data-policy)
 
@@ -10,9 +10,9 @@ On this page: [Repository layout](#repository-layout) · [The app](#the-app) · 
 app/          the app (.NET 10): the wizard, card copy and write, downloads, engine runner; a WPF window
               for Windows and an Avalonia window for macOS, sharing everything else
 openlion/     the engine: pure-Python (3.9+) readers, writers and the OSM build (osmium for OSM reads);
-              the VY/VZ disc modules are carin*.py and make_disc.py
+              the VDO Maps modules are carin*.py and make_disc.py
 tests/        engine unit tests, plus round-trip, re-tiling, region and card checks against your own card copy
-docs/         technical specifications and format reports (docs/vz for the VY/VZ disc);
+docs/         technical specifications and format reports (docs/vz for VDO Maps);
               docs/reference/manifest_sha256.tsv is the file list + SHA-256 of the reference MY12 card
 packaging/    release builds: embedded Python + engine + app → MSI (WiX 6) and macOS .app/.dmg; pinned engine wheels
 tools/        carin_research/ and carin_*.py: read-only tools for taking map discs apart
@@ -27,8 +27,8 @@ The app (`app/src/OpenLion`, with the logic in `app/src/OpenLion.Core`) is a wiz
 
 | | Steps after Factory Maps |
 |---|---|
-| iQ card | Copy Card, Maps, Speed Limits, Road Warnings, House Numbers, Voice, Build Maps, Write Card |
-| VY/VZ map disc | Copy Disc, Maps, House Numbers, Build Maps, Save Disc |
+| iQ Maps (card) | Copy Card, Maps, Speed Limits, Road Warnings, House Numbers, Voice, Build Maps, Write Card |
+| VDO Maps (disc) | Copy Disc, Maps, House Numbers, Build Maps, Save Disc |
 
 Every step's states and moves are in report [28](28_app_states.md).
 
@@ -98,7 +98,7 @@ Settings for development:
 | `OPENLION_HOME` | Keep the app's working files here instead of `%LOCALAPPDATA%\OpenLion` (macOS: `~/Library/Application Support/OpenLion`) |
 | `OPENLION_PYTHON`, `OPENLION_ENGINE` | Python with `osmium` installed, and the folder holding `openlion/` (used when there's no bundled engine next to the app) |
 | `OPENLION_BBOX` | Build only this area, e.g. `148.76 -35.92 149.40 -35.12` (Canberra), for quick test builds; the app marks the result as a test build |
-| `OPENLION_STATES` | For a VY/VZ disc: full streets for these states only, e.g. `TAS` or `VIC,TAS`; the app marks the result as a test build |
+| `OPENLION_STATES` | For VDO Maps: full streets for these states only, e.g. `TAS` or `VIC,TAS`; the app marks the result as a test build |
 | `OPENLION_MEMORY` | `low` or `high`, instead of choosing the memory plan from the free RAM |
 | `OPENLION_FACTORY_NAV` | A factory `navigation/` copy, so the app tests can run the full compatibility check |
 
