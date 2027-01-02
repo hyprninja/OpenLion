@@ -71,6 +71,9 @@ public static class EngineLocator
         return null;
     }
 
+    public static EnginePaths LocateOrThrow() => Locate() ?? throw new InvalidOperationException(
+        "The map engine (Python) wasn't found. Please reinstall OpenLion.");
+
     /// <summary>True when the app ships its own engine (an installed release).</summary>
     public static bool HasBundledEngine(string? baseDir = null)
     {

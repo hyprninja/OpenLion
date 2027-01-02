@@ -21,6 +21,8 @@ namespace OpenLion.ViewModels
         public static void CopyText(string text) { }
         public static void RevealFile(string path) { }
         public static Task<string?> PickFileAsync(string title, string filter) => Task.FromResult<string?>(null);
+        public static Task<string?> SaveFileAsync(string title, string name, string filter) => Task.FromResult<string?>(null);
+        public static Core.Discs.IDiscBurner? Burner => null;
         public static Stream? OpenVoiceSample(string packId) => null;
         public static void PlaySound(Stream wav) => wav.Dispose();
         public static void StopSound() { }
@@ -40,11 +42,14 @@ namespace OpenLion.Core.Tests
 {
     static class TestSetup
     {
-        /// <summary>Tests never touch the real working folder (or its app.log): everything goes to a temp folder.</summary>
+        /// <summary>Tests never touch the real working folder (or its app.log) or the Desktop: everything goes to a temp folder.</summary>
 #pragma warning disable CA2255 // a module initializer is exactly right for a test assembly
         [ModuleInitializer]
 #pragma warning restore CA2255
-        internal static void UseTempWorkingFolder() =>
+        internal static void UseTempWorkingFolder()
+        {
             AppPaths.Root = Path.Combine(Path.GetTempPath(), $"openlion-tests-{Environment.ProcessId}");
+            Reports.ErrorReport.DefaultFolder = Path.Combine(AppPaths.Root, "reports");
+        }
     }
 }

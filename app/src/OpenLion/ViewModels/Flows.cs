@@ -19,6 +19,17 @@ public static class Flows
         (ActivityState.Failed, [ActivityState.Idle, ActivityState.Working]),
         (ActivityState.Stopped, [ActivityState.Idle, ActivityState.Working, ActivityState.Failed]));
 
+    public static readonly StateFlow<MapsPhase> Maps = new("maps",
+        "Factory Maps: a factory card or map disc in the drives, or a disc image, which the engine checks first " +
+        "(Checking). One find is chosen by itself. Between a card and a disc the owner chooses. Only Chosen lists the " +
+        "steps that follow and lets the wizard go on. NotUsable keeps the reason an image was refused on the page.",
+        MapsPhase.Looking,
+        (MapsPhase.Looking, [MapsPhase.Checking, MapsPhase.Choosing, MapsPhase.Chosen]),
+        (MapsPhase.Checking, [MapsPhase.Looking, MapsPhase.Choosing, MapsPhase.Chosen, MapsPhase.NotUsable]),
+        (MapsPhase.Choosing, [MapsPhase.Looking, MapsPhase.Checking, MapsPhase.Chosen]),
+        (MapsPhase.Chosen, [MapsPhase.Looking, MapsPhase.Checking, MapsPhase.Choosing, MapsPhase.NotUsable]),
+        (MapsPhase.NotUsable, [MapsPhase.Looking, MapsPhase.Checking, MapsPhase.Choosing, MapsPhase.Chosen]));
+
     public static readonly StateFlow<CopyPhase> Copy = new("copy",
         "Copy Card: copy the factory card and check every file, then check OpenLion can re-create its map " +
         "tables byte for byte. Only Verified lets the wizard go on.",
@@ -30,8 +41,19 @@ public static class Flows
         (CopyPhase.Failed, [CopyPhase.Copying]),
         (CopyPhase.Cancelled, [CopyPhase.Copying]));
 
+    public static readonly StateFlow<CopyPhase> CopyDisc = new("copy disc",
+        "Copy Disc: read every sector of the factory disc (an image goes straight on to Checking), then check that it can be " +
+        "built from. A copy from an earlier run goes straight to Verified, or to Failed if it has gone. Only Verified lets the wizard go on.",
+        CopyPhase.Waiting,
+        (CopyPhase.Waiting, [CopyPhase.Copying, CopyPhase.Verified, CopyPhase.Failed]),
+        (CopyPhase.Copying, [CopyPhase.Checking, CopyPhase.Failed, CopyPhase.Cancelled]),
+        (CopyPhase.Checking, [CopyPhase.Verified, CopyPhase.Failed, CopyPhase.Cancelled]),
+        (CopyPhase.Verified, [CopyPhase.Copying, CopyPhase.Failed]),
+        (CopyPhase.Failed, [CopyPhase.Copying, CopyPhase.Verified]),
+        (CopyPhase.Cancelled, [CopyPhase.Copying, CopyPhase.Verified, CopyPhase.Failed]));
+
     public static readonly StateFlow<BuildPhase> Build = new("build",
-        "Build Maps: run the engine. Entering the step lands on Done (an earlier build still matches), " +
+        "Build Maps, for a card and for a disc: run the engine. Entering the step lands on Done (an earlier build still matches), " +
         "Ready, or Blocked (the copy or the OSM data is missing). Only Done lets the wizard go on.",
         BuildPhase.Ready,
         (BuildPhase.Ready, [BuildPhase.Building, BuildPhase.Done, BuildPhase.Blocked]),
@@ -59,5 +81,16 @@ public static class Flows
         (EjectPhase.Failed, [EjectPhase.Ejecting, EjectPhase.None]),
         (EjectPhase.Ejected, [EjectPhase.None]));
 
-    public static IReadOnlyList<IStateFlow> All => [Activity, Copy, Build, Write, Eject];
+    public static readonly StateFlow<SavePhase> Save = new("save",
+        "Save Disc: save the new disc's image to a file, or burn it to a blank CD and read the CD back (Comparing). The burner is " +
+        "looked at again right before Burning. Opening the page again starts over at Choosing.",
+        SavePhase.Choosing,
+        (SavePhase.Choosing, [SavePhase.Saving, SavePhase.Burning]),
+        (SavePhase.Saving, [SavePhase.Done, SavePhase.Failed]),
+        (SavePhase.Burning, [SavePhase.Comparing, SavePhase.Failed]),
+        (SavePhase.Comparing, [SavePhase.Done, SavePhase.Failed]),
+        (SavePhase.Done, [SavePhase.Choosing]),
+        (SavePhase.Failed, [SavePhase.Choosing]));
+
+    public static IReadOnlyList<IStateFlow> All => [Maps, Activity, Copy, CopyDisc, Build, Write, Eject, Save];
 }

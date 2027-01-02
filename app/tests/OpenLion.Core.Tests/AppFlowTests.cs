@@ -2,6 +2,8 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using OpenLion.Core.Drives;
+using OpenLion.Core.Engine;
 using OpenLion.Core.Flow;
 using OpenLion.ViewModels;
 
@@ -11,7 +13,7 @@ namespace OpenLion.Core.Tests;
 [Collection("state.json")]       // one saved-settings file: classes that use it take turns
 public partial class AppFlowTests
 {
-    static string RepoRoot()
+    internal static string RepoRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
             if (File.Exists(Path.Combine(d.FullName, "docs", "reference", "manifest_sha256.tsv")))
@@ -146,10 +148,68 @@ public partial class AppFlowTests
 
     // ---- the wizard, headless ----
 
+    readonly List<DriveSnapshot> _drives = [];
+
+    static readonly DriveSnapshot FactoryCard = new()
+    {
+        Root = @"E:\",
+        VolumeGuidPath = "card",
+        VolumeSerial = 0xFAC7_0001,
+        FileSystem = "FAT32",
+        IsRemovable = true,
+        HasNavigationFolder = true,
+    };
+
+    Action _slowDrive = () => { };
+
+    readonly List<MapDisc> _discs = [];
+
+    MainViewModel Wizard() => new(() => { _slowDrive(); return [.. _drives]; }, new DiscTools { ReadDiscs = () => [.. _discs] });
+
+    /// <summary>A wizard on the Factory Maps page, once it has found what's in the drives.</summary>
+    async Task<MainViewModel> WizardAtFactoryMaps(params DriveSnapshot[] drives)
+    {
+        _drives.AddRange(drives);
+        var vm = Wizard();
+        vm.Steps.OfType<WelcomeStep>().Single().Accepted = true;
+        vm.NextCommand.Execute(null);
+        await Look(vm);
+        return vm;
+    }
+
+    /// <summary>Looks at the drives, as Factory Maps does every 2 s, or waits for the look that's under way.</summary>
+    static Task Look(MainViewModel vm) => ((FactoryMapsStep)vm.Current).LookAsync();
+
+    static async Task Until(Func<bool> done)
+    {
+        for (var clock = System.Diagnostics.Stopwatch.StartNew(); !done(); await Task.Delay(10))
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20), "it didn't get there in 20 s");
+    }
+
+    /// <summary>A factory card copied in an earlier run.</summary>
+    static void SaveCopy(TempDir t)
+    {
+        t.File("copy/navigation/cdrom.txt", "Volume: CD_TEST");
+        Directory.CreateDirectory(t.Sub("copy", "card_root"));
+        new AppState
+        {
+            Factory = new FactoryCardRecord { Label = "", VolumeSerial = FactoryCard.VolumeSerial, CopyVerified = true },
+            FactoryCopyPath = t.Sub("copy"),
+        }.Save();
+    }
+
+    /// <summary>A step that's checking already doesn't go online when it opens.</summary>
+    static void PretendToCheckOnline(ActivityStep step) =>
+        ((Activity)typeof(ActivityStep).GetProperty("Activity", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(step)!).BeginCheck();
+
+    static IEnumerable<string> Titles(MainViewModel vm) => vm.Steps.Select(s => s.Title);
+    static readonly string[] CardSteps =
+        ["Welcome", "Factory Maps", "Copy Card", "Maps", "Speed Limits", "Road Warnings", "House Numbers", "Voice", "Build Maps", "Write Card"];
+
     [Fact]
     public void WizardStartsAtWelcomeAndWaitsForTheWarning()
     {
-        var vm = new MainViewModel();
+        var vm = Wizard();
         var welcome = Assert.IsType<WelcomeStep>(vm.Current);
         Assert.False(vm.NextCommand.CanExecute(null));
         Assert.False(vm.BackCommand.CanExecute(null));
@@ -158,30 +218,327 @@ public partial class AppFlowTests
         Assert.Equal("", vm.NextHint);
         Assert.True(vm.NextCommand.CanExecute(null));
         vm.NextCommand.Execute(null);
-        Assert.IsType<FactoryCardStep>(vm.Current);
+        Assert.IsType<FactoryMapsStep>(vm.Current);
         Assert.True(vm.HasBack);
-        Assert.Equal(("✓", "Step 1, Welcome, done"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
-        Assert.Equal(("2", "Step 2, Factory Card, current step"), (vm.Steps[1].Marker, vm.Steps[1].Progress));
+        Assert.Equal(("✓", "Welcome, done"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
+        Assert.Equal(("", "Factory Maps, current step"), (vm.Steps[1].Marker, vm.Steps[1].Progress));
         vm.BackCommand.Execute(null);
-        Assert.Equal(("1", "Step 1, Welcome, current step"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
+        Assert.Equal(("", "Welcome, current step"), (vm.Steps[0].Marker, vm.Steps[0].Progress));
+        Assert.Equal(("", "Factory Maps"), (vm.Steps[1].Marker, vm.Steps[1].Progress));
         vm.NextCommand.Execute(null);
-        Assert.Contains("state: wizard Welcome -> Factory Card", File.ReadAllText(AppLog.FilePath));
+        Assert.Contains("state: wizard Welcome -> Factory Maps", File.ReadAllText(AppLog.FilePath));
     }
 
     [Fact]
-    public void StepsAreNumberedInOrderUnderThreeHeadings()
+    public async Task ListHoldsOnlyTheOpeningStepsUntilSomethingIsFound()
     {
-        var steps = new MainViewModel().Steps;
-        Assert.DoesNotContain(steps, s => s.IsFinished);        // no Quit button before the card is written
-        Assert.Equal(Enumerable.Range(1, steps.Count), steps.Select(s => s.Number));
-        Assert.Equal(["Factory Card: Your Factory Card", "Maps: What to Include", "Build Maps: Your New Card"],
-            steps.Where(s => s.HasSection).Select(s => $"{s.Title}: {s.Section}"));
+        var vm = await WizardAtFactoryMaps();
+        Assert.Equal(["Welcome", "Factory Maps"], Titles(vm));
+        // Next stays in sight, greyed out: this isn't the end
+        Assert.Equal((true, false, "Insert your factory card or map disc, or choose a disc image, to continue."), (vm.HasNext, vm.NextCommand.CanExecute(null), vm.NextHint));
     }
 
     [Fact]
-    public void DownloadStepsShowTheirActivityUnderTheNamesTheWindowsBindTo()
+    public async Task CardBringsItsStepsAndTakesThemWithIt()
     {
-        var steps = new MainViewModel().Steps.OfType<ActivityStep>().ToList();
+        var vm = await WizardAtFactoryMaps(FactoryCard);
+        Assert.Equal(CardSteps, Titles(vm));
+        Assert.Equal(["Maps: What to Include", "Build Maps: Your New Card"],
+            vm.Steps.Where(s => s.HasSection).Select(s => $"{s.Title}: {s.Section}"));
+        Assert.DoesNotContain(vm.Steps, s => s.IsFinished);     // no Quit button before the card is written
+        var steps = vm.Steps.Skip(2).ToList();
+        int drawn = 0;
+        vm.PropertyChanged += (_, e) => drawn += e.PropertyName == nameof(vm.Steps) ? 1 : 0;
+
+        _drives.Clear();
+        await Look(vm);
+        Assert.IsType<FactoryMapsStep>(vm.Current);
+        Assert.Equal(1, drawn);
+
+        _drives.Add(FactoryCard);
+        await Look(vm);
+        Assert.Equal(steps, vm.Steps.Skip(2));                  // the same ones, with what was chosen on them
+    }
+
+    [Fact]
+    public async Task NextCopiesTheChosenCard()
+    {
+        var vm = await WizardAtFactoryMaps(FactoryCard);
+        vm.NextCommand.Execute(null);
+        var copy = Assert.IsType<CopyCardStep>(vm.Current);
+        copy.CancelCommand.Execute(null);                       // before it reads anything
+        Assert.Contains($"({FactoryCard.DisplayRoot})", copy.Status);
+        await Until(() => copy.Phase == CopyPhase.Cancelled);
+    }
+
+    [Fact]
+    public async Task ListIsOnlyDrawnAgainWhenItChanges()
+    {
+        var vm = await WizardAtFactoryMaps(FactoryCard);
+        int drawn = 0;
+        vm.PropertyChanged += (_, e) => drawn += e.PropertyName == nameof(vm.Steps) ? 1 : 0;
+        var step = (FactoryMapsStep)vm.Current;
+        step.Candidates.CollectionChanged += (_, _) => step.Selected = step.Candidates.Count == 0 ? null : step.Selected;   // as the window's list does
+        var before = step.Candidates[0];
+        _drives[0] = FactoryCard with { FreeBytes = 1 };     // so the page's own list is made again
+        await Look(vm);
+        Assert.NotSame(before, step.Candidates.Single());
+        Assert.Equal(0, drawn);
+    }
+
+    [Fact]
+    public async Task WithTwoCardsTheListWaitsForAChoice()
+    {
+        var vm = await WizardAtFactoryMaps(FactoryCard, FactoryCard with { VolumeGuidPath = "other" });
+        var step = (FactoryMapsStep)vm.Current;
+        Assert.Equal((2, "Choose your factory maps to continue."), (vm.Steps.Count, vm.NextHint));
+        step.Selected = step.Candidates[1];
+        Assert.Equal(CardSteps, Titles(vm));
+    }
+
+    static readonly string[] DiscSteps = ["Welcome", "Factory Maps", "Copy Disc", "Maps", "House Numbers", "Build Maps", "Save Disc"];
+
+    [Fact]
+    public async Task DiscBringsItsOwnSteps()
+    {
+        _discs.Add(new MapDisc("/Volumes/NAV_DB", 21373, 2012));
+        var vm = await WizardAtFactoryMaps();
+        Assert.Equal(DiscSteps, Titles(vm));
+        Assert.Equal(["Maps: What to Include", "Build Maps: Your New Disc"],
+            vm.Steps.Where(s => s.HasSection).Select(s => $"{s.Title}: {s.Section}"));
+        Assert.Equal((true, true, ""), (vm.HasNext, vm.NextCommand.CanExecute(null), vm.NextHint));
+    }
+
+    [Fact]
+    public async Task ACardPulledOutBesideADiscKeepsItsChoices()
+    {
+        _discs.Add(new MapDisc("/Volumes/NAV_DB", 21373, 2012));
+        var vm = await WizardAtFactoryMaps(FactoryCard);
+        var maps = (FactoryMapsStep)vm.Current;
+        maps.Selected = maps.Candidates.Single(c => c.Kind == MapKind.Card);
+        var steps = vm.Steps.Skip(2).ToList();
+        _drives.Clear();
+        await Look(vm);
+        Assert.Equal(DiscSteps, Titles(vm));                    // the disc is alone now
+        _drives.Add(FactoryCard);
+        await Look(vm);
+        maps.Selected = maps.Candidates.Single(c => c.Kind == MapKind.Card);
+        Assert.Equal(steps, vm.Steps.Skip(2));
+    }
+
+    [Fact]
+    public async Task APageTakenOffTheScreenDoesntTakeTheStepsWithIt()
+    {
+        var vm = await WizardAtFactoryMaps(FactoryCard);
+        var maps = (FactoryMapsStep)vm.Current;
+        vm.BackCommand.Execute(null);
+        maps.Selected = null;                                   // what a window's list can do as it goes
+        Assert.Equal(CardSteps, Titles(vm));
+        Assert.NotNull(maps.Selected);
+    }
+
+    [Fact]
+    public async Task TheOtherKindOfMapsStartsFromScratch()
+    {
+        _discs.Add(new MapDisc("/Volumes/NAV_DB", 21373, 2012));
+        var vm = await WizardAtFactoryMaps();
+        _drives.Add(FactoryCard);
+        await Look(vm);
+        var maps = (FactoryMapsStep)vm.Current;
+        Assert.Equal(2, vm.Steps.Count);                        // both are in, so the owner chooses
+
+        maps.Selected = maps.Candidates.Single(c => c.Kind == MapKind.Disc);
+        Assert.Equal(DiscSteps, Titles(vm));
+        var disc = vm.Steps.Skip(2).ToList();
+        maps.Selected = maps.Candidates.Single(c => c.Kind == MapKind.Card);
+        Assert.Equal(CardSteps, Titles(vm));
+        Assert.Empty(vm.Steps.Skip(2).Intersect(disc));
+        vm.NextCommand.Execute(null);                           // goes on with the card
+        var copy = (CopyCardStep)vm.Current;
+        copy.CancelCommand.Execute(null);
+        await Until(() => !copy.IsWorking);
+        vm.BackCommand.Execute(null);
+        await Look(vm);
+        maps.Selected = maps.Candidates.Single(c => c.Kind == MapKind.Disc);
+        Assert.Equal(DiscSteps, Titles(vm));
+        Assert.Empty(vm.Steps.Skip(2).Intersect(disc));
+        maps.Selected = maps.Candidates.Single(c => c.Kind == MapKind.Card);
+        Assert.Contains(copy, vm.Steps);                        // the card's are kept until the owner goes on with the disc
+    }
+
+    [Fact]
+    public async Task SavedCardCopyIsOfferedAndUsedWithADiscInTheDrive()
+    {
+        using var t = new TempDir();
+        SaveCopy(t);
+        try
+        {
+            _discs.Add(new MapDisc("/Volumes/NAV_DB", 21373, 2012));
+            var vm = await WizardAtFactoryMaps(FactoryCard);
+            var maps = (FactoryMapsStep)vm.Current;
+            maps.Selected = maps.Candidates.Single(c => c.Kind == MapKind.Card);
+            PretendToCheckOnline(vm.Steps.OfType<GetOsmStep>().Single());
+            Assert.True(maps.HasSavedCopy);
+            maps.Selected = maps.Candidates.Single(c => c.Kind == MapKind.Disc);
+            maps.UseSavedCopyCommand.Execute(null);
+            Assert.IsType<GetOsmStep>(vm.Current);
+            Assert.Equal(CardSteps, Titles(vm));
+        }
+        finally
+        {
+            File.Delete(AppPaths.StateFile);
+        }
+    }
+
+    [Fact]
+    public async Task DrivesReadTooLateDontChangeTheListUnderAnotherStep()
+    {
+        var vm = await WizardAtFactoryMaps(FactoryCard);
+        using var answer = new ManualResetEventSlim();
+        _slowDrive = answer.Wait;
+        _drives.Clear();
+        var look = Look(vm);
+        vm.BackCommand.Execute(null);                           // a slow reader: the answer comes after this
+        answer.Set();
+        await look;
+        Assert.Equal(CardSteps, Titles(vm));
+    }
+
+    [Fact]
+    public async Task SavedCopySkipsTheCopyWithNoCardInserted()
+    {
+        using var t = new TempDir();
+        SaveCopy(t);
+        try
+        {
+            var vm = await WizardAtFactoryMaps(FactoryCard);
+            PretendToCheckOnline(vm.Steps.OfType<GetOsmStep>().Single());
+            _drives.Clear();
+            await Look(vm);
+            ((FactoryMapsStep)vm.Current).UseSavedCopyCommand.Execute(null);
+            Assert.IsType<GetOsmStep>(vm.Current);
+            Assert.Equal(CardSteps, Titles(vm));
+            Assert.Equal(["Welcome", "Factory Maps", "Copy Card"], vm.Steps.Where(s => s.IsPassed).Select(s => s.Title));
+            vm.BackCommand.Execute(null);
+            Assert.IsType<CopyCardStep>(vm.Current);
+            vm.BackCommand.Execute(null);
+            await Look(vm);
+            Assert.Equal(["Welcome", "Factory Maps"], Titles(vm));
+            Assert.False(vm.NextCommand.CanExecute(null));
+        }
+        finally
+        {
+            File.Delete(AppPaths.StateFile);
+        }
+    }
+
+    /// <summary>A disc image all the way to the Maps step, then the card's steps, which know nothing of it.</summary>
+    [Fact]
+    public async Task ADiscImageGoesThroughItsOwnSteps()
+    {
+        using var t = new TempDir();
+        var image = t.File("disc.iso", "an image");
+        var checkedDisc = new DiscCheckResult { Ok = true, Number = 11175, Year = 2004, Sha256 = "0123456789", Bytes = 8 };
+        try
+        {
+            var vm = new MainViewModel(() => [.. _drives], new DiscTools
+            {
+                ReadDiscs = () => [],
+                Check = (_, _) => Task.FromResult(checkedDisc),
+                Save = (from, to, _) => { File.Copy(from, to); return Task.FromResult(checkedDisc); },
+            });
+            vm.Steps.OfType<WelcomeStep>().Single().Accepted = true;
+            vm.NextCommand.Execute(null);
+            var maps = (FactoryMapsStep)vm.Current;
+            await Look(vm);
+            Assert.False(maps.HasSavedDisc);
+            await maps.UseImageAsync(image);
+            PretendToCheckOnline(vm.Steps.OfType<GetOsmStep>().Single());
+            PretendToCheckOnline(vm.Steps.OfType<HouseNumbersStep>().Single());
+            vm.NextCommand.Execute(null);
+            var copy = Assert.IsType<CopyDiscStep>(vm.Current);
+            await Until(() => vm.NextCommand.CanExecute(null));
+            vm.NextCommand.Execute(null);
+            var osm = Assert.IsType<GetOsmStep>(vm.Current);
+            Assert.False(osm.HasChoices);
+            Assert.Equal(["Australia"], osm.Rows.Select(r => r.Title));
+
+            vm.BackCommand.Execute(null);
+            vm.BackCommand.Execute(null);
+            await Look(vm);
+            Assert.Equal((true, "VDO Maps disc, 2004 (number 11175), copied and checked."), (maps.HasSavedDisc, maps.SavedDiscText));
+            maps.UseSavedDiscCommand.Execute(null);
+            Assert.Same(osm, vm.Current);
+            Assert.Equal(DiscSteps, Titles(vm));
+            vm.BackCommand.Execute(null);
+            Assert.Equal((CopyPhase.Verified, true), (copy.Phase, vm.NextCommand.CanExecute(null)));
+        }
+        finally
+        {
+            File.Delete(AppPaths.StateFile);
+        }
+    }
+
+    /// <summary>The copy that was chosen stays chosen, whatever disc is in the drive.</summary>
+    [Fact]
+    public async Task UseThisCopyDoesntMeanTheDiscInTheDrive()
+    {
+        using var t = new TempDir();
+        var saved = new DiscCopyRecord(t.File("2004.iso", "saved"), 11175, 2004, "0123", 5);
+        try
+        {
+            new AppState { DiscCopy = saved }.Save();
+            _discs.Add(new MapDisc("/Volumes/NAV_DB", 21373, 2012));
+            var vm = await WizardAtFactoryMaps();
+            var maps = (FactoryMapsStep)vm.Current;
+            Assert.NotNull(maps.Selected);
+            maps.UseSavedDiscCommand.Execute(null);
+            Assert.IsType<GetOsmStep>(vm.Current);
+            vm.BackCommand.Execute(null);
+            var copy = Assert.IsType<CopyDiscStep>(vm.Current);
+            Assert.Equal(CopyPhase.Verified, copy.Phase);
+            Assert.Contains("11175", copy.Detail);
+        }
+        finally
+        {
+            File.Delete(AppPaths.StateFile);
+        }
+    }
+
+    [Fact]
+    public async Task HouseNumbersAndCountriesAreKeptApart()
+    {
+        try
+        {
+            new AppState { HouseNumbers = false, Countries = ["NZ"] }.Save();
+            _discs.Add(new MapDisc("/Volumes/NAV_DB", 21373, 2012));
+            var vm = await WizardAtFactoryMaps(FactoryCard);
+            var maps = (FactoryMapsStep)vm.Current;
+            HouseNumbersStep Numbers(MapKind kind)
+            {
+                maps.Selected = maps.Candidates.Single(c => c.Kind == kind);
+                return vm.Steps.OfType<HouseNumbersStep>().Single();
+            }
+            HouseNumbersStep disc = Numbers(MapKind.Disc), card = Numbers(MapKind.Card);
+            Assert.Equal((true, true), (disc.Wanted, disc.AustraliaOnCard));
+            Assert.Equal((false, false), (card.Wanted, card.AustraliaOnCard));
+            PretendToCheckOnline(disc);
+            disc.Wanted = false;
+            Assert.Equal((false, false), (AppState.Load().DiscHouseNumbers, AppState.Load().HouseNumbers));
+            disc.Wanted = true;
+            Assert.Equal((true, false), (AppState.Load().DiscHouseNumbers, AppState.Load().HouseNumbers));
+            Assert.Equal(["NZ"], AppState.Load().Countries);
+        }
+        finally
+        {
+            File.Delete(AppPaths.StateFile);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadStepsShowTheirActivityUnderTheNamesTheWindowsBindTo()
+    {
+        var steps = (await WizardAtFactoryMaps(FactoryCard)).Steps.OfType<ActivityStep>().ToList();
         Assert.Equal(["GetOsmStep", "SpeedDataStep", "HouseNumbersStep", "VoiceStep"], steps.Select(s => s.GetType().Name));
         foreach (var s in steps)
             Assert.Equal((false, true, "", false, false), (s.IsBusy, s.IsIdle, s.Error, s.HasNotice, s.IsWorking));

@@ -71,7 +71,7 @@ public sealed class SpeedZoneRow : ObservableObject
     public string Note => Source.Blurb;
 }
 
-/// <summary>Step 5: optional government speed limit data, per Australian state and for New Zealand,
+/// <summary>Optional government speed limit data, per Australian state and for New Zealand,
 /// for roads OpenStreetMap has no limit for. Only the sources for the countries on the card are
 /// shown: the Australian states with an Australian map, New Zealand with a New Zealand map.</summary>
 public sealed class SpeedDataStep : ActivityStep

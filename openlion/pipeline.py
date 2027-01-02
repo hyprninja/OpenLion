@@ -162,14 +162,14 @@ def run(pbf, db, out, bbox=None, lookups=(), stage=None, memory_mode=None, speed
 # gained `town` in 1.5 without a bump, so 1.4 crashed on 1.5/1.6 caches). An installed
 # engine also keys the cache on its release (make_card.reset_cache), so a missed bump
 # only bites developer runs.
-READS = ("roads5", "boundaries4", "places3", "fea2", "pois3", "cams1", "addr1", "alerts2")
+READS = ("roads6", "boundaries4", "places3", "fea2", "pois3", "cams1", "addr1", "alerts2")
 GNAF = "gnaf1"                       # the G-NAF read (Australia only), when asked for
-CACHES = READS + ("overview4", GNAF)  # overview4: written alongside roads5
+CACHES = READS + ("overview4", GNAF)  # overview4: written alongside roads6
 
 
 def _read(name, code, path, region, node_index):
     cn = countries.BY_CODE[code]
-    if name == "roads5":
+    if name == "roads6":
         # only what lies on the map (the AU extract has Heard Island, NZ's the Chathams)
         return road_choice.finish(osm_import.read(path, region, node_index=node_index))
     if name == "boundaries4":
@@ -206,7 +206,7 @@ def _read_job(job):
     name, code, path, region, cache, node_index = job
     t = time.time()
     res = cached(cache, lambda: _read(name, code, path, region, node_index))
-    if name == "roads5":     # the background map's share, so it needn't load every road
+    if name == "roads6":     # the background map's share, so it needn't load every road
         cached(_overview_cache(cache), lambda: _road_lines(res, with_ids=True))
     res = None
     gc.collect()
@@ -342,14 +342,14 @@ def _road_lines(c, with_ids=False):
 
 
 def _overview_cache(roads_cache):
-    return roads_cache.replace("roads5_", "overview4_")
+    return roads_cache.replace("roads6_", "overview4_")
 
 
 def _roads_stage(ctx, stage, q):
     """Road network -> names and search tables, seginfo, routing layers mp0, mg1-4."""
     stage("roads")
     ctx.write("auz.tmc", traffic.clear(ctx.raw("auz.tmc")))
-    c = osm_import.merge([(cn.catalog, col) for cn, col in ctx.per_country("roads5")])
+    c = osm_import.merge([(cn.catalog, col) for cn, col in ctx.per_country("roads6")])
     log(f"roads: {len(c.ways):,} ways, {len(c.restrictions):,} restriction relations")
     fill = None
     if ctx.speed_zones:
@@ -527,8 +527,8 @@ def _fea_stage(ctx, stage, q):
     stage("fea_read")
     road_lines, seen = [], set()
     for cn, _ in ctx.countries():      # catalog order, first extract wins: as osm_import.merge
-        oc = _overview_cache(ctx.cache("roads5", cn))
-        roads_cache = ctx.cache("roads5", cn)
+        oc = _overview_cache(ctx.cache("roads6", cn))
+        roads_cache = ctx.cache("roads6", cn)
         lines = cached(oc, lambda p=roads_cache: _road_lines(load_cache(p), with_ids=True))
         for item in lines:
             if item[0] not in seen:
@@ -605,7 +605,7 @@ def _run(pbf, db, out, bbox, lookups, stage, region, plan, speed_zones=(), gov_c
     if jobs:
         import concurrent.futures as cf
         # biggest first: Australia before New Zealand, roads and background before the rest
-        jobs.sort(key=lambda j: (j[1] != "AU", j[0] not in ("roads5", "fea2")))
+        jobs.sort(key=lambda j: (j[1] != "AU", j[0] not in ("roads6", "fea2")))
         n = min(plan.read_workers, len(jobs))
         log(f"reading OSM: {len(jobs)} reads, {n} at a time")
         try:

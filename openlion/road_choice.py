@@ -32,7 +32,9 @@ def finish(c, own_network=OWN_NETWORK):
     """Settle the ferries, lanes, unnamed roads and tolls of a read; c.ways is then the map's roads."""
     c.ways += _landed(c.ferries, c.ways)
     junctions = osm_import.junction_nodes(c.ways + c.lanes)
-    c.ways += _needed(c.lanes, c.ways, junctions, own_network)
+    needed = _needed(c.lanes, c.ways, junctions, own_network)
+    c.ways += needed
+    c.spare_lanes.update(way_id for way_id, _, _ in needed)
     c.ways = _without_loose_unnamed(c.ways, junctions)
     _forget_park_fees(c.ways)
     c.ferries, c.lanes = [], []

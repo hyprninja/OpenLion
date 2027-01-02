@@ -50,6 +50,13 @@ public static class AppPaths
     /// <summary>The finished navigation/ folder that gets written to the new card.</summary>
     public static string BuildOutput => Path.Combine(Root, "build", "navigation");
 
+    /// <summary>Checked copies of factory map discs, as plain ISOs.</summary>
+    public static string DiscsFolder => Path.Combine(Root, "discs");
+    /// <summary>The map disc build's own working folder.</summary>
+    public static string DiscBuildWorkFolder => Path.Combine(Root, "disc-build", "work");
+    /// <summary>The finished image of the new map disc.</summary>
+    public static string DiscBuildOutput => Path.Combine(Root, "disc-build", "new-disc.iso");
+
     /// <summary>Folder for the PC copy of one factory card, named by label and volume serial.</summary>
     public static string CardCopyFolder(DriveSnapshot card)
     {
@@ -64,8 +71,10 @@ public static class AppPaths
 /// (see <see cref="OsmKey"/>).</param>
 /// <param name="FailedDownloads">Official lists the build couldn't download, and what it used instead.</param>
 /// <param name="BuiltBy">The OpenLion version that built it; null for 1.7.0 and earlier.</param>
+/// <param name="FilesAdded">When the files it was built from were added (see <see cref="AddedKey"/>); null if it wasn't kept.</param>
 public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial, string OsmFileName, DateOnly? OsmDate,
-    int Files, long Bytes, DateTime BuiltUtc, bool Partial, string? FailedDownloads = null, string? BuiltBy = null)
+    int Files, long Bytes, DateTime BuiltUtc, bool Partial, string? FailedDownloads = null, string? BuiltBy = null,
+    string? FilesAdded = null)
 {
     /// <summary>What a build is keyed on: the extracts' file names in country order. One
     /// Australian extract gives its plain file name, as OpenLion 1.0 stored it.</summary>
@@ -96,12 +105,43 @@ public sealed record BuildRecord(string NavigationPath, uint FactoryVolumeSerial
         return key;
     }
 
+    /// <summary>When each download or file of the owner's own was added. A newer file can have the same name as the one
+    /// it replaced, so the names in the key aren't enough.</summary>
+    public static string AddedKey(IEnumerable<OsmExtract> extracts, IEnumerable<Speed.SpeedZoneData> speedZones, Addresses.GnafData? gnaf) =>
+        string.Join("|", [.. extracts.Select(e => $"osm:{e.AddedUtc:O}"),
+            .. speedZones.OrderBy(d => d.Code, StringComparer.Ordinal).Select(d => $"{d.Code}:{d.AddedUtc:O}"),
+            .. gnaf is null ? Array.Empty<string>() : [$"gnaf:{gnaf.AddedUtc:O}"]]);
+
     /// <summary>Still usable: the folder exists and it was built by this version of OpenLion
     /// from this card and extract. Another version may make different maps from the same data.</summary>
-    public bool Matches(FactoryCardRecord? factory, string? osmFileName) =>
+    /// <param name="filesAdded"><see cref="AddedKey"/> of the files there are now.</param>
+    public bool Matches(FactoryCardRecord? factory, string? osmFileName, string? filesAdded = null) =>
+        (FilesAdded is null || filesAdded is null || FilesAdded == filesAdded) &&
         factory is not null && factory.VolumeSerial == FactoryVolumeSerial &&
         string.Equals(osmFileName, OsmFileName, StringComparison.OrdinalIgnoreCase) &&
         BuiltBy == Reports.ErrorReport.AppVersion && Directory.Exists(NavigationPath);
+}
+
+/// <summary>OpenLion's checked copy of a factory map disc.</summary>
+/// <param name="Year">The year its map was made.</param>
+/// <param name="Warning">For the owner of a version of the disc we haven't seen before, or "".</param>
+public sealed record DiscCopyRecord(string Path, int Number, int? Year, string Sha256, long Bytes, string Warning = "")
+{
+    public bool IsThere => File.Exists(Path) && new FileInfo(Path).Length == Bytes;
+    /// <summary>"VDO Maps disc, 2012 (number 21373)".</summary>
+    public string Describe() => $"VDO Maps disc{(Year is { } y ? $", {y}" : "")} (number {Number})";
+}
+
+/// <summary>A finished map disc image: which factory disc and downloads it came from.</summary>
+/// <param name="Sources">The downloads it was built from.</param>
+/// <param name="States">Set for a test build of these states only.</param>
+public sealed record DiscBuildRecord(string Path, string FactorySha256, string Sources, DateOnly? OsmDate, string Sha256, long Bytes,
+    int Roads, int HouseNumbers, int Places, DateTime BuiltUtc, string? States, string BuiltBy)
+{
+    /// <summary>Still usable: it's all there, and this version of OpenLion built it from this disc and these downloads.</summary>
+    public bool Matches(DiscCopyRecord? factory, string? sources) =>
+        factory is not null && factory.Sha256 == FactorySha256 && sources == Sources && BuiltBy == Reports.ErrorReport.AppVersion &&
+        File.Exists(Path) && new FileInfo(Path).Length == Bytes;
 }
 
 /// <summary>Remembered between runs: the factory card that was copied and the cards OpenLion wrote.</summary>
@@ -150,6 +190,16 @@ public sealed class AppState
     public string? VoicePack { get; set; }
     /// <summary>Repair the map program of a card it's offered for (Cards.MapProgramRepair); off by default.</summary>
     public bool RepairMapProgram { get; set; }
+
+    /// <summary>The factory map disc copied in an earlier run.</summary>
+    public DiscCopyRecord? DiscCopy { get; set; }
+    /// <summary>The last finished map disc image, if any.</summary>
+    public DiscBuildRecord? DiscBuild { get; set; }
+    /// <summary>Add house numbers from G-NAF to a map disc; null means yes, the default.</summary>
+    public bool? DiscHouseNumbers { get; set; }
+
+    /// <summary>The copy made in an earlier run, if it's still there.</summary>
+    public DiscCopyRecord? UsableDiscCopy() => DiscCopy is { IsThere: true } copy ? copy : null;
 
     static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 

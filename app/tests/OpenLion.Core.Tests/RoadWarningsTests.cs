@@ -1,8 +1,10 @@
 using System.Text.Json;
+using OpenLion.Core.Addresses;
 using OpenLion.Core.Drives;
 using OpenLion.Core.Engine;
 using OpenLion.Core.Osm;
 using OpenLion.Core.Reports;
+using OpenLion.Core.Speed;
 using OpenLion.ViewModels;
 
 namespace OpenLion.Core.Tests;
@@ -127,6 +129,51 @@ public sealed class RoadWarningsTests : IDisposable
         Assert.Equal(BuildPhase.Ready, build.Phase);
         Assert.False(build.CanGoNext);      // so it can't be written
         Assert.Null(session.Build);
+    }
+
+    /// <summary>"Use My Own File" twice, with a newer file of the same name: Geofabrik's newest is always "-latest".</summary>
+    [Fact]
+    public void AReplacedFileWithTheSameNameNeedsANewBuild()
+    {
+        var gnaf = new GnafData("C:/gnaf/g.zip", "g.zip", "", 1, null, DateTime.UtcNow);
+        var vic = new SpeedZoneData("VIC", "C:/speed/vic.json", "vic.json", "", "vic.geojson", 1, null, DateTime.UtcNow);
+        var session = new Session(() => []) { Osm = [Extract], Gnaf = gnaf, SpeedZones = [vic] };
+        session.State.FactoryCopyPath = _t.Sub("copy");
+        session.State.Factory = new FactoryCardRecord { Label = "", VolumeSerial = FactorySerial, CopyVerified = true };
+        session.UseSavedFactoryCopy();
+        session.State.Build = new BuildRecord(_t.Sub("build"), FactorySerial, session.BuildKey()!, null, 1, 1, DateTime.UtcNow, false,
+            BuiltBy: ErrorReport.AppVersion, FilesAdded: session.FilesAdded());
+        var build = new BuildMapsStep(session);
+        BuildPhase Phase() { build.OnEnter(); return build.Phase; }
+        Assert.Equal(BuildPhase.Done, Phase());
+
+        var later = DateTime.UtcNow.AddDays(1);
+        session.Osm = [Extract with { AddedUtc = later }];
+        Assert.Equal(BuildPhase.Ready, Phase());
+        Assert.False(build.CanGoNext);      // so the old maps can't be written
+        session.Osm = [Extract];
+        session.Gnaf = gnaf with { AddedUtc = later };
+        Assert.Equal(BuildPhase.Ready, Phase());
+        session.Gnaf = gnaf;
+        session.SpeedZones = [vic with { AddedUtc = later }];
+        Assert.Equal(BuildPhase.Ready, Phase());
+        session.SpeedZones = [vic];
+        Assert.Equal(BuildPhase.Done, Phase());
+
+        // the same after a restart, and as a version that didn't keep the times saved it
+        session.State.Save();
+        try
+        {
+            var saved = AppState.Load().Build!;
+            Assert.Equal(session.FilesAdded(), saved.FilesAdded);
+            session.State.Build = saved with { FilesAdded = null };
+            session.Osm = [Extract with { AddedUtc = later }];
+            Assert.Equal(BuildPhase.Done, Phase());
+        }
+        finally
+        {
+            File.Delete(AppPaths.StateFile);
+        }
     }
 
     [Fact]

@@ -13,13 +13,13 @@ public enum WriteStepPhase { Choosing, Writing, Done, Failed }
 /// <summary>Ejecting the card just written, on macOS (see <see cref="Flows.Eject"/>).</summary>
 public enum EjectPhase { None, Ready, Ejecting, Ejected, Failed }
 
-/// <summary>Step 6: write the built maps to a blank card. Every drive is shown with CardGuard's
+/// <summary>Write the built maps to a blank card. Every drive is shown with CardGuard's
 /// verdict; the user picks an allowed one and types its drive letter to confirm. The guard runs
 /// again on a fresh drive list right before writing.</summary>
 public sealed class WriteCardStep : StepViewModel
 {
     readonly Session _session;
-    readonly DrivePoller _poller;
+    readonly DrivePoller<List<DriveSnapshot>> _poller;
     CancellationTokenSource? _cts;
     TargetCandidate? _selected;
     readonly StateMachine<WriteStepPhase> _flow = new(Flows.Write);
@@ -30,7 +30,7 @@ public sealed class WriteCardStep : StepViewModel
     public WriteCardStep(Session session) : base("Write Card")
     {
         _session = session;
-        _poller = new DrivePoller(session.ReadDrives);
+        _poller = new DrivePoller<List<DriveSnapshot>>(session.ReadDrives);
         _poller.Updated += Refresh;
         WriteCommand = new RelayCommand(() => _ = WriteAsync(), () => CanWrite);
         CancelCommand = new RelayCommand(() => _cts?.Cancel(), () => IsBusy);
@@ -106,7 +106,7 @@ public sealed class WriteCardStep : StepViewModel
     public string OldCopyText =>
         "Your copy of the factory card was made with an older version of OpenLion, which only kept its " +
         "navigation folder. The car also needs the card's other folders (such as config), so please go back to " +
-        "Factory Card and copy it again. You won't need to build the maps again.";
+        "Factory Maps and copy it again. You won't need to build the maps again.";
 
     bool CanWrite => IsChoosing && HasBuild && !OldCopy && Selected is { Allowed: true } s &&
                      string.Equals(ConfirmLetter.Trim().TrimEnd(':'), s.Letter, StringComparison.OrdinalIgnoreCase);

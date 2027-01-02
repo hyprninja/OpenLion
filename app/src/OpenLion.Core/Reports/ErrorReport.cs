@@ -31,7 +31,8 @@ public sealed record ReportInput
 /// </summary>
 public static partial class ErrorReport
 {
-    public const string IssueUrl = "https://github.com/hyprninja/OpenLion/issues/new?template=card_report.yml";
+    public const string IssuesUrl = "https://github.com/hyprninja/OpenLion/issues";
+    public const string IssueUrl = IssuesUrl + "/new?template=card_report.yml";
 
     /// <summary>Small text files describing the card's version and layout. Nothing else from the
     /// card goes into a report.</summary>
@@ -47,7 +48,7 @@ public static partial class ErrorReport
     public static string AppVersion =>
         typeof(ErrorReport).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "dev";
 
-    public static string DefaultFolder => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    public static string DefaultFolder { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
     /// <returns>Path of the written zip.</returns>
     public static string Write(ReportInput input, string? folder = null)
@@ -164,12 +165,12 @@ public static partial class ErrorReport
         sb.AppendLine("OpenLion error report");
         sb.AppendLine("=====================");
         sb.AppendLine();
-        sb.AppendLine("This report helps the OpenLion developers make OpenLion work with your card.");
+        sb.AppendLine("This report helps the OpenLion developers make OpenLion work with your card or disc.");
         sb.AppendLine("Attach it to a new issue at:");
         sb.AppendLine("  " + IssueUrl);
         sb.AppendLine();
         sb.AppendLine("GitHub issues are public. This zip contains NO map data, images, voices or");
-        sb.AppendLine($"programs from your card. Your {Os.Name} user folder is replaced by %USERPROFILE%, and a name");
+        sb.AppendLine($"programs from your card or disc. Your {Os.Name} user folder is replaced by %USERPROFILE%, and a name");
         sb.AppendLine("you gave the card yourself by %CARD%.");
         sb.AppendLine("It contains only:");
         sb.AppendLine();
@@ -188,6 +189,28 @@ public static partial class ErrorReport
 
     [GeneratedRegex(@"^CD_[0-9]{1,6}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex FactoryLabelPattern();
+
+    /// <summary>Takes out a file of the owner's own, and whatever else is named in its folder: people name files and folders
+    /// after themselves. So do the files that belong to it, as a .bin does to its .cue.</summary>
+    public static string WithoutFile(string text, string path, string instead = "%FILE%")
+    {
+        const string wordBefore = @"(?<![\p{L}\p{N}_])";
+        string file = Path.GetFileName(path), name = Path.GetFileNameWithoutExtension(path);
+        text = Regex.Replace(text, wordBefore + Regex.Escape(file), instead, RegexOptions.IgnoreCase);
+        if (name.Length > 0)
+            text = Regex.Replace(text, wordBefore + Regex.Escape(name) + @"(?=\.)", instead, RegexOptions.IgnoreCase);
+        if (Path.GetDirectoryName(path) is { Length: > 1 } folder)
+        {
+            folder = folder.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            foreach (var spelling in new[] { folder, folder.Replace("\\", "\\\\"), folder.Replace('\\', '/') }.Distinct())
+            {
+                text = text.Replace(spelling + instead, instead, StringComparison.OrdinalIgnoreCase);
+                // another file's name could have anything in it, so it all goes, to the quote it ends with or the end of the line
+                text = Regex.Replace(text, Regex.Escape(spelling) + @"(?:[^'""\r\n]|'(?=\p{L}))*", instead, RegexOptions.IgnoreCase);
+            }
+        }
+        return text;
+    }
 
     /// <summary>Replaces the user's profile folder, user name and own card names in text that leaves the PC.</summary>
     public static string Sanitize(string text, DriveSnapshot? drive = null)

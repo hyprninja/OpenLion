@@ -6,6 +6,7 @@ a median, is a record in the turn list, stored from its first road and, backward
 """
 import collections
 import itertools
+import re
 
 from .graph import shared
 from .mapwrite import TURN_RES_MAX_ARMS
@@ -13,6 +14,8 @@ from .mapwrite import TURN_RES_MAX_ARMS
 CARS = {"motorcar", "motor_vehicle", "vehicle"}
 # older ways to give a ban's hours; the newer one is "no_left_turn @ (07:00-09:00)"
 HOURS = ("hour_on", "hour_off", "day_on", "day_off", "opening_hours", "restriction_hours")
+CONDITION = re.compile(r"([^@()]*)@\s*(\([^)]*\)|[^;]*)")       # "no_left_turn @ (Mo-Fr 07:00-09:00; PH off)"
+TIME = re.compile(r"\d:\d\d|\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH|sunrise|sunset)\b")      # and not (length>12.5)
 
 
 def read(tags, members):
@@ -20,15 +23,22 @@ def read(tags, members):
     ids. members: [(role, "n" / "w" / "r", id)]. Nothing comes of a ban that holds at certain
     hours only or that cars are exempt from: the map can't say so, and would ban the turn always."""
     kind = tags.get("restriction:motorcar") or tags.get("restriction") or ""
-    lifted = any(tags.get(k + ":conditional", "").startswith("none") for k in ("restriction", "restriction:motorcar"))
+    part_time = any(_at_certain_hours(tags, k) & {"none", kind} for k in ("restriction", "restriction:motorcar"))
+    part_time |= bool(_at_certain_hours(tags, "except") & (CARS | {"yes"}))
     exempt = tags.get("except", "").replace(",", ";").replace(" ", "").split(";")
     if (tags.get("type") != "restriction" or not kind.startswith(("no_", "only_")) or "@" in kind
-            or CARS.intersection(exempt) or lifted or any(k in tags for k in HOURS)):
+            or CARS.intersection(exempt) or part_time or any(k in tags for k in HOURS)):
         return []
     ways = lambda role: [i for r, t, i in members if (r, t) == (role, "w")]     # noqa: E731
     nodes = [i for r, t, i in members if (r, t) == ("via", "n")]
     via = nodes[0] if len(nodes) == 1 else tuple(ways("via"))
     return [(kind, frm, via, to) for frm, to in itertools.product(ways("from"), ways("to"))] if via else []
+
+
+def _at_certain_hours(tags, key):
+    """What the tag says for certain hours only: {"bus", "motorcar"} of "bus;motorcar @ (Sa,Su)"."""
+    return {word for words, when in CONDITION.findall(tags.get(key + ":conditional", "")) if TIME.search(when)
+            for word in re.split(r"[;,\s]+", words)}
 
 
 def ways_named(bans):

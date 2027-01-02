@@ -18,16 +18,17 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (DataContext is MainViewModel { Current.IsWorking: true })
+        if (DataContext is MainViewModel { Current: { IsWorking: true } step })
         {
             var r = MessageBox.Show(this,
-                "OpenLion is still working. If you close it now, this step stops and has to start again next time.\n\nClose anyway?",
+                $"OpenLion is still working. {step.CloseWarning}\n\nClose anyway?",
                 "OpenLion", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
             if (r != MessageBoxResult.Yes)
             {
                 e.Cancel = true;
                 return;
             }
+            step.OnClosing();
         }
         base.OnClosing(e);
     }

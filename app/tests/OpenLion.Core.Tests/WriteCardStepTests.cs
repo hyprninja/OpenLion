@@ -187,7 +187,7 @@ public sealed class WriteCardStepTests : IDisposable
     public async Task ADriveListErrorDoesNotStopTheNextLook()
     {
         int calls = 0, updates = 0;
-        var poller = new DrivePoller(() => ++calls == 1 ? throw new InvalidOperationException("reader hiccup") : []);
+        var poller = new DrivePoller<List<DriveSnapshot>>(() => ++calls == 1 ? throw new InvalidOperationException("reader hiccup") : []);
         poller.Updated += _ => updates++;
         poller.Start();
         await Until(() => calls == 1);

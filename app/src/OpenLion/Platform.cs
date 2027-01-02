@@ -41,6 +41,13 @@ public static class Platform
         return Task.FromResult(dlg.ShowDialog() == true ? dlg.FileName : null);
     }
 
+    /// <returns>Where to save, or null. The dialog has asked before a file is replaced.</returns>
+    public static Task<string?> SaveFileAsync(string title, string name, string filter)
+    {
+        var dlg = new SaveFileDialog { Title = title, FileName = name, Filter = filter };
+        return Task.FromResult(dlg.ShowDialog() == true ? dlg.FileName : null);
+    }
+
     /// <summary>The sample bundled with the app for a voice pack, or null.</summary>
     public static Stream? OpenVoiceSample(string packId) =>
         Application.GetResourceStream(new Uri($"pack://application:,,,/Assets/Voices/{packId}-sample.wav"))?.Stream;
@@ -58,6 +65,9 @@ public static class Platform
 
     /// <summary>Gets the factory card ready to be copied. Nothing to do on Windows.</summary>
     public static DriveSnapshot PrepareFactoryCard(DriveSnapshot card) => card;
+
+    /// <summary>OpenLion can't burn CDs on Windows yet: it only saves the image.</summary>
+    public static Core.Discs.IDiscBurner? Burner => null;
 
     /// <summary>Whether the app can eject a card itself. On Windows the user ejects it in File Explorer.</summary>
     public static bool CanEject => false;

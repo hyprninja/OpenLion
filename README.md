@@ -73,7 +73,7 @@ Same area, same car, same 500 m scale. The original disc has open land south of 
 
 - **Working in the car so far:** maps in Melbourne, Hobart, Sydney and Perth, from single streets out to the whole country, and planning long routes, such as 550 km to Mildura.
 - **Still being tested:** house numbers, a full drive with voice guidance, and the other editions of the map CD.
-- **How it will work:** you give OpenLion your original map CD, or an image of it. It builds a new disc from OpenStreetMap, then burns it to a CD or saves it as an image. The original disc isn't changed.
+- **How it will work:** you give OpenLion your original map CD, or an image of it. It builds a new disc from OpenStreetMap, then burns it to a CD or saves it as an image.
 
 It isn't in the app yet, and there's no release date. Australia comes first, with New Zealand planned for later. This work wouldn't exist without the people in [Thanks](#thanks).
 
@@ -256,6 +256,7 @@ The reports in [`docs/`](docs) describe the format and each part of the build in
 | Route numbers, second names, border streets and spellings in the address search | [46](docs/46_search_and_names.md) |
 | Junction, ramp and town marks, exit signs, streets of places and airports | [47](docs/47_guidance_and_places.md) |
 | The app's state machines: every step's states and moves, as logged in `app.log` | [28](docs/28_app_states.md) |
+| VY/VZ map disc (CARiN, VDO Dayton PC5400): format, and an experimental command-line rebuild that isn't in the app yet; the first disc to load and draw its new map in a car did so on 30 December 2026 | [29](docs/vz/29_vz_map_disc.md); banned turns, house numbers and brands [35](docs/vz/35_turns_numbers_brands.md); run through the unit's own code [36](docs/vz/36_the_units_own_code.md); the disc's ID, C-IQ codes and what the unit remembers [37](docs/vz/37_a_disc_needs_its_own_id.md); what other CARiN projects learned [38](docs/vz/38_what_other_projects_learned.md); the PC5400's own firmware and four genuine discs [39](docs/vz/39_pc5400_firmware_and_four_discs.md); one disc for each year [40](docs/vz/40_one_disc_for_each_year.md); what reading the firmware turned up [41](docs/vz/41_reading_the_firmware_for_what_is_left.md); every difference from the original disc [42](docs/vz/42_every_difference_from_the_original.md); what the disc's signature covers [43](docs/vz/43_what_the_discs_signature_covers.md); keeping New Zealand on the 2012 disc [44](docs/vz/44_keeping_new_zealand.md) |
 
 Not done yet: making the `.fea` smaller, and the other road-sense alerts (blackspots, "check speed").
 

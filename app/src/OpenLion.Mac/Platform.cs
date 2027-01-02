@@ -62,6 +62,20 @@ public static class Platform
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
+    /// <returns>Where to save, or null. The dialog has asked before a file is replaced.</returns>
+    public static async Task<string?> SaveFileAsync(string title, string name, string filter)
+    {
+        if (Window is not { } window)
+            return null;
+        var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = title,
+            SuggestedFileName = name,
+            FileTypeChoices = FileTypes(filter),
+        });
+        return file?.TryGetLocalPath();
+    }
+
     /// <summary>A Windows-style filter ("Name (*.zip)|*.zip|All files|*.*") as macOS file types.</summary>
     internal static List<FilePickerFileType> FileTypes(string filter)
     {
@@ -134,6 +148,8 @@ public static class Platform
             return MacCards.Find(card.DeviceNode, card.VolumeSerial) ?? card;
         }
     }
+
+    public static Core.Discs.IDiscBurner? Burner { get; } = new Core.Discs.MacDiscBurner();
 
     /// <summary>Whether the app can eject a card itself (it can on macOS).</summary>
     public static bool CanEject => true;

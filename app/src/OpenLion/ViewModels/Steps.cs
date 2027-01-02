@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.IO;
 using OpenLion.Core;
 using OpenLion.Core.Cards;
@@ -6,19 +5,15 @@ using OpenLion.Core.Drives;
 
 namespace OpenLion.ViewModels;
 
-/// <summary>State shared between wizard steps.</summary>
-public sealed class Session
+/// <summary>What the steps that choose and download maps share, for a card and for a disc.</summary>
+public abstract class MapSession(AppState state)
 {
-    public AppState State { get; } = AppState.Load();
-    public DriveSnapshot? FactoryDrive { get; set; }
-    public NavigationCard? FactoryCard { get; set; }
+    public AppState State { get; } = state;
 
-    /// <summary>Set by the copy step once every file is hash-verified and the map format check passed.
-    /// Starts as the card verified in an earlier run, if any.</summary>
-    public FactoryCardRecord? FactoryRecord { get; set; }
-    public CopyResult? FactoryCopy { get; set; }
+    /// <summary>The countries to choose from on the Maps step; more than one way is offered as a list.</summary>
+    public abstract IReadOnlyList<CountryChoice> CountryChoices { get; }
 
-    /// <summary>The countries to put on the card (chosen on the Maps step).</summary>
+    /// <summary>The countries to put on the card or disc (chosen on the Maps step).</summary>
     public IReadOnlyList<OpenLion.Core.Osm.MapCountry> Countries { get; set; } = [OpenLion.Core.Osm.MapCountry.Australia];
 
     /// <summary>One OSM extract per country in <see cref="Countries"/>, in the same order (set by the
@@ -29,13 +24,42 @@ public sealed class Session
     public string DescribeOsm() => string.Join(" and ", Countries.Zip(Osm ?? [], (c, e) =>
         e.DataDate is { } d ? $"{c.Title} ({d:d MMMM yyyy})" : c.Title));
 
+    /// <summary>The House Numbers tick box, as saved.</summary>
+    public abstract bool WantsHouseNumbers { get; set; }
+
+    /// <summary>The G-NAF release to add house numbers from (set by the House Numbers step; null when
+    /// not wanted, or when Australia isn't included).</summary>
+    public OpenLion.Core.Addresses.GnafData? Gnaf { get; set; }
+
+    /// <summary>"G-NAF August 2026", or "" when not used.</summary>
+    public string DescribeGnaf() => Gnaf is null ? "" :
+        OpenLion.Core.Addresses.GnafDownloader.Describe(Gnaf.FileName);
+}
+
+/// <summary>State shared between the steps for a factory card.</summary>
+public sealed class Session : MapSession
+{
+    public override IReadOnlyList<CountryChoice> CountryChoices { get; } =
+    [
+        new("Australia", "About 1 GB to download", [OpenLion.Core.Osm.MapCountry.Australia]),
+        new("New Zealand", "About 400 MB to download", [OpenLion.Core.Osm.MapCountry.NewZealand]),
+        new("Australia and New Zealand", "Both, like the factory card. About 1.4 GB to download",
+            [OpenLion.Core.Osm.MapCountry.Australia, OpenLion.Core.Osm.MapCountry.NewZealand]),
+    ];
+
+    public override bool WantsHouseNumbers { get => State.HouseNumbers ?? true; set => State.HouseNumbers = value; }
+
+    public DriveSnapshot? FactoryDrive { get; set; }
+    public NavigationCard? FactoryCard { get; set; }
+
+    /// <summary>Set by the copy step once every file is hash-verified and the map format check passed.
+    /// Starts as the card verified in an earlier run, if any.</summary>
+    public FactoryCardRecord? FactoryRecord { get; set; }
+    public CopyResult? FactoryCopy { get; set; }
+
     /// <summary>Prepared speed zone data to add (set by the Speed Limits step; empty when none is chosen,
     /// or when Australia isn't on the card).</summary>
     public IReadOnlyList<OpenLion.Core.Speed.SpeedZoneData> SpeedZones { get; set; } = [];
-
-    /// <summary>The G-NAF release to add house numbers from (set by the House Numbers step; null when
-    /// not wanted, or when Australia isn't on the card).</summary>
-    public OpenLion.Core.Addresses.GnafData? Gnaf { get; set; }
 
     /// <summary>The voice pack to install and its zip (set by the Voice step; null keeps the factory voice).</summary>
     public (OpenLion.Core.Voices.VoicePack Pack, string Path)? Voice { get; set; }
@@ -60,9 +84,8 @@ public sealed class Session
         ? BuildRecord.Key(osm, SpeedZones, Gnaf, Voice?.Pack.Id, RepairMapProgram, SpeedCameras, RoadAlerts)
         : null;
 
-    /// <summary>"G-NAF August 2026", or "" when not used.</summary>
-    public string DescribeGnaf() => Gnaf is null ? "" :
-        OpenLion.Core.Addresses.GnafDownloader.Describe(Gnaf.FileName);
+    /// <summary>When the files a build uses were added (<see cref="BuildRecord.AddedKey"/>).</summary>
+    public string? FilesAdded() => Osm is { } osm ? BuildRecord.AddedKey(osm, SpeedZones, Gnaf) : null;
 
     /// <summary>The finished map build to write (set by the Build Maps step).</summary>
     public BuildRecord? Build { get; set; }
@@ -70,7 +93,7 @@ public sealed class Session
     /// <summary>Reads the drives connected right now.</summary>
     public Func<List<DriveSnapshot>> ReadDrives { get; }
 
-    public Session(Func<List<DriveSnapshot>>? readDrives = null)
+    public Session(Func<List<DriveSnapshot>>? readDrives = null, AppState? state = null) : base(state ?? AppState.Load())
     {
         ReadDrives = readDrives ?? DriveService.GetDrives;
         FactoryRecord = State.UsableFactoryCopy();
@@ -94,27 +117,29 @@ public abstract class StepViewModel(string title) : ObservableObject
 {
     bool _isCurrent, _isPassed;
     public string Title { get; } = title;
-    /// <summary>Place in the list of steps, from 1.</summary>
-    public int Number { get; init; }
     /// <summary>Heading above this step in the list of steps, or "" when it carries on under the one before.</summary>
     public string Section { get; init; } = "";
     public bool HasSection => Section.Length > 0;
     public bool IsCurrent { get => _isCurrent; set { if (Set(ref _isCurrent, value)) Raise(nameof(Progress)); } }
     /// <summary>The wizard is past this step.</summary>
     public bool IsPassed { get => _isPassed; set { if (Set(ref _isPassed, value)) { Raise(nameof(Progress)); Raise(nameof(Marker)); } } }
-    /// <summary>What's in the circle beside the step: its number, or a tick once it's done.</summary>
-    public string Marker => IsPassed ? "✓" : Number.ToString();
-    /// <summary>"Step 3, Copy Card, done": what a screen reader says for this step's entry in the list.</summary>
-    public string Progress => $"Step {Number}, {Title}{(IsCurrent ? ", current step" : IsPassed ? ", done" : "")}";
+    /// <summary>What's in the circle beside the step: a tick once it's done.</summary>
+    public string Marker => IsPassed ? "✓" : "";
+    /// <summary>"Copy Card, done": what a screen reader says for this step's entry in the list.</summary>
+    public string Progress => $"{Title}{(IsCurrent ? ", current step" : IsPassed ? ", done" : "")}";
     public abstract bool CanGoNext { get; }
     /// <summary>What to do before Next can be pressed, shown beside it ("" when the page already says so).</summary>
     public virtual string NextHint => "";
     /// <summary>True while the step runs something that must not be left half-done (Back is disabled).</summary>
     public virtual bool IsWorking => false;
+    /// <summary>What closing OpenLion would do while the step is working.</summary>
+    public virtual string CloseWarning => "If you close it now, this step stops and has to start again next time.";
     /// <summary>There's nothing left to do in the app: Quit is shown where Next was.</summary>
     public virtual bool IsFinished => false;
     public virtual void OnEnter() { }
     public virtual void OnLeave() { }
+    /// <summary>OpenLion is being closed while the step is working.</summary>
+    public virtual void OnClosing() { }
 }
 
 public sealed class WelcomeStep() : StepViewModel("Welcome")
@@ -123,96 +148,6 @@ public sealed class WelcomeStep() : StepViewModel("Welcome")
     public bool Accepted { get => _accepted; set => Set(ref _accepted, value); }
     public override bool CanGoNext => Accepted;
     public override string NextHint => "Tick the box to continue.";
-}
-
-public sealed record FactoryCandidate(DriveSnapshot Drive, NavigationCard? Card)
-{
-    public string Heading => Drive.ToString();
-    public string Version => Card?.DisplayName ?? "Navigation folder found, but the card's version file is missing";
-    public string Databases => Card is null ? "" :
-        string.Join(Environment.NewLine, Card.Databases.Select(d =>
-            $"{d.Folder}: {d.Name}, {d.Area}{(d.FolderExists ? "" : " (folder missing)")}"));
-    public string LockHint => Drive.IsReadOnly
-        ? $"Write-protected. Good: {Os.Name} can't change this card."
-        : Os.IsMac
-            ? "Not write-protected. OpenLion mounts it read-only before copying, but macOS may already have put hidden " +
-              "index folders on it. For extra safety, eject it, slide its lock switch away from the gold contacts, and put it back."
-            : "Not write-protected. For extra safety, take the card out, slide its lock switch away from the gold contacts, and put it back.";
-}
-
-public sealed class FactoryCardStep : StepViewModel
-{
-    readonly Session _session;
-    readonly DrivePoller _poller;
-    FactoryCandidate? _selected;
-
-    public ObservableCollection<FactoryCandidate> Candidates { get; } = [];
-    public FactoryCandidate? Selected
-    {
-        get => _selected;
-        set { if (Set(ref _selected, value)) Raise(nameof(CanGoNext)); }
-    }
-    public bool NoneFound => Candidates.Count == 0;
-    public override bool CanGoNext => Selected is not null;
-    public override string NextHint => NoneFound ? "Insert your factory card to continue." : "Choose your factory card to continue.";
-
-    /// <summary>Why an inserted card isn't in the list: OpenLion wrote it, or macOS won't let OpenLion
-    /// read it ("" when there are none).</summary>
-    public string LeftOutNote { get => _leftOutNote; private set { if (Set(ref _leftOutNote, value)) Raise(nameof(HasLeftOut)); } }
-    public bool HasLeftOut => LeftOutNote.Length > 0;
-    string _leftOutNote = "";
-
-    public FactoryCardStep(Session session) : base("Factory Card")
-    {
-        _session = session;
-        _poller = new DrivePoller(session.ReadDrives);
-        _poller.Updated += Refresh;
-        UseSavedCopyCommand = new RelayCommand(() =>
-        {
-            _session.UseSavedFactoryCopy();
-            SkipCopyRequested?.Invoke();
-        }, () => HasSavedCopy);
-    }
-
-    /// <summary>Raised when the user picks the copy made in an earlier run: go straight to the Maps step.</summary>
-    public event Action? SkipCopyRequested;
-    public System.Windows.Input.ICommand UseSavedCopyCommand { get; }
-
-    /// <summary>A verified copy of a factory card from an earlier run is still on this PC, made by
-    /// OpenLion 1.3 or later (older copies left out the card's config/ and other root folders).</summary>
-    public bool HasSavedCopy => _session.State.UsableFactoryCopy() is not null;
-    public string SavedCopyText => _session.State.Factory is { } f
-        ? $"{CardNames.Display(f.CardVersion) ?? "Factory card"}{(f.Label.Length > 0 ? $" (label {f.Label})" : "")}, {f.TotalBytes / 1e9:N1} GB card, copied and checked."
-        : "";
-
-    void Refresh(IReadOnlyList<DriveSnapshot> drives)
-    {
-        var (factory, openLion) = FactoryCards.Split(drives, _session.State.WrittenByOpenLion);
-        var found = factory.Select(d => new FactoryCandidate(d, SafeRead(d.Root))).ToList();
-        LeftOutNote = string.Join(" ", new[] { FactoryCards.OpenLionNote(openLion), FactoryCards.NoAccessNote(drives) }
-            .Where(n => n.Length > 0));
-        var keep = Selected?.Drive.VolumeGuidPath;
-        Candidates.Clear();
-        foreach (var c in found)
-            Candidates.Add(c);
-        Selected = found.FirstOrDefault(c => c.Drive.VolumeGuidPath == keep) ?? (found.Count == 1 ? found[0] : null);
-        Raise(nameof(NoneFound));
-    }
-
-    static NavigationCard? SafeRead(string root)
-    {
-        try { return NavigationCard.TryRead(root); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
-    }
-
-    public override void OnEnter() => _poller.Start();
-
-    public override void OnLeave()
-    {
-        _poller.Stop();
-        _session.FactoryDrive = Selected?.Drive;
-        _session.FactoryCard = Selected?.Card;
-    }
 }
 
 public sealed record TargetCandidate(GuardResult Guard, bool WrittenByOpenLion)

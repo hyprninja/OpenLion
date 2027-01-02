@@ -155,7 +155,7 @@ public sealed class BuildMapsStep : StepViewModel
         Summary = Summarise();
         var osm = _session.Osm;
         var build = _session.State.Build;
-        if (build is not null && osm is not null && build.Matches(_session.FactoryRecord, _session.BuildKey()))
+        if (build is not null && osm is not null && build.Matches(_session.FactoryRecord, _session.BuildKey(), _session.FilesAdded()))
         {
             _session.Build = build;
             _session.RequiredBytes = build.Bytes;
@@ -294,7 +294,7 @@ public sealed class BuildMapsStep : StepViewModel
         if (_session.FactoryRecord is null)
         {
             // A build is tied to the factory card it came from; without one the write step would refuse it.
-            Warning = "There's no checked copy of your factory card in this session. Go back to Factory Card and " +
+            Warning = "There's no checked copy of your factory card in this session. Go back to Factory Maps and " +
                       $"copy it, or choose the copy already on this {Os.Computer}.";
             AppLog.Write("build: not started, no factory card record");
             return;
@@ -381,7 +381,7 @@ public sealed class BuildMapsStep : StepViewModel
             }
             var record = new BuildRecord(result.CardPath ?? AppPaths.BuildOutput, _session.FactoryRecord?.VolumeSerial ?? 0,
                 _session.BuildKey()!, osm.Min(e => e.DataDate), result.Files, result.Bytes, DateTime.UtcNow, bbox is not null,
-                Failures(result.Cameras, result.GovData), ErrorReport.AppVersion);
+                Failures(result.Cameras, result.GovData), ErrorReport.AppVersion, _session.FilesAdded());
             FailedDownloads = record.FailedDownloads ?? "";
             _session.State.Build = record;
             _session.State.Save();

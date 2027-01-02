@@ -40,6 +40,26 @@ class WhichSignsCount(unittest.TestCase):
         self.assertEqual(read(restriction__motorcar="no_left_turn", restriction__motorcar__conditional="none @ (Sa,Su)"), [])
         self.assertEqual(len(read(restriction="no_u_turn", restriction__conditional="no_left_turn @ (07:00-09:00)")), 1)
 
+    def test_a_ban_whose_hours_are_given_beside_it_is_part_time(self):
+        """As on relation 20361069: the same ban once without hours and once with them."""
+        hours = "no_right_turn @ (Mo-Fr 15:00-19:00)"
+        self.assertEqual(read(restriction="no_right_turn", restriction__conditional=hours), [])
+        self.assertEqual(read(restriction__motorcar="no_right_turn", restriction__motorcar__conditional=hours), [])
+        self.assertEqual(len(read(restriction="no_right_turn", restriction__hgv__conditional=hours)), 1)
+
+    def test_a_ban_that_exempts_cars_at_certain_hours_is_part_time(self):
+        """As on relation 17811815, where everyone may turn in the morning."""
+        for exempt in ("yes @ (Mo-Fr 06:00-10:00)", "motorcar @ (Sa,Su)", "bus;motor_vehicle @ (19:00-07:00)", "bus,motorcar @ (Sa,Su)",
+                       "bus @ (Mo-Fr 06:00-10:00; PH off); motorcar @ (Su)"):
+            self.assertEqual(read(restriction="no_left_turn", **{"except": "bus", "except:conditional": exempt}), [], exempt)
+        for exempt in ("bus @ (Mo-Fr 06:00-10:00)", "no @ (Mo-Fr 06:00-10:00)", "bus @ (Sa); hgv @ (Su)"):
+            self.assertEqual(len(read(restriction="no_left_turn", **{"except:conditional": exempt})), 1, exempt)
+
+    def test_a_condition_that_is_not_a_time_lifts_nothing(self):
+        for exempt in ("yes @ (emergency)", "motorcar @ (destination)", "motorcar @ (trailer); bus @ (Mo-Fr 06:00-10:00)"):
+            self.assertEqual(len(read(restriction="no_left_turn", **{"except:conditional": exempt})), 1, exempt)
+        self.assertEqual(len(read(restriction="no_left_turn", restriction__conditional="no_left_turn @ (weight>4.5)")), 1)
+
     def test_a_sign_for_cars_overrules_the_general_one(self):
         self.assertEqual(read(restriction="no_left_turn", restriction__motorcar="none"), [])
         self.assertEqual(read(restriction="no_left_turn", restriction__motorcar="no_u_turn"), [("no_u_turn", 1, 7, 2)])
