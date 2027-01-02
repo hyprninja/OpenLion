@@ -17,12 +17,15 @@ public enum BuildPhase { Ready, Building, Done, Failed, Cancelled, Blocked }
 /// <summary>One line of what's going on the card ("Voice", "Elodie").</summary>
 public sealed record SummaryRow(string Label, string Value);
 
+/// <summary>Runs the map engine: see <see cref="MapBuild.RunAsync"/>.</summary>
+public delegate Task<BuildResult> MapBuilder(EnginePaths engine, BuildRequest request, IProgress<BuildProgress>? progress,
+    CancellationToken ct, IProgress<IReadOnlyList<CameraState>>? cameras, IProgress<GovDataReport>? govData);
+
 /// <summary>What builds a card's maps. Tests give their own.</summary>
 public sealed record MapEngine
 {
     public Func<EnginePaths?> Find { get; init; } = () => EngineLocator.Locate();
-    public Func<EnginePaths, BuildRequest, IProgress<BuildProgress>?, CancellationToken, IProgress<IReadOnlyList<CameraState>>?,
-        IProgress<GovDataReport>?, Task<BuildResult>> Build { get; init; } = MapBuild.RunAsync;
+    public MapBuilder Build { get; init; } = MapBuild.RunAsync;
 }
 
 /// <summary>Run the engine (openlion.make_card) to turn the OSM extract and the factory
