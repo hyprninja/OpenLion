@@ -49,10 +49,16 @@ class WhichSignsCount(unittest.TestCase):
 
     def test_a_ban_that_exempts_cars_at_certain_hours_is_part_time(self):
         """As on relation 17811815, where everyone may turn in the morning."""
-        for exempt in ("yes @ (Mo-Fr 06:00-10:00)", "motorcar @ (Sa,Su)", "bus;motor_vehicle @ (19:00-07:00)"):
+        for exempt in ("yes @ (Mo-Fr 06:00-10:00)", "motorcar @ (Sa,Su)", "bus;motor_vehicle @ (19:00-07:00)", "bus,motorcar @ (Sa,Su)",
+                       "bus @ (Mo-Fr 06:00-10:00; PH off); motorcar @ (Su)"):
             self.assertEqual(read(restriction="no_left_turn", **{"except": "bus", "except:conditional": exempt}), [], exempt)
-        for exempt in ("bus @ (Mo-Fr 06:00-10:00)", "no @ (Mo-Fr 06:00-10:00)"):
+        for exempt in ("bus @ (Mo-Fr 06:00-10:00)", "no @ (Mo-Fr 06:00-10:00)", "bus @ (Sa); hgv @ (Su)"):
             self.assertEqual(len(read(restriction="no_left_turn", **{"except:conditional": exempt})), 1, exempt)
+
+    def test_a_condition_that_is_not_a_time_lifts_nothing(self):
+        for exempt in ("yes @ (emergency)", "motorcar @ (destination)", "motorcar @ (trailer); bus @ (Mo-Fr 06:00-10:00)"):
+            self.assertEqual(len(read(restriction="no_left_turn", **{"except:conditional": exempt})), 1, exempt)
+        self.assertEqual(len(read(restriction="no_left_turn", restriction__conditional="no_left_turn @ (weight>4.5)")), 1)
 
     def test_a_sign_for_cars_overrules_the_general_one(self):
         self.assertEqual(read(restriction="no_left_turn", restriction__motorcar="none"), [])

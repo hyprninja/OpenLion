@@ -238,7 +238,7 @@ Watch for two traps. The 2004 image has 47,110 sectors but its label says 46,960
 
 `roads6` is `roads5` plus `spare_lanes`, the ids of the driveways and car park lanes, so the builder can tell them from streets. The iQ card doesn't use it: the roads, banned turns and exits are the same as in `roads5` (measured).
 
-*Named driveways* (owner's decision, 31 December): a driveway with a street's name is a street and goes on the disc. Any other stays off, unless it's the only way to a street, and then it has no name. Many real streets in villages and caravan parks are mapped as driveways. Of 5,196 named ones, 3,991 go in (Third Avenue, Quarter Circuit) and 1,205 don't: Hotel Car Park, Bogong Access, one Turning Lane, and about 230 house addresses such as 103 Marginata Road. `is_street_name` in `carin_build.py` decides, with the street words of the iQ card's search.
+*Named driveways* (owner's decision, 31 December): a driveway with a street's name is a street and goes on the disc. Any other stays off, unless it's the only way to a street, and then it has no name. Many real streets in villages and caravan parks are mapped as driveways. Of 5,196 named ones, 3,991 go in (Third Avenue, Quarter Circuit) and 1,205 don't: Hotel Car Park, Bogong Access, one Turning Lane, and about 230 house addresses such as 103 Marginata Road. `is_street_name` in `carin_build.py` decides, with the street words of the iQ card's search. (Since 2 January 34 fewer go in: see "Fixes to come back to".)
 
 *Only `highway=service` can be a driveway.* Some ordinary streets carry a stray `service=driveway`. The first build took their names off 325 pieces of road, and comparing the two networks road by road showed it.
 
