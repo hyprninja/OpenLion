@@ -9,7 +9,7 @@ On this page: [Repository layout](#repository-layout) · [The app](#the-app) · 
 ```
 app/          the app (.NET 10): the wizard, card copy and write, downloads, engine runner; a WPF window
               for Windows and an Avalonia window for macOS, sharing everything else
-openlion/     the engine: pure-Python (3.9+) readers, writers and the OSM build (osmium for OSM reads);
+openlion/     the engine: pure-Python (3.10+) readers, writers and the OSM build (osmium for OSM reads);
               the VDO Maps modules are carin*.py and make_disc.py
 tests/        engine unit tests, plus round-trip, re-tiling, region and card checks against your own card copy
 docs/         technical specifications and format reports (docs/vz for VDO Maps);

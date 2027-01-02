@@ -127,7 +127,7 @@ The emulator runs the unit's real code, but not the software version in every ca
 
 ## The engine
 
-Pure Python 3.9 or later, with `osmium` to read OpenStreetMap. The modules are in [`openlion/`](../openlion):
+Pure Python 3.10 or later, with `osmium` to read OpenStreetMap. The modules are in [`openlion/`](../openlion):
 
 | Module | Purpose |
 |---|---|
