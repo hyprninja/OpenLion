@@ -14,7 +14,7 @@
   · <a href="#questions">Questions</a>
 </p>
 
-The sat nav in your Commodore still works. Its maps are what's out of date: Holden's last update for the VE came out in 2016, and the newest VY/VZ disc we've seen is from 2012. Every suburb and road built since is missing.
+The sat nav in your Commodore still works. Its maps are what's out of date: the last update for the VE came out in 2016, and the last disc for the VY and VZ in 2012. Every suburb and road built since is missing.
 
 OpenLion is a free app that fixes that. It takes the map card or disc that came with your car, builds new maps from today's [OpenStreetMap](https://www.openstreetmap.org), and makes you a new card or disc to put in its place. Nothing in the dash is changed.
 

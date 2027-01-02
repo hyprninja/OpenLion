@@ -16,7 +16,7 @@ Other makes used CARiN units too, among them BMW, Land Rover, Renault and Opel. 
 
 ## The four discs
 
-OpenLion knows four editions. The layout comes from the disc it's given, so a new disc is always in the layout its owner's unit already reads.
+OpenLion knows four editions. V19 was the last one made. The layout comes from the disc it's given, so a new disc is always in the layout its owner's unit already reads.
 
 | | Original | V12 | V14 | V19 |
 |---|---|---|---|---|
